@@ -131,13 +131,7 @@ impl Tab {
             A::FlipDrawer => self.flip_drawer(),
             A::ToggleDrawer { to } => self.toggle_drawer(to),
             A::Replay { row, at } => self.replay(row, at)?,
-            A::Input { pane, bytes } => {
-                let bells = self.pty.bells();
-                self.write_keys(pane, &bytes)?;
-                if pane == PTY_PANE && !only_hover(&bytes) {
-                    self.answered(bells);
-                }
-            }
+            A::Input { pane, bytes } => self.input(pane, &bytes)?,
             A::Paste { pane, text } => {
                 let bells = self.pty.bells();
                 self.write_keys(pane, &bracketed_paste(&text, false))?;
@@ -167,6 +161,16 @@ impl Tab {
             A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
         Ok(None)
+    }
+
+    /// Keystrokes or terminal reports for a pane; the user's own write to the shell answers it.
+    fn input(&mut self, pane: PaneId, bytes: &[u8]) -> Result<(), Error> {
+        let bells = self.pty.bells();
+        self.write_keys(pane, bytes)?;
+        if pane == PTY_PANE && !only_hover(bytes) {
+            self.answered(bells);
+        }
+        Ok(())
     }
 
     /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
