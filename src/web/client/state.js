@@ -77,6 +77,9 @@ export function patchModes(add, ...drop) {
   if (add) now.add(add);
   layout.modes = ORDER.filter(m => now.has(m));
   if (!now.has("draft")) layout.draft = null;
+  // The lock opens the drawer when the shell takes its keystrokes (`Tab::drawer_open`): the shell's
+  // terminal shows, so it takes them before the reply.
+  if (add === "locked" && toShell()) layout.drawer_open = true;
 }
 // Open the help or the pane selector, or close the overlay (`null`).
 export function setOverlay(o) {

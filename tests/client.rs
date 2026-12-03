@@ -112,10 +112,17 @@ fn f12_from_a_file_pane_opens_the_drawer() -> Result<()> {
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
     c.press(F12);
+    // `press` and `type_text` don't pump Laura: the shell takes the keystrokes before the reply.
+    c.type_text("echo early");
+    c.press(ENTER);
     c.until(
         &mut r,
-        "the drawer, with the shell's focus",
-        "document.getElementById('p0').classList.contains('open') && document.activeElement?.closest('#p0 .xterm') != null",
+        "the drawer, with the shell's focus and the echo",
+        &format!(
+            "document.getElementById('p0').classList.contains('open') \
+             && document.activeElement?.closest('#p0 .xterm') != null \
+             && {SHELL_LINES}.some(l => l.trim() === 'early')"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
