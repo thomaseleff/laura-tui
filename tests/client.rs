@@ -241,8 +241,8 @@ fn ctrl_backquote_focuses_the_shell() -> Result<()> {
     Ok(())
 }
 
-/// The drawer stays on the shell through a say, and its xterm takes the keystrokes; `Ctrl+.` flips
-/// the drawer to the History, which takes them, and back.
+/// The drawer stays on the shell through a say, minimized (#293), and its xterm takes the
+/// keystrokes; `Ctrl+.` opens it, then flips the drawer to the History, which takes them, and back.
 #[test]
 fn ctrl_period_flips_the_drawer() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -262,7 +262,17 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
         "the say",
         "!!document.querySelector('#p0 .history .te.say')",
     );
-    c.until(&mut r, "the shell", SHELL);
+    c.until(
+        &mut r,
+        "the minimized shell",
+        &format!("{SHELL} && !layout.drawer_open"),
+    );
+    c.press(CTRL_PERIOD);
+    c.until(
+        &mut r,
+        "the open shell",
+        &format!("{SHELL} && layout.drawer_open"),
+    );
     c.press(CTRL_PERIOD);
     c.until(
         &mut r,
@@ -308,6 +318,14 @@ fn a_say_while_the_shell_shows_is_in_view() -> Result<()> {
         &mut r,
         "the last say's row",
         "document.querySelector('#p0 .history .list').textContent.includes('the-last-say')",
+    );
+    // The say minimized the drawer (#293): the first `Ctrl+.` opens it on the shell, the second
+    // shows the History.
+    c.press(CTRL_PERIOD);
+    c.until(
+        &mut r,
+        "the open drawer",
+        "layout.drawer_open && !acts.length",
     );
     c.press(CTRL_PERIOD);
     c.until(
@@ -363,8 +381,9 @@ fn f12_shows_the_shell_until_the_unlock() -> Result<()> {
 }
 
 /// #275: a new say opens in full, as a card over the panes, and a click in a pane folds it to one
-/// line. A mouse over the shell button opens it after a moment, and the mouse leaving folds it.
-/// Keyboard focus opens it, and the focus leaving or `Esc` folds it. A hovered pane never covers the card.
+/// line. A mouse over the shell button opens it after a moment, and keyboard focus opens it at
+/// once. The mouse or the focus leaving keeps it open (#293); `Esc` folds it. A hovered pane never
+/// covers the card.
 #[test]
 fn the_shell_buttons_say_folds_while_the_user_works_in_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -418,12 +437,22 @@ fn the_shell_buttons_say_folds_while_the_user_works_in_a_pane() -> Result<()> {
     c.hover(button.0, button.1);
     c.until(&mut r, "the card on a mouse over", CARD);
     c.hover(pane.0, pane.1);
-    c.until(&mut r, "the say folded on the mouse leaving", FOLDED);
+    c.until(
+        &mut r,
+        "the card after the mouse leaves",
+        &format!("document.getElementById('p1').matches(':hover') && {CARD}"),
+    );
+    c.click(pane.0, pane.1);
+    c.until(&mut r, "the folded say again", FOLDED);
     c.eval("document.getElementById('sbtn').focus()")
         .map_err(anyhow::Error::msg)?;
     c.until(&mut r, "the card on focus", CARD);
     c.press(TAB);
-    c.until(&mut r, "the say folded on the focus leaving", FOLDED);
+    c.until(
+        &mut r,
+        "the card after the focus leaves",
+        &format!("document.activeElement !== document.getElementById('sbtn') && {CARD}"),
+    );
     c.eval("document.getElementById('sbtn').focus()")
         .map_err(anyhow::Error::msg)?;
     c.until(&mut r, "the card on focus again", CARD);
@@ -790,6 +819,14 @@ fn a_link_in_a_say_opens_its_file() -> Result<()> {
         &mut r,
         "the say's row",
         "!!document.querySelector('#p0 .history a[data-href]') && layout.focus === 0 && !acts.length",
+    );
+    // The say minimized the drawer (#293): the first `Ctrl+.` opens it on the shell, the second
+    // shows the History.
+    c.press(CTRL_PERIOD);
+    c.until(
+        &mut r,
+        "the open drawer",
+        "layout.drawer_open && !acts.length",
     );
     c.press(CTRL_PERIOD);
     let at = c.until(
@@ -1411,7 +1448,48 @@ fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
     Ok(())
 }
 
-/// #289: over the canvas, `Ctrl+`` minimizes the drawer to the shell button, which shows the say.
+/// #293: beside a pane, a say minimizes the drawer while the shell has the focus, so the shell
+/// button shows the say. The shell keeps the keystrokes: the first letter opens the drawer.
+#[test]
+fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    c.press(F12);
+    c.until(
+        &mut r,
+        "the open drawer",
+        "layout.focus === 0 && layout.drawer_open && !acts.length \
+         && document.getElementById('p0').classList.contains('open')",
+    );
+    r.drive(&["say", "beside-say"]);
+    c.until(
+        &mut r,
+        "the say on the shell button",
+        "!layout.drawer_open && !acts.length \
+         && !document.getElementById('p0').classList.contains('open') \
+         && document.querySelector('#sbtn .said').checkVisibility() \
+         && document.querySelector('#sbtn .said').textContent.includes('beside-say') \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo said-key");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer and the echo",
+        &format!(
+            "layout.drawer_open && document.getElementById('p0').classList.contains('open') \
+             && {SHELL_LINES}.some(l => l.trim() === 'said-key')"
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #289, #293: over the canvas, a say minimizes the drawer to the shell button, which shows the say.
 /// The shell keeps the keystrokes: the first letter opens the drawer and reaches the shell.
 #[test]
 fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
@@ -1426,8 +1504,6 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
         "!document.getElementById('canvas').hidden",
     );
     r.drive(&["say", "minimized-say"]);
-    c.until(&mut r, "the say", "layout.said");
-    c.press(CTRL_BACKQUOTE);
     c.until(
         &mut r,
         "the say on the shell button",

@@ -1,7 +1,7 @@
 //! The History in the drawer: one row for each `laura` command of the agent's, each say and each
 //! submitted inline review; a click that shows a command again; a drawer that keeps its view
-//! through a say and a wait; and a move into the shell under a say, which opens the drawer on the
-//! shell.
+//! through a say and a wait; a say that minimizes the drawer while the shell has the focus; and a
+//! move into the shell under a say, which opens the drawer on the shell.
 
 use super::*;
 
@@ -393,8 +393,8 @@ fn a_comment_row_moves_the_cursor() -> Result<()> {
     Ok(())
 }
 
-/// A wait keeps the drawer's view, adds no row, and journals whether a say came since the user
-/// last wrote to the shell.
+/// A wait keeps the drawer's view, leaves a drawer that a say minimized minimized (#293), adds no
+/// row, and journals whether a say came since the user last wrote to the shell.
 #[cfg(unix)]
 #[test]
 fn a_wait_keeps_the_drawer_view() -> Result<()> {
@@ -403,13 +403,14 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
     layout_when(&mut rig, &mut ws, "layout", |_| true);
     let name = session("history-bell");
     rig.drive(&["ready", "--session", &name]);
-    rig.drive(&["say", "hi"]);
-    history_when(&mut rig, &mut ws, "the say", |c| {
-        c["rows"][1]["kind"] == "say"
-    });
+    history_when(&mut rig, &mut ws, "the ready", |c| c["rows"][0].is_object());
     rig.act(&mut ws, json!({"act": "flip_drawer"}));
     layout_when(&mut rig, &mut ws, "the History", |l| {
         l["drawer_view"] == "history"
+    });
+    rig.drive(&["say", "hi"]);
+    history_when(&mut rig, &mut ws, "the say", |c| {
+        c["rows"][1]["kind"] == "say"
     });
     // The user's keystrokes come after the say, so the bell comes with no say since.
     type_in(&mut ws, 0, b"printf '\\007'\r")?;
@@ -437,6 +438,7 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
     std::fs::write(&go, "")?;
     let l = layout_when(&mut rig, &mut ws, "the said wait", |l| l["waiting"] == true);
     assert_eq!(l["drawer_view"], "history", "{l}");
+    assert_eq!(l["drawer_open"], false, "{l}");
     assert_eq!(waits(&name).len(), 2, "{:?}", waits(&name));
     assert_eq!(waits(&name)[1]["said"], true, "{:?}", waits(&name));
     let later = rig.idle(&mut ws, 5);
@@ -461,6 +463,73 @@ fn said_holds_until_the_user_writes_to_the_shell() -> Result<()> {
     layout_when(&mut rig, &mut ws, "written", |l| l["said"] == false);
     rig.drive(&["say", "again"]);
     layout_when(&mut rig, &mut ws, "said again", |l| l["said"] == true);
+    Ok(())
+}
+
+/// #293: a say minimizes the drawer while the shell has the focus, on the shell or the History, so
+/// the shell button shows the say. A focus report leaves the drawer minimized and the say shown; a
+/// keystroke opens the drawer. A say with a pane focused, or the shell docked, minimizes nothing.
+#[test]
+fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    layout_when(&mut rig, &mut ws, "the pane", |l| {
+        l["canvas"].is_null() && l["drawer_open"] == true
+    });
+    rig.drive(&["say", "Run the tests?"]);
+    let min = layout_when(&mut rig, &mut ws, "minimized", |l| {
+        l["said"] == true && l["drawer_open"] == false
+    });
+    assert_eq!(min["focus"], 0, "{min}");
+
+    type_in(&mut ws, 0, b"\x1b[I")?;
+    // Frames apply in order: once the act replies, the focus report has reached the shell.
+    rig.act(&mut ws, json!({"act": "drawer"}));
+    let opened = rig.idle(&mut ws, 10).into_iter().any(|f| {
+        matches!(f, Frame::Json(v) if v["t"] == "layout"
+            && (v["drawer_open"] == true || v["said"] == false))
+    });
+    assert!(
+        !opened,
+        "a focus report opened the drawer or dropped the say"
+    );
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed", |l| {
+        l["drawer_open"] == true && l["said"] == false
+    });
+
+    // With a pane focused, a say leaves the drawer to open on the move back into the shell.
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    rig.drive(&["say", "Look at a.rs"]);
+    layout_when(&mut rig, &mut ws, "said beside the pane", |l| {
+        l["said"] == true && l["focus"] == 1
+    });
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let back = layout_when(&mut rig, &mut ws, "back in the shell", |l| {
+        l["focus"] == 0 && l["drawer_open"] == true
+    });
+    assert_eq!(back["drawer_view"], "shell", "{back}");
+
+    rig.act(&mut ws, json!({"act": "flip_drawer"}));
+    rig.drive(&["say", "On the History"]);
+    layout_when(&mut rig, &mut ws, "minimized on the History", |l| {
+        l["drawer_view"] == "history" && l["drawer_open"] == false
+    });
+
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed again", |l| {
+        l["drawer_open"] == true
+    });
+    rig.act(&mut ws, json!({"act": "dock"}));
+    rig.drive(&["say", "Docked"]);
+    layout_when(&mut rig, &mut ws, "said docked", |l| l["said"] == true);
+    rig.act(&mut ws, json!({"act": "drawer"}));
+    layout_when(&mut rig, &mut ws, "undocked open", |l| {
+        l["drawer_open"] == true
+    });
     Ok(())
 }
 

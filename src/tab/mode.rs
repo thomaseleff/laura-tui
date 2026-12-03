@@ -56,9 +56,8 @@ pub(super) enum DrawerView {
     Shell,
 }
 
-/// Whether the user minimized the drawer to the shell button over the start canvas, while the
-/// shell keeps the focus. `Minimized` counts only while the start canvas shows, so the agent's
-/// first pane opens the drawer.
+/// Whether the drawer is minimized to the shell button, by `Ctrl+\`` over the start canvas or by a
+/// say, while the shell keeps the focus.
 #[derive(Clone, Copy, Default, PartialEq)]
 enum DrawerState {
     #[default]
@@ -188,8 +187,8 @@ impl Tab {
         }
     }
 
-    /// `Ctrl+\``: the drawer minimizes to the shell button. Under the lock too: the shell keeps
-    /// the keystrokes, and a keystroke opens the drawer.
+    /// `Ctrl+\`` over the start canvas, or a say: the drawer minimizes to the shell button. Under
+    /// the lock too: the shell keeps the keystrokes, and a keystroke opens the drawer.
     pub(super) fn minimize_drawer(&mut self) {
         self.modes.drawer_state = DrawerState::Minimized;
     }
@@ -198,15 +197,8 @@ impl Tab {
         self.modes.drawer_state = DrawerState::Open;
     }
 
-    /// The start canvas went, so the drawer isn't minimized when the start canvas comes back.
-    pub(super) fn open_drawer_off_canvas(&mut self) {
-        if !self.canvas_shown() {
-            self.open_drawer();
-        }
-    }
-
     pub(super) fn drawer_minimized(&self) -> bool {
-        self.modes.drawer_state == DrawerState::Minimized && self.canvas_shown()
+        self.modes.drawer_state == DrawerState::Minimized
     }
 
     /// Open the help or the pane selector, or close the overlay. The wizard closes only with the

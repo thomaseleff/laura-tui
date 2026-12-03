@@ -927,8 +927,6 @@ impl Tab {
             reply.send(&resp);
             changed = true;
         }
-        // The agent's `open --no-focus` leaves the shell the focus.
-        self.open_drawer_off_canvas();
         // Every change to a thread (comment, submit, `Ctrl+R`, freeze) reaches Neovim from here.
         for (id, e) in &mut self.editors {
             if let Some(p) = self.panels.get(id) {

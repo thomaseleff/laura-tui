@@ -139,8 +139,8 @@ export function paintStatus() {
   paintShellButton();
 }
 
-// The shell button's say folds to one line while the user works in a pane, so the card doesn't cover
-// the pane (#275). `sayAt`: the time of the say the user last saw open, so a new say opens in full.
+// The shell button's say folds to one line once the user works in a pane, so the card doesn't cover
+// the pane (#275), and only then: the user reads a long say while the pointer moves (#293). `sayAt`: the time of the say the user last saw open, so a new say opens in full.
 let folded = false, sayAt = null, hoverTimer = 0;
 const fold = on => {
   clearTimeout(hoverTimer);
@@ -180,12 +180,11 @@ export function paintShellButton() {
 $("sbtn").addEventListener("mousedown", e => e.preventDefault());
 
 // A mouse over the shell button opens the say after a moment, so a mouse that passes over the bottom
-// line doesn't flash the card; keyboard focus opens it at once, and `Esc` or leaving it folds it
-// (WCAG 1.4.13).
+// line doesn't flash the card; keyboard focus opens it at once. The say stays open until the user
+// dismisses it with `Esc` or works in a pane (WCAG 1.4.13).
 $("sbtn").addEventListener("mouseenter", () => (clearTimeout(hoverTimer), (hoverTimer = setTimeout(() => fold(false), 400))));
-$("sbtn").addEventListener("mouseleave", () => fold(true));
+$("sbtn").addEventListener("mouseleave", () => clearTimeout(hoverTimer));
 $("sbtn").addEventListener("focus", () => fold(false));
-$("sbtn").addEventListener("blur", () => fold(true));
 $("sbtn").addEventListener("keydown", e => {
   if (e.key !== "Escape" || folded) return;
   e.preventDefault();
