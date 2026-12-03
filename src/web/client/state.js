@@ -84,8 +84,6 @@ export function setOverlay(o) {
 }
 // The lock sends a file pane's or a browser pane's keystrokes to the shell; an editor pane keeps them.
 export const toShell = () => on("locked") && focused()?.kind !== "editor";
-// The drawer shows while the shell has the focus or the lock's keystrokes.
-export const drawerOpen = () => layout.focus === 0 || toShell();
 // The modes on now, first to last: the client's overlay and menu, then Laura's. The first takes a
 // keystroke before any pane.
 export function modes() {

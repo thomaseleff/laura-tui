@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, draft, drawerOpen, focused, layout, modes, pane, send, ui } from "./state.js";
+import { $, draft, focused, layout, modes, pane, send, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -156,7 +156,7 @@ export function paintShellButton() {
   b.hidden = !s?.drawer;
   if (!layout || b.hidden) return;
   // On the canvas, the drawer stays open: `Ctrl+\`` and the button do nothing.
-  const open = drawerOpen(), t = layout.canvas ? s.name : `${open ? "Hide" : "Show"} the drawer  Ctrl+\``;
+  const open = layout.drawer_open, t = layout.canvas ? s.name : `${open ? "Hide" : "Show"} the drawer  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;

@@ -2,7 +2,7 @@
 // canvas, the drawer with its grip and start height, a browser pane's pointer, and the DOM focus, which
 // follows the workspace's focus.
 
-import { $, act, draft, drawerOpen, esc, focused, layout, mode, on, pane, root, send, setLayout, terms, toShell, ui, ws } from "./state.js";
+import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
 import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
@@ -418,7 +418,7 @@ export function onLayout(m) {
       el.querySelector(".marks")?.remove();
     }
     el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
-      + (p.drawer ? ` drawer${drawerOpen() ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
+      + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
       + (unseen.has(p.id) ? " unseen" : "") + (ui.commentMode === p.id ? " comment-mode" : "");
     paintHead(el, p);
     // The focus, the diff view and a freeze change how threads show.

@@ -216,9 +216,7 @@ impl Tab {
 
     /// After the lock or an overlay's close, the shell has the keystrokes: the user sees the agent.
     fn seen_if_shell(&mut self, bells: u64) {
-        let to_shell =
-            self.focus == PTY_PANE || (self.locked() && self.pane_pty(self.focus).is_none());
-        if self.modes.overlay.is_none() && to_shell {
+        if self.modes.overlay.is_none() && self.keys_to_shell() {
             self.saw(bells);
         }
     }

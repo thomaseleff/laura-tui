@@ -712,15 +712,18 @@ impl Tab {
     /// The pane that takes the focus when the focused pane goes: the first other pane while the
     /// drawer is in use, so a close doesn't open the drawer, else the shell.
     fn fallback_focus(&self) -> PaneId {
-        let other = self
-            .layout
-            .order()
-            .into_iter()
-            .find(|id| self.panels.contains_key(id));
-        match other {
+        match self.first_pane() {
             Some(id) if self.drawer_in_use() => id,
             _ => PTY_PANE,
         }
+    }
+
+    /// The first pane but the shell, in the layout's order.
+    fn first_pane(&self) -> Option<PaneId> {
+        self.layout
+            .order()
+            .into_iter()
+            .find(|id| self.panels.contains_key(id))
     }
 
     /// The shell's name: the `--agent` name of the latest `laura ready`, else `shell`.
@@ -768,6 +771,18 @@ impl Tab {
     /// the lock is on, which sends the keystrokes to the shell.
     pub fn drawer_shows_shell(&self) -> bool {
         self.modes.drawer == DrawerView::Shell || self.locked()
+    }
+
+    /// The keystrokes go to the shell: the shell has the focus, or the lock is on over a pane
+    /// with no terminal of its own.
+    pub(super) fn keys_to_shell(&self) -> bool {
+        self.focus == PTY_PANE || (self.locked() && self.pane_pty(self.focus).is_none())
+    }
+
+    /// The web app shows the drawer open, over the panes or the start canvas: the layout frame's
+    /// `drawer_open`.
+    pub(crate) fn drawer_open(&self) -> bool {
+        self.drawer_in_use() && self.keys_to_shell()
     }
 
     /// The user's `Focus` on pane `pane`, the shell included. A move into the shell while the drawer

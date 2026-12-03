@@ -1,11 +1,11 @@
 // The keystrokes that Laura takes: one function for each mode (`mode`) and for each kind of
 // focused pane, the keystrokes for a browser pane's page, and the window's paste, copy and resize.
 
-import { $, act, drawerOpen, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
+import { $, act, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
 import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
-import { paintHint, paintShellButton, toggleShell } from "./bottom.js";
+import { paintHint, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
 import { frameOf, setCommentMode } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
@@ -47,12 +47,11 @@ function take(e) {
 }
 
 // F12 turns the lock on or off, and Laura moves the focus (`Tab::toggle_lock`). The lock's
-// keystrokes go to the shell at once; the drawer and the shell button repaint before the reply.
+// keystrokes go to the shell at once; the drawer and the shell button repaint from the reply.
 function lockKey(e) {
   take(e);
   const unlock = on("locked");
   act({ act: "lock" }, undefined, [unlock ? null : "locked", "locked"]);
-  if (pane(0)?.drawer) $("p0").classList.toggle("open", drawerOpen()), paintShellButton();
   // The unlock can give the focus back to a pane: until Laura's reply, no terminal takes the keystrokes.
   // shortcut: F12 F12 within one round trip leaves no terminal focused until the next layout frame; follow the focus in the reply if users hit it.
   if (unlock) {
@@ -139,7 +138,7 @@ function paneKey(e, ctrl, k) {
   if (ctrl && k === "p") return take(e), openSelector();
   if (ctrl && e.code === "Backquote") return take(e), toggleShell();
   if (ctrl && e.code === "Period") return take(e), act({ act: "flip_drawer" });
-  if (ctrl && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pane(0)?.drawer && drawerOpen()) {
+  if (ctrl && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && layout.drawer_open) {
     return take(e), stepDrawer(e.key === "ArrowUp" ? 5 : -5);
   }
   // The focused grip: ↑ ↓ step the drawer's height, and Home resets it.
