@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, draft, focused, layout, modes, pane, send, ui } from "./state.js";
+import { $, act, draft, focused, layout, modes, pane, send, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -155,8 +155,7 @@ export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s?.drawer;
   if (!layout || b.hidden) return;
-  // On the canvas, the drawer stays open: `Ctrl+\`` and the button do nothing.
-  const open = layout.drawer_open, t = layout.canvas ? s.name : `${open ? "Hide" : "Show"} the drawer  Ctrl+\``;
+  const open = layout.drawer_open, t = `${open ? "Hide" : "Show"} the drawer  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
@@ -174,7 +173,6 @@ export function paintShellButton() {
   b.classList.toggle("wait", layout.unsaid);
   b.querySelector(".say").hidden = !layout.unsaid;
   b.querySelector("b").textContent = s.name;
-  for (const k of b.querySelectorAll("kbd")) k.hidden = !!layout.canvas;
   b.dataset.tip = t;
   b.setAttribute("aria-label", layout.unsaid ? `${t} · Waiting for you` : html ? `${t} · ${said.textContent}` : t);
 }
@@ -210,12 +208,10 @@ export function shellBusy() {
   b.busyTimer = setTimeout(() => b.classList.remove("busy"), 1000);
 }
 
-// `Ctrl+\`` and the shell button: from the shell, back to the last pane that had the focus, or the
-// first other pane when that one closed; from any other pane, to the shell, which opens the drawer.
+// `Ctrl+\`` and the shell button: Laura opens the drawer, minimizes it over the start canvas, or
+// gives the focus back to the last pane that had it (`Tab::toggle_drawer`).
 export function toggleShell() {
-  if (layout.focus !== 0) return focusPane(0);
-  const to = pane(lastFocus) ? lastFocus : layout.panes.find(p => p.id !== 0)?.id;
-  if (to !== undefined) focusPane(to);
+  act({ act: "toggle_drawer", to: lastFocus });
 }
 
 $("sbar").addEventListener("mousedown", e => e.preventDefault());

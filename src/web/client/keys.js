@@ -156,6 +156,8 @@ function paneKey(e, ctrl, k) {
     take(e);
     return act({ act: "toggle_editor_view", pane: f.id });
   }
+  // The History's list has the keystrokes of a minimized drawer, which a keystroke opens.
+  if (f?.id === 0 && f.drawer && !layout.drawer_open && layout.drawer_view === "history") return act({ act: "focus", pane: 0 });
   if (f?.kind === "browser") return browserPaneKey(e, ctrl, k, f.id);
   if (f?.kind === "file") filePaneKey(e, ctrl, k, f.id);
 }

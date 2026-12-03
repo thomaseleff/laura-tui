@@ -259,6 +259,12 @@ pub enum UserAction {
     /// `Ctrl+.`, the drawer's **History** and **Shell** tabs, and **Show the shell**: the drawer
     /// flips between the History and the shell (`Tab::flip_drawer`). The TUI never sends it.
     FlipDrawer,
+    /// `Ctrl+\`` and the shell button: the drawer opens, minimizes or gives the focus to pane `to`,
+    /// the pane the user left (`Tab::toggle_drawer`). The TUI never sends it.
+    ToggleDrawer {
+        #[serde(default)]
+        to: Option<PaneId>,
+    },
     /// A browser pane's pointer, keystrokes and paste. The web app sends these without waiting
     /// for a reply: they change only the page's frames.
     BrowserMouse {
@@ -746,6 +752,7 @@ impl Tab {
     /// answer is a new wait.
     fn answered(&mut self, bells: u64) {
         self.wait.answered(bells);
+        self.open_drawer();
     }
 
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's
@@ -779,24 +786,27 @@ impl Tab {
         self.focus == PTY_PANE || (self.locked() && self.pane_pty(self.focus).is_none())
     }
 
-    /// The web app shows the drawer open, over the panes or the start canvas: the layout frame's
-    /// `drawer_open`.
+    /// The web app shows the drawer open, over the panes or the start canvas, unless the user
+    /// minimized it: the layout frame's `drawer_open`.
     pub(crate) fn drawer_open(&self) -> bool {
-        self.drawer_in_use() && self.keys_to_shell()
+        self.drawer_in_use() && self.keys_to_shell() && !self.drawer_minimized()
     }
 
-    /// The user's `Focus` on pane `pane`, the shell included. A move into the shell while the drawer
-    /// is in use and the shell button shows a say opens the drawer on the shell, where the user
-    /// answers; otherwise the drawer, or the docked shell, keeps its view.
+    /// The user's `Focus` on pane `pane`, the shell included, which opens a minimized drawer. A move
+    /// into the shell, or the open of a minimized drawer, while the shell button shows a say opens
+    /// the drawer on the shell, where the user answers; otherwise the drawer, or the docked shell,
+    /// keeps its view.
     pub(super) fn focus_by_user(&mut self, pane: PaneId) -> Result<(), Error> {
         if pane != PTY_PANE && !self.panels.contains_key(&pane) {
             return Err(no_pane(pane).into());
         }
-        if pane == PTY_PANE && self.focus != PTY_PANE && self.said() && self.drawer_in_use() {
+        let opens = self.focus != PTY_PANE || self.drawer_minimized();
+        if pane == PTY_PANE && opens && self.said() && self.drawer_in_use() {
             self.modes.drawer = DrawerView::Shell;
         }
+        self.open_drawer();
         self.focus = pane;
-        self.forget_lock_from();
+        self.left_shell();
         // The user's move into the shell: the user sees the agent.
         if pane == PTY_PANE {
             self.saw(self.pty.bells());
@@ -816,6 +826,24 @@ impl Tab {
             DrawerView::History => DrawerView::Shell,
             DrawerView::Shell => DrawerView::History,
         };
+    }
+
+    /// `Ctrl+\`` and the shell button: away from the shell, or with the drawer minimized, the drawer
+    /// opens on the shell as `Focus` opens it. On the shell over the start canvas, the drawer
+    /// minimizes; else the focus moves to pane `to`, the pane the user left, or the first pane.
+    pub(super) fn toggle_drawer(&mut self, to: Option<PaneId>) {
+        if self.focus != PTY_PANE || self.drawer_minimized() {
+            return self
+                .focus_by_user(PTY_PANE)
+                .expect("the shell is always a pane");
+        }
+        if self.drawer_in_use() && self.canvas_shown() {
+            return self.minimize_drawer();
+        }
+        let to = to.filter(|p| self.panels.contains_key(p));
+        if let Some(p) = to.or_else(|| self.first_pane()) {
+            self.focus_by_user(p).expect("the pane is open");
+        }
     }
 
     /// The History's rows, a count that changes with them, and that count at the last change
@@ -838,7 +866,7 @@ impl Tab {
     /// Returns whether anything changed: a message applied, a file reloaded or froze, a Neovim exited.
     pub fn drain(&mut self, area: Rect) -> bool {
         self.area = area;
-        self.forget_lock_from();
+        self.left_shell();
         // Before the hold: a bell while the user types a comment still counts.
         if self.wait.bell(self.pty.bells()) {
             self.wait_began();
@@ -890,7 +918,7 @@ impl Tab {
             }
             let resp = self.apply(msg, area);
             // A move away and back within one drain still forgets the unlock's pane.
-            self.forget_lock_from();
+            self.left_shell();
             reply.send(&resp);
             changed = true;
         }

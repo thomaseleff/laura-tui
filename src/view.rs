@@ -466,10 +466,16 @@ fn editor_hint() -> Vec<(&'static str, &'static str)> {
 /// The hint line of the focused shell.
 fn shell_hint(tab: &Tab) -> Vec<(&'static str, &'static str)> {
     [
-        // On the canvas, the drawer stays open.
         when(
-            tab.drawer_in_use() && !tab.canvas_shown(),
-            vec![("Ctrl+`", "hide the drawer")],
+            tab.drawer_in_use(),
+            vec![(
+                "Ctrl+`",
+                if tab.drawer_open() {
+                    "hide the drawer"
+                } else {
+                    "show the drawer"
+                },
+            )],
         ),
         // The web app's shell holds the History too.
         when(
