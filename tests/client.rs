@@ -1442,6 +1442,31 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
              && {SHELL_LINES}.some(l => l.trim() === 'minimized')"
         ),
     );
+    // Enter on the keyboard-focused shell button minimizes and opens the drawer, and the shell
+    // keeps the keystrokes.
+    c.eval("document.getElementById('sbtn').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the minimized drawer from the button",
+        "!layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.eval("document.getElementById('sbtn').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer from the button",
+        "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo button");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the echo from the button",
+        &format!("{SHELL_LINES}.some(l => l.trim() === 'button')"),
+    );
     // On the History, the History's list has the keystrokes: a keystroke there opens the drawer too.
     c.press(CTRL_PERIOD);
     c.until(
