@@ -112,10 +112,17 @@ fn f12_from_a_file_pane_opens_the_drawer() -> Result<()> {
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
     c.press(F12);
+    // `press` and `type_text` don't pump Laura: the shell takes the keystrokes before the reply.
+    c.type_text("echo early");
+    c.press(ENTER);
     c.until(
         &mut r,
-        "the drawer, with the shell's focus",
-        "document.getElementById('p0').classList.contains('open') && document.activeElement?.closest('#p0 .xterm') != null",
+        "the drawer, with the shell's focus and the echo",
+        &format!(
+            "document.getElementById('p0').classList.contains('open') \
+             && document.activeElement?.closest('#p0 .xterm') != null \
+             && {SHELL_LINES}.some(l => l.trim() === 'early')"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -1359,8 +1366,8 @@ fn drawer_at(h: u32, rows: &str) -> String {
 
 /// #213: with no saved height, the shell starts in the drawer over the start canvas. The drawer
 /// shows 18 rows of the shell, which hold an agent CLI's start screen, within 54% of the workspace.
-/// In a laptop-high window (780 px), 54% holds fewer rows. The drawer stays open on `Ctrl+``, and
-/// the help shows *Get started*'s steps.
+/// In a laptop-high window (780 px), 54% holds fewer rows. `Ctrl+`` minimizes the drawer and opens
+/// it again (#289), and the help shows *Get started*'s steps.
 #[test]
 fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1383,19 +1390,109 @@ fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
     let laptop = c.until(&mut r, "the 54% cap", &drawer_at(780, "< 18"));
     assert!((share(&laptop) - 0.54).abs() < 0.01, "{laptop}");
     c.press(CTRL_BACKQUOTE);
-    for _ in 0..10 {
-        r.pump();
-    }
-    assert_eq!(
-        c.eval("layout.focus === 0 && document.getElementById('p0').classList.contains('open')"),
-        Ok(json!(true)),
-        "Ctrl+` closed the drawer over the canvas"
+    c.until(
+        &mut r,
+        "the minimized drawer",
+        "layout.focus === 0 && !acts.length && !document.getElementById('p0').classList.contains('open')",
+    );
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the open drawer",
+        "layout.focus === 0 && !acts.length && document.getElementById('p0').classList.contains('open')",
     );
     c.press(CTRL_H);
     c.until(
         &mut r,
         "the help's steps",
         "!document.getElementById('help').hidden && document.querySelectorAll('#help .step').length === 3",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #289: over the canvas, `Ctrl+`` minimizes the drawer to the shell button, which shows the say.
+/// The shell keeps the keystrokes: the first letter opens the drawer and reaches the shell.
+#[test]
+fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.until(
+        &mut r,
+        "the canvas",
+        "!document.getElementById('canvas').hidden",
+    );
+    r.drive(&["say", "minimized-say"]);
+    c.until(&mut r, "the say", "layout.said");
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the say on the shell button",
+        concat!(
+            "!layout.drawer_open && !acts.length",
+            " && !document.getElementById('p0').checkVisibility({opacityProperty: true})",
+            " && document.querySelector('#sbtn .said').textContent.includes('minimized-say')",
+            " && document.getElementById('sbtn').dataset.tip.startsWith('Show the drawer')",
+            " && !!document.activeElement.closest('#p0 .term')"
+        ),
+    );
+    c.type_text("echo minimized");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer and the echo",
+        &format!(
+            "layout.drawer_open && document.getElementById('p0').classList.contains('open') \
+             && {SHELL_LINES}.some(l => l.trim() === 'minimized')"
+        ),
+    );
+    // Enter on the keyboard-focused shell button minimizes and opens the drawer, and the shell
+    // keeps the keystrokes.
+    c.eval("document.getElementById('sbtn').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the minimized drawer from the button",
+        "!layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.eval("document.getElementById('sbtn').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer from the button",
+        "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo button");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the echo from the button",
+        &format!("{SHELL_LINES}.some(l => l.trim() === 'button')"),
+    );
+    // On the History, the History's list has the keystrokes: a keystroke there opens the drawer too.
+    c.press(CTRL_PERIOD);
+    c.until(
+        &mut r,
+        "the History",
+        "layout.drawer_view === 'history' && !acts.length",
+    );
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the minimized History",
+        "!layout.drawer_open && !acts.length \
+         && document.activeElement === document.querySelector('#p0 .history .list')",
+    );
+    c.press(N);
+    c.until(
+        &mut r,
+        "the open History",
+        "layout.drawer_open && layout.drawer_view === 'history' && !acts.length",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

@@ -77,6 +77,9 @@ export function patchModes(add, ...drop) {
   if (add) now.add(add);
   layout.modes = ORDER.filter(m => now.has(m));
   if (!now.has("draft")) layout.draft = null;
+  // The lock opens the drawer when the shell takes its keystrokes (`Tab::drawer_open`): the shell's
+  // terminal shows, so it takes them before the reply.
+  if (add === "locked" && toShell()) layout.drawer_open = true;
 }
 // Open the help or the pane selector, or close the overlay (`null`).
 export function setOverlay(o) {
@@ -84,8 +87,6 @@ export function setOverlay(o) {
 }
 // The lock sends a file pane's or a browser pane's keystrokes to the shell; an editor pane keeps them.
 export const toShell = () => on("locked") && focused()?.kind !== "editor";
-// The drawer shows while the shell has the focus or the lock's keystrokes.
-export const drawerOpen = () => layout.focus === 0 || toShell();
 // The modes on now, first to last: the client's overlay and menu, then Laura's. The first takes a
 // keystroke before any pane.
 export function modes() {

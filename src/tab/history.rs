@@ -251,7 +251,7 @@ impl Tab {
             _ => {}
         }
         self.focus = pane;
-        self.forget_lock_from();
+        self.left_shell();
         Ok(())
     }
 
@@ -261,7 +261,7 @@ impl Tab {
         let shown = self.showing(path, PTY_PANE).is_some();
         if !shown && self.same_site(path, pane) {
             self.focus = pane;
-            self.forget_lock_from();
+            self.left_shell();
             return Ok(());
         }
         if !shown && !browser::is_url(path) && !Path::new(path).is_file() {

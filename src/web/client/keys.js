@@ -1,7 +1,7 @@
 // The keystrokes that Laura takes: one function for each mode (`mode`) and for each kind of
 // focused pane, the keystrokes for a browser pane's page, and the window's paste, copy and resize.
 
-import { $, act, drawerOpen, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
+import { $, act, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
 import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
@@ -52,7 +52,7 @@ function lockKey(e) {
   take(e);
   const unlock = on("locked");
   act({ act: "lock" }, undefined, [unlock ? null : "locked", "locked"]);
-  if (pane(0)?.drawer) $("p0").classList.toggle("open", drawerOpen()), paintShellButton();
+  if (pane(0)?.drawer) $("p0").classList.toggle("open", layout.drawer_open), paintShellButton();
   // The unlock can give the focus back to a pane: until Laura's reply, no terminal takes the keystrokes.
   // shortcut: F12 F12 within one round trip leaves no terminal focused until the next layout frame; follow the focus in the reply if users hit it.
   if (unlock) {
@@ -139,7 +139,7 @@ function paneKey(e, ctrl, k) {
   if (ctrl && k === "p") return take(e), openSelector();
   if (ctrl && e.code === "Backquote") return take(e), toggleShell();
   if (ctrl && e.code === "Period") return take(e), act({ act: "flip_drawer" });
-  if (ctrl && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pane(0)?.drawer && drawerOpen()) {
+  if (ctrl && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && layout.drawer_open) {
     return take(e), stepDrawer(e.key === "ArrowUp" ? 5 : -5);
   }
   // The focused grip: ↑ ↓ step the drawer's height, and Home resets it.
@@ -157,6 +157,8 @@ function paneKey(e, ctrl, k) {
     take(e);
     return act({ act: "toggle_editor_view", pane: f.id });
   }
+  // The History's list has the keystrokes of a minimized drawer, which a keystroke opens.
+  if (f?.id === 0 && f.drawer && !layout.drawer_open && layout.drawer_view === "history") return act({ act: "focus", pane: 0 });
   if (f?.kind === "browser") return browserPaneKey(e, ctrl, k, f.id);
   if (f?.kind === "file") filePaneKey(e, ctrl, k, f.id);
 }

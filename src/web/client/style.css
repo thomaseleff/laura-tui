@@ -423,6 +423,9 @@ kbd {
 }
 .pane.shell.drawer .term { border-radius: 0 0 13px 13px; }
 .pane.shell.drawer:not(.open) { visibility: hidden; pointer-events: none; }
+/* Minimized, the drawer keeps the shell's DOM focus, so the first keystroke reaches the shell and
+   opens the drawer: `visibility: hidden` would blur xterm.js. */
+.pane.shell.drawer.focused:not(.open) { visibility: visible; opacity: 0; }
 /* The History: what passed through Laura in the session, in the shell's pane over its xterm. The
    xterm keeps its box under the History, so the shell keeps its size and the agent doesn't redraw. */
 .pane .history { display: none; }

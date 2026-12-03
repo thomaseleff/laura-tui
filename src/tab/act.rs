@@ -129,6 +129,7 @@ impl Tab {
             A::DrawerHeight { .. } => {} // the web server saves it
             A::Seen { wait } => self.seen(wait),
             A::FlipDrawer => self.flip_drawer(),
+            A::ToggleDrawer { to } => self.toggle_drawer(to),
             A::Replay { row, at } => self.replay(row, at)?,
             A::Input { pane, bytes } => {
                 let bells = self.pty.bells();

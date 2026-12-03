@@ -297,15 +297,11 @@ fn a_new_workspace_starts_in_the_drawer_over_the_start_canvas() -> Result<()> {
     assert_eq!(first["canvas"], "start", "{first}");
     assert_eq!(first["drawer_height"], 36, "{first}");
     assert_eq!(first["drawer_fit"], start_fit(), "{first}");
-    // Over the canvas, the drawer stays open: no `Ctrl+`` to hide it.
+    assert_eq!(first["drawer_open"], true, "{first}");
     assert_eq!(
-        first["hints"]["pane"][0],
-        json!(["Ctrl+.", "the history"]),
-        "{first}"
-    );
-    assert_eq!(
-        first["hints"]["pane"][1],
-        json!(["Ctrl+Shift+↑ ↓", "drawer height"]),
+        pairs(&first["hints"]["pane"]),
+        "Ctrl+` hide the drawer · Ctrl+. the history · Ctrl+Shift+↑ ↓ drawer height · \
+         Ctrl+P find a pane · Ctrl+H keystrokes",
         "{first}"
     );
     // The user clicks a path in the shell.
@@ -899,5 +895,124 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
         l["focus"] == 1 && pairs(&l["hints"]["pane"]).contains("Ctrl+L file view")
     });
     only_keystrokes(&editor);
+    Ok(())
+}
+
+/// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
+/// keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it,
+/// and the start canvas comes back with the drawer open.
+#[test]
+fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "the canvas", |l| !l["canvas"].is_null());
+    rig.drive(&["say", "hi"]);
+    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    let min = layout_when(&mut rig, &mut ws, "minimized", |l| {
+        l["drawer_open"] == false
+    });
+    assert_eq!(min["focus"], 0, "{min}");
+    assert!(
+        pairs(&min["hints"]["pane"]).contains("Ctrl+` show the drawer"),
+        "{min}"
+    );
+    assert!(
+        !pairs(&min["hints"]["pane"]).contains("drawer height"),
+        "{min}"
+    );
+
+    // `Ctrl+.` opens the minimized drawer as `Ctrl+`` does.
+    rig.act(&mut ws, json!({"act": "flip_drawer"}));
+    layout_when(&mut rig, &mut ws, "flipped open", |l| {
+        l["drawer_open"] == true
+    });
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized to type", |l| {
+        l["drawer_open"] == false
+    });
+
+    type_in(&mut ws, 0, b"x")?;
+    let open = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    assert_eq!(open["said"], false, "{open}");
+
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized again", |l| {
+        l["drawer_open"] == false
+    });
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "opened", |l| l["drawer_open"] == true);
+
+    // Under the lock the shell keeps the keystrokes, so the drawer minimizes and a keystroke opens it.
+    rig.act(&mut ws, json!({"act": "lock"}));
+    layout_when(&mut rig, &mut ws, "locked", |l| {
+        l["modes"].to_string().contains("locked")
+    });
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized under the lock", |l| {
+        l["drawer_open"] == false
+    });
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed under the lock", |l| {
+        l["drawer_open"] == true
+    });
+    rig.act(&mut ws, json!({"act": "lock"}));
+
+    // The agent's first pane replaces the start canvas: the drawer opens over the pane.
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized before the pane", |l| {
+        l["drawer_open"] == false
+    });
+    let (_dir, a) = file("a.rs", &five_lines())?;
+    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "1");
+    let pane = layout_when(&mut rig, &mut ws, "the pane", |l| l["canvas"].is_null());
+    assert_eq!(pane["focus"], 0, "{pane}");
+    assert_eq!(pane["drawer_open"], true, "{pane}");
+
+    // The start canvas comes back with the drawer open.
+    rig.drive(&["close", "1"]);
+    let back = layout_when(&mut rig, &mut ws, "the canvas again", |l| {
+        !l["canvas"].is_null()
+    });
+    assert_eq!(back["drawer_open"], true, "{back}");
+    Ok(())
+}
+
+/// #289: beside a pane, `Ctrl+`` from the shell gives the focus to the pane the user left, or the
+/// first pane when that one closed; from the pane, back to the shell.
+#[test]
+fn toggle_drawer_moves_the_focus_beside_a_pane() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    let (_b, b) = file("b.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    rig.drive(&["open", &b, "--no-focus"]);
+    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 2}));
+    assert_eq!(rig.tab.focus, 2);
+    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 2}));
+    assert_eq!(rig.tab.focus, 0);
+    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 99}));
+    assert_eq!(rig.tab.focus, 1, "the first pane");
+    Ok(())
+}
+
+/// The lock over an editor pane leaves the editor pane the keystrokes: the drawer stays closed.
+#[test]
+fn the_lock_over_an_editor_pane_leaves_the_drawer_closed() -> Result<()> {
+    let mut rig = Rig::new()?;
+    rig.tab.editor = Ok(fake_nvim());
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    assert_eq!(rig.drive(&["open", "--edit", &path]), "1");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    rig.act(&mut ws, json!({"act": "lock"}));
+    let l = layout_when(&mut rig, &mut ws, "locked", |l| {
+        l["modes"].to_string().contains("locked")
+    });
+    assert_eq!(l["focus"], 1, "{l}");
+    assert_eq!(l["drawer_open"], false, "{l}");
     Ok(())
 }

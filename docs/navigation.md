@@ -13,7 +13,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). |
-| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
+| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -48,7 +48,7 @@ When the web app starts, no pane is open yet. Laura shows a start canvas above t
 
   Scroll a card to read the rest of it. Click a file to open it in a file pane. Laura opens a changed file in the diff view. When the folder has no README, no git and no sessions, Laura shows one sentence, `Ask your agent to show you something`, and a `?` button that opens the help.
 
-While the start canvas shows, the drawer stays open, and ``Ctrl+` `` and the shell button do nothing. The agent's first pane takes the place of the start canvas, and the drawer closes when that pane takes the focus. When you close the last pane, Laura shows the start canvas again.
+While the start canvas shows, press ``Ctrl+` `` or click the shell button to minimize the drawer to the shell button. The shell keeps the focus, and the shell button shows the agent's latest say. Type in the shell to open the drawer again. The agent's first pane takes the place of the start canvas, and the drawer closes when that pane takes the focus. When you close the last pane, Laura shows the start canvas again, with the drawer open.
 
 Over the start canvas, the drawer shows at least 18 rows of the shell, so the agent's start screen fits, and at most 54% of the workspace. When you set a height, Laura uses your height. After the first pane opens, the drawer goes back to your height, or to 54%. When you change the drawer's height over the start canvas, the start canvas stays where it is, and the drawer covers more or less of it. Laura makes the project at a glance as tall as the room above the drawer at its least height. The drawer covers the lower part of the cards until you drag the drawer's grip down. On a narrow window, Laura stacks the cards, and you scroll the start canvas to see all of them. When you show the shell as a pane, Laura stacks the cards beside the shell, as tall as the shell. The README gets half of that height, and the other two cards share the rest.
 
@@ -64,6 +64,7 @@ To open the drawer, do one of these:
 
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
+- Type, or press `Ctrl+.`, while the drawer is minimized over the start canvas.
 - Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.
