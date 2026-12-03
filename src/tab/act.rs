@@ -15,9 +15,10 @@ use super::{
     NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
 };
 
-/// Whether `b` holds only reports of pointer motion with no button, SGR (`\e[<b;x;yM`) or X10
-/// (`\e[M` and 3 bytes): a hover isn't the user looking, but a wheel step or a click is.
-fn only_hover(mut b: &[u8]) -> bool {
+/// Whether `b` holds only reports the terminal sends on its own: pointer motion with no button,
+/// SGR (`\e[<b;x;yM`) or X10 (`\e[M` and 3 bytes), and focus in or out (`\e[I`, `\e[O`). A hover
+/// or an alt-tab isn't the user writing, but a wheel step or a click is.
+fn not_typed(mut b: &[u8]) -> bool {
     // Motion (32) with no button (3), below the wheel (64).
     let hover = |code: u32| code & 32 != 0 && code & 3 == 3 && code < 64;
     if b.is_empty() {
@@ -39,6 +40,11 @@ fn only_hover(mut b: &[u8]) -> bool {
             && hover(u32::from(rest[0].wrapping_sub(32)))
         {
             b = &rest[3..];
+        } else if let Some(rest) = b
+            .strip_prefix(b"\x1b[I")
+            .or_else(|| b.strip_prefix(b"\x1b[O"))
+        {
+            b = rest;
         } else {
             return false;
         }
@@ -167,7 +173,7 @@ impl Tab {
     fn input(&mut self, pane: PaneId, bytes: &[u8]) -> Result<(), Error> {
         let bells = self.pty.bells();
         self.write_keys(pane, bytes)?;
-        if pane == PTY_PANE && !only_hover(bytes) {
+        if pane == PTY_PANE && !not_typed(bytes) {
             self.answered(bells);
         }
         Ok(())
