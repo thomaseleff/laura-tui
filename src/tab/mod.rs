@@ -800,7 +800,7 @@ impl Tab {
         if pane != PTY_PANE && !self.panels.contains_key(&pane) {
             return Err(no_pane(pane).into());
         }
-        let opens = self.focus != PTY_PANE || self.drawer_minimized();
+        let opens = self.away_from_shell();
         if pane == PTY_PANE && opens && self.said() && self.drawer_in_use() {
             self.modes.drawer = DrawerView::Shell;
         }
@@ -814,10 +814,15 @@ impl Tab {
         Ok(())
     }
 
-    /// `Ctrl+.`: away from the shell, the focus moves to the shell as `Focus` moves it; on the
-    /// shell, the drawer flips between the History and the shell.
+    /// Away from the shell, or minimized: `Ctrl+.` and `Ctrl+\`` open the drawer as `Focus` does.
+    fn away_from_shell(&self) -> bool {
+        self.focus != PTY_PANE || self.drawer_minimized()
+    }
+
+    /// `Ctrl+.`: away from the shell, or with the drawer minimized, the drawer opens on the shell
+    /// as `Focus` opens it; on the shell, the drawer flips between the History and the shell.
     pub(super) fn flip_drawer(&mut self) {
-        if self.focus != PTY_PANE {
+        if self.away_from_shell() {
             return self
                 .focus_by_user(PTY_PANE)
                 .expect("the shell is always a pane");
@@ -832,7 +837,7 @@ impl Tab {
     /// opens on the shell as `Focus` opens it. On the shell over the start canvas, the drawer
     /// minimizes; else the focus moves to pane `to`, the pane the user left, or the first pane.
     pub(super) fn toggle_drawer(&mut self, to: Option<PaneId>) {
-        if self.focus != PTY_PANE || self.drawer_minimized() {
+        if self.away_from_shell() {
             return self
                 .focus_by_user(PTY_PANE)
                 .expect("the shell is always a pane");

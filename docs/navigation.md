@@ -13,7 +13,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). |
-| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
+| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -64,7 +64,7 @@ To open the drawer, do one of these:
 
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
-- Type while the drawer is minimized over the start canvas.
+- Type, or press `Ctrl+.`, while the drawer is minimized over the start canvas.
 - Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.

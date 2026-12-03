@@ -899,7 +899,7 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
 }
 
 /// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
-/// keeps the focus. A keystroke for the shell, `Ctrl+`` again, or the agent's first pane opens it.
+/// keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -920,6 +920,16 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
         !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
     );
+
+    // `Ctrl+.` opens the minimized drawer as `Ctrl+`` does.
+    rig.act(&mut ws, json!({"act": "flip_drawer"}));
+    layout_when(&mut rig, &mut ws, "flipped open", |l| {
+        l["drawer_open"] == true
+    });
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized to type", |l| {
+        l["drawer_open"] == false
+    });
 
     type_in(&mut ws, 0, b"x")?;
     let open = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
