@@ -198,6 +198,13 @@ impl Tab {
         self.modes.drawer_state = DrawerState::Open;
     }
 
+    /// The start canvas went, so the drawer isn't minimized when the start canvas comes back.
+    pub(super) fn open_drawer_off_canvas(&mut self) {
+        if !self.canvas_shown() {
+            self.open_drawer();
+        }
+    }
+
     pub(super) fn drawer_minimized(&self) -> bool {
         self.modes.drawer_state == DrawerState::Minimized && self.canvas_shown()
     }

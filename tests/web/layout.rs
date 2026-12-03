@@ -899,7 +899,8 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
 }
 
 /// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
-/// keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it.
+/// keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it,
+/// and the start canvas comes back with the drawer open.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -967,6 +968,13 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let pane = layout_when(&mut rig, &mut ws, "the pane", |l| l["canvas"].is_null());
     assert_eq!(pane["focus"], 0, "{pane}");
     assert_eq!(pane["drawer_open"], true, "{pane}");
+
+    // The start canvas comes back with the drawer open.
+    rig.drive(&["close", "1"]);
+    let back = layout_when(&mut rig, &mut ws, "the canvas again", |l| {
+        !l["canvas"].is_null()
+    });
+    assert_eq!(back["drawer_open"], true, "{back}");
     Ok(())
 }
 
