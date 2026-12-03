@@ -900,7 +900,7 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
 
 /// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
 /// keeps the focus. A focus report from the shell's terminal leaves it minimized and the say on the
-/// shell button; a keystroke for the shell, or `Ctrl+`` again, opens it.
+/// shell button; a keystroke for the shell, `Ctrl+`` again, or the agent's first pane opens it.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -915,6 +915,10 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     assert_eq!(min["focus"], 0, "{min}");
     assert!(
         pairs(&min["hints"]["pane"]).contains("Ctrl+` show the drawer"),
+        "{min}"
+    );
+    assert!(
+        !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
     );
 
@@ -937,6 +941,32 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     });
     rig.act(&mut ws, json!({"act": "toggle_drawer"}));
     layout_when(&mut rig, &mut ws, "opened", |l| l["drawer_open"] == true);
+
+    // Under the lock the shell keeps the keystrokes, so the drawer minimizes and a keystroke opens it.
+    rig.act(&mut ws, json!({"act": "lock"}));
+    layout_when(&mut rig, &mut ws, "locked", |l| {
+        l["modes"].to_string().contains("locked")
+    });
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized under the lock", |l| {
+        l["drawer_open"] == false
+    });
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed under the lock", |l| {
+        l["drawer_open"] == true
+    });
+    rig.act(&mut ws, json!({"act": "lock"}));
+
+    // The agent's first pane replaces the start canvas: the drawer opens over the pane.
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    layout_when(&mut rig, &mut ws, "minimized before the pane", |l| {
+        l["drawer_open"] == false
+    });
+    let (_dir, a) = file("a.rs", &five_lines())?;
+    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "1");
+    let pane = layout_when(&mut rig, &mut ws, "the pane", |l| l["canvas"].is_null());
+    assert_eq!(pane["focus"], 0, "{pane}");
+    assert_eq!(pane["drawer_open"], true, "{pane}");
     Ok(())
 }
 

@@ -489,10 +489,7 @@ fn shell_hint(tab: &Tab) -> Vec<(&'static str, &'static str)> {
                 },
             )],
         ),
-        when(
-            tab.drawer_in_use(),
-            vec![("Ctrl+Shift+↑ ↓", "drawer height")],
-        ),
+        when(tab.drawer_open(), vec![("Ctrl+Shift+↑ ↓", "drawer height")]),
         vec![("Ctrl+P", "find a pane"), ("Ctrl+H", "keystrokes")],
     ]
     .concat()
