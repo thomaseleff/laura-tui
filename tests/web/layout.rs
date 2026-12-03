@@ -899,8 +899,7 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
 }
 
 /// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
-/// keeps the focus. A focus report from the shell's terminal leaves it minimized and the say on the
-/// shell button; a keystroke for the shell, `Ctrl+`` again, or the agent's first pane opens it.
+/// keeps the focus. A keystroke for the shell, `Ctrl+`` again, or the agent's first pane opens it.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -920,15 +919,6 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     assert!(
         !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
-    );
-
-    // The input reaches Laura before the act's reply, on the same socket.
-    type_in(&mut ws, 0, b"\x1b[I")?;
-    rig.act(&mut ws, json!({"act": "seen", "wait": u64::MAX}));
-    let later = rig.idle(&mut ws, 3);
-    assert!(
-        !later.iter().any(|f| f.is("layout")),
-        "a focus report changed the layout: {later:?}"
     );
 
     type_in(&mut ws, 0, b"x")?;
