@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
+import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -218,11 +218,15 @@ $("reply").addEventListener("focus", () => paintHint());
 $("reply").addEventListener("blur", () => paintHint());
 
 // The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it. A
-// failed write keeps the text, and an empty field sends nothing.
+// failed write keeps the text, and an empty field sends nothing. Until Laura answers a reply, a
+// second `Enter` sends nothing; a close empties `acts`, so a dropped reply doesn't lock the field.
+let replying = null;
 export function sendReply() {
   const f = $("reply"), text = f.value;
-  if (!text.trim()) return;
-  act({ act: "reply", text }, r => r.ok && (f.value = ""));
+  if (!text.trim() || acts.some(a => a.then === replying)) return;
+  // Text typed before Laura's answer stays.
+  replying = r => r.ok && f.value === text && (f.value = "");
+  act({ act: "reply", text }, replying);
 }
 
 // The dot pulses for a second after each of the shell's frames.

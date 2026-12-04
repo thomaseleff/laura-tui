@@ -1691,6 +1691,44 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         ),
     );
     assert!(r.tab.panels.contains_key(&1), "the pane stays open");
+    // A second `Enter` before Laura's answer sends nothing: the rig answers no act until `until`.
+    // The shell shows the pasted line once for each reply.
+    r.drive(&["say", "Once?"]);
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.type_text("echo once-reply");
+    c.press(ENTER);
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the reply in the shell, with the shell's focus",
+        &format!(
+            "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term') \
+             && {SHELL_LINES}.some(l => l.includes('echo once-reply'))"
+        ),
+    );
+    c.type_text("echo done");
+    c.press(ENTER);
+    let lines = c.until(
+        &mut r,
+        "the shell's next line",
+        &format!(
+            "{SHELL_LINES}.some(l => l.trim() === 'done') \
+             && {SHELL_LINES}.filter(l => l.includes('echo once-reply')).length"
+        ),
+    );
+    assert_eq!(lines, json!(1), "Laura writes the reply once");
     r.drive(&["say", "Again?"]);
     c.until(
         &mut r,
