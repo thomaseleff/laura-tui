@@ -71,6 +71,12 @@ pub const SHELL_EXITED: &str = "⚠ To close Laura after the shell stopped, save
 pub const NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit the inline review. ";
 /// A reply from the shell button that didn't reach the shell; the field keeps its text.
 pub const REPLY_FAILED: &str = "⚠ Laura did not submit your reply.";
+/// A reply after the shell exited.
+pub const REPLY_NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit your reply.";
+/// A reply before `laura ready`.
+pub const REPLY_NEEDS_READY: &str = "⚠ The agent must run `laura ready` before you can reply.";
+/// `Ctrl+Enter` in the comment box when the thread didn't reach the shell; the draft stays open.
+pub const THREAD_FAILED: &str = "⚠ Laura did not submit the thread, but kept your comment.";
 
 /// An error from `Tab::act` or the agent's `open`. A caller matches a variant; `Text` is shown as is.
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -85,6 +91,9 @@ pub enum Error {
     /// The inline review didn't reach the shell; the cause is in the journal.
     #[error("{}", SUBMIT_FAILED)]
     SubmitFailed,
+    /// The one-thread inline review didn't reach the shell; the cause is in the journal.
+    #[error("{}", THREAD_FAILED)]
+    ThreadFailed,
     /// The agent's selector finds no element on the browser pane's page.
     #[error("no element matches {selector} in pane #{pane}")]
     NoElement { selector: String, pane: PaneId },
@@ -97,6 +106,31 @@ pub enum Error {
     BrowserExited,
     #[error("{0}")]
     Text(String),
+}
+
+/// Why `shell_gate` keeps what the user submits from the shell; each caller names its own action.
+#[derive(Clone, Copy)]
+enum ShellShut {
+    Stopped,
+    NotReady,
+}
+
+impl ShellShut {
+    /// For an inline review, also a one-thread one.
+    fn review_notice(self) -> &'static str {
+        match self {
+            ShellShut::Stopped => NO_SHELL,
+            ShellShut::NotReady => NEEDS_READY,
+        }
+    }
+
+    /// For a reply to a say.
+    fn reply_notice(self) -> &'static str {
+        match self {
+            ShellShut::Stopped => REPLY_NO_SHELL,
+            ShellShut::NotReady => REPLY_NEEDS_READY,
+        }
+    }
 }
 
 impl From<String> for Error {
@@ -575,7 +609,7 @@ impl Tab {
     fn review_gate(&self, pane: PaneId) -> Result<(), String> {
         self.file_view(pane)?;
         let p = self.panels.get(&pane).ok_or_else(|| no_pane(pane))?;
-        self.shell_gate()?;
+        self.shell_gate().map_err(ShellShut::review_notice)?;
         if p.thread_count() == 0 {
             return Err(NO_THREADS.into());
         }
@@ -583,13 +617,13 @@ impl Tab {
     }
 
     /// The shell takes what the user submits: it runs, and the agent ran `laura ready`.
-    fn shell_gate(&self) -> Result<(), String> {
+    fn shell_gate(&self) -> Result<(), ShellShut> {
         // A dead shell's PTY can still take the write, so a submit would clear the threads.
         if self.pty.has_exited() {
-            return Err(NO_SHELL.into());
+            return Err(ShellShut::Stopped);
         }
         if !self.agent {
-            return Err(NEEDS_READY.into());
+            return Err(ShellShut::NotReady);
         }
         Ok(())
     }
@@ -630,7 +664,7 @@ impl Tab {
             return Err(NO_THREADS.into());
         }
         self.file_view(pane)?;
-        self.shell_gate()?;
+        self.shell_gate().map_err(ShellShut::review_notice)?;
         let bells = self.pty.bells();
         let pty = &self.pty;
         let p = self.panels.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
@@ -648,7 +682,7 @@ impl Tab {
             body: String::new(),
             error: res.as_ref().err().map(|e| e.to_string()),
         });
-        res.map_err(|_| Error::SubmitFailed)?;
+        res.map_err(|_| Error::ThreadFailed)?;
         self.submitted(pane, bells);
         Ok(())
     }
@@ -660,7 +694,7 @@ impl Tab {
         if text.trim().is_empty() {
             return Ok(());
         }
-        self.shell_gate()?;
+        self.shell_gate().map_err(ShellShut::reply_notice)?;
         let bells = self.pty.bells();
         let res = paste_into_shell(&self.pty, text);
         self.log_event(Event::Reply {

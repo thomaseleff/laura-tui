@@ -696,6 +696,9 @@ fn act_reply(res: Result<Option<String>, Error>) -> Value {
             json!({"t": "acted", "ok": false,
                    "text": crate::tab::SUBMIT_FAILED_WEB, "retry": true})
         }
+        Err(e @ Error::ThreadFailed) => {
+            json!({"t": "acted", "ok": false, "text": e.to_string(), "retry": true})
+        }
         Err(e) => json!({"t": "acted", "ok": false, "text": e.to_string()}),
     }
 }

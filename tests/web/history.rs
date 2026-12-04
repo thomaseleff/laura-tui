@@ -640,3 +640,27 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     assert_eq!(replies[0]["body"], "yes, run them");
     Ok(())
 }
+
+/// A reply before `laura ready` writes nothing, and its notice names the reply.
+#[test]
+fn a_reply_before_ready_names_the_reply() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.drive(&["say", "Run the tests?"]);
+    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "too early"}));
+    assert_eq!(acted["ok"], false, "{acted}");
+    assert_eq!(acted["text"], laura::tab::REPLY_NEEDS_READY, "{acted}");
+    // A reply after `laura ready` reaches the shell, and the early one is not before it.
+    rig.drive(&["ready", "--session", &session("history-reply-early")]);
+    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "in time"}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("in time");
+    assert!(
+        !rig.tab
+            .pty
+            .with_screen(|s| s.contents())
+            .contains("too early")
+    );
+    Ok(())
+}

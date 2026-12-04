@@ -284,7 +284,10 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ Press d to close the diff view before you comment.` | Press `d`, then comment. |
 | `⚠ An editor pane does not show the diff view.` | Ask the agent to show the diff in a file pane. |
 | `⚠ Laura did not submit the inline review, but kept its threads and review body.` | Click **Retry submit** or press `Enter`. |
+| `⚠ Laura did not submit the thread, but kept your comment.` | Press `Ctrl+Enter` again, or press `Esc` to keep the comment unsubmitted. |
 | `⚠ Laura did not submit your reply.` | Press `Enter` in the Reply field again. |
+| `⚠ The shell stopped, so Laura cannot submit your reply.` | Start Laura again. |
+| `` ⚠ The agent must run `laura ready` before you can reply. `` | Ask the agent to run `laura ready`. |
 | `⚠ A pane can't get any smaller.` | Make the window larger, or close a pane, then [resize the panes](#resize-panes) again. |
 | `⚠ Laura's size doesn't fit in this window. Make the window larger, then double-click the line again.` | Make the window larger, then double-click the line again. |
 | `⚠ A pane closed while you moved the line.` | [Resize the panes](#resize-panes) again. |

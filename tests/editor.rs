@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use assert_cmd::Command;
 use laura::protocol::PTY_PANE;
-use laura::tab::{NO_SHELL, SHELL_EXITED};
+use laura::tab::{NO_SHELL, REPLY_NO_SHELL, SHELL_EXITED};
 use laura::{Rect, Tab, UserAction};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`, and a real `nvim` keeps its
@@ -567,6 +567,10 @@ fn the_shell_exit_waits_for_unsaved_edits() -> Result<()> {
     };
     assert_eq!(tab.act(submit), Err(NO_SHELL.into()));
     assert_eq!(tab.panels[&2].thread_count(), 1);
+    let reply = UserAction::Reply {
+        text: "too late".into(),
+    };
+    assert_eq!(tab.act(reply), Err(REPLY_NO_SHELL.into()));
     std::fs::remove_file(dirty(2))?;
     assert!(tab.shell_done());
     Ok(())
