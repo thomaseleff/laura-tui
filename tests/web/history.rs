@@ -1,7 +1,7 @@
 //! The History in the drawer: one row for each `laura` command of the agent's, each say and each
 //! submitted inline review; a click that shows a command again; a drawer that keeps its view
 //! through a say and a wait; a say that minimizes the drawer while the shell has the focus; and a
-//! move into the shell under a say, which opens the drawer on the shell.
+//! move into the shell under a say, which opens the drawer on the shell; and a reply to a say.
 
 use super::*;
 
@@ -578,5 +578,65 @@ fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Re
         !rig.tab.drawer_shows_shell(),
         "a docked shell keeps the History under a say"
     );
+    Ok(())
+}
+
+/// The Reply field under a say: Laura writes the reply into the shell, journals it, adds a `reply`
+/// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
+#[test]
+fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("history-reply");
+    rig.drive(&["ready", "--session", &name]);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a]);
+    // The drawer on the History, the focus on the pane.
+    rig.act(&mut ws, json!({"act": "flip_drawer"}));
+    rig.act(&mut ws, json!({"act": "flip_drawer"}));
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    assert!(!rig.tab.drawer_shows_shell());
+    rig.drive(&["say", "Run the tests?"]);
+    layout_when(&mut rig, &mut ws, "said", |l| {
+        l["said"] == true && l["focus"] == 1
+    });
+
+    let acted = rig.act(&mut ws, json!({"act": "reply", "text": " "}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    assert_eq!(rig.tab.focus, 1, "an empty reply does nothing");
+    assert!(events(&name, "reply").is_empty());
+
+    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "yes, run them"}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("yes, run them");
+    // A new view gets the whole History and the layout, in either order.
+    let mut ws = rig.connect();
+    let frames = rig.idle(&mut ws, 10);
+    let last = |t: &str| {
+        frames
+            .iter()
+            .rev()
+            .find_map(|f| match f {
+                Frame::Json(v) if v["t"] == t => Some(v.clone()),
+                _ => None,
+            })
+            .unwrap_or_default()
+    };
+    let row = last("history")["rows"]
+        .as_array()
+        .and_then(|r| r.last())
+        .cloned();
+    assert_eq!(
+        row.map(|r| (r["kind"].clone(), r["body"].clone())),
+        Some((json!("reply"), json!("yes, run them")))
+    );
+    let l = last("layout");
+    assert_eq!(l["focus"], 0, "{l}");
+    assert_eq!(l["drawer_open"], true, "{l}");
+    assert_eq!(l["drawer_view"], "shell", "{l}");
+    assert_eq!(l["said"], false, "{l}");
+    let replies = events(&name, "reply");
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(replies[0]["body"], "yes, run them");
     Ok(())
 }

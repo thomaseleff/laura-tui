@@ -56,10 +56,12 @@ Over the start canvas, the drawer shows at least 18 rows of the shell, so the ag
 
 The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say. The dot on the shell button pulses while the shell prints.
 
-A long say opens as a card that grows upward from the bottom line, over the panes:
+A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
-- When you click anywhere but the shell button, or type, Laura folds the say to one line, cut with `…`.
-- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the shell button, type, or press `Esc`. While the drawer is minimized and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
+- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat and opens the drawer on the shell, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
+- In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
+- When you click anywhere but the say's card, or type outside the Reply field, Laura folds the say to one line, cut with `…`. A folded say has no Reply field.
+- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the say's card, type, or press `Esc`. While the drawer is minimized and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
 - Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last wrote to the shell, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
 
 To open the drawer, do one of these:
@@ -68,6 +70,7 @@ To open the drawer, do one of these:
 - Press `Esc` in a pane.
 - Type, or press `Esc` or `Ctrl+.`, while the drawer is minimized.
 - Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
+- Reply to a say in the shell button's Reply field.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.
 
@@ -95,6 +98,7 @@ The History lists what the agent did through Laura in its session, one row for e
 - One row for each `laura` command that the agent ran: `open`, `close`, `focus`, `highlight`, `diff` and `comment`, with the file and its lines or its element. `laura open --highlight` gives an `open` row and a `highlight` row. A command that returned an error, `laura layout` and `laura feedback` give no row.
 - `say`, with each text that the agent sends with [`laura say`](cli.md#commands). Laura shows the text as markdown. Click a file path in the text, such as `src/profile.ts:41`, to open the file, as in the shell. Click a link to a file, such as `[the CLI](docs/cli.md#commands)`, to open the file at the link's heading. Laura reads the link's path from the folder Laura started in.
 - `review`, with the file and its count of comments, for each inline review that you submit.
+- `reply`, with your text, for each reply that you submit in the shell button's Reply field.
 
 A blue row with a chevron shows its command again when you click the row. Laura never runs the command again, and doesn't add a row for the click. Laura finds the pane by the row's file, not by its pane number, except for a row of a page whose browser pane moved to another page of the same site (below), and that pane takes the focus, which closes the drawer. The drawer keeps the History, so ``Ctrl+` `` opens the History again, unless the shell button shows a say.
 
@@ -280,6 +284,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ Press d to close the diff view before you comment.` | Press `d`, then comment. |
 | `⚠ An editor pane does not show the diff view.` | Ask the agent to show the diff in a file pane. |
 | `⚠ Laura did not submit the inline review, but kept its threads and review body.` | Click **Retry submit** or press `Enter`. |
+| `⚠ Laura did not submit your reply.` | Press `Enter` in the Reply field again. |
 | `⚠ A pane can't get any smaller.` | Make the window larger, or close a pane, then [resize the panes](#resize-panes) again. |
 | `⚠ Laura's size doesn't fit in this window. Make the window larger, then double-click the line again.` | Make the window larger, then double-click the line again. |
 | `⚠ A pane closed while you moved the line.` | [Resize the panes](#resize-panes) again. |

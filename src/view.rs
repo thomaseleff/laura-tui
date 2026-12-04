@@ -298,6 +298,8 @@ pub enum Hint {
     BrowserDialog,
     /// A browser pane's page asks to leave: Chrome's `beforeunload` dialog.
     BrowserLeave,
+    /// The web app's Reply field under the shell button's say has the keystrokes.
+    Reply,
 }
 
 /// The hint of the first mode on that has one (`Tab::modes`); `None`: the focused pane's. The
@@ -427,6 +429,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::BrowserUrl => vec![("", "Type a URL"), ("Enter", "go"), ("Esc", "cancel")],
         Hint::BrowserDialog => vec![("", "The page asks"), ("Enter", "OK"), ("Esc", "cancel")],
         Hint::BrowserLeave => vec![("", "The page asks"), ("Enter", "leave"), ("Esc", "stay")],
+        Hint::Reply => vec![("Enter", "submit"), ("Esc", "fold the say")],
         Hint::Pane if !pty => [
             vec![("↑ ↓", "move")],
             when(tab.agent || tab.web, vec![("c", "comment")]),

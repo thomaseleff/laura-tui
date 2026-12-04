@@ -97,6 +97,7 @@ impl Tab {
             A::BeginReview { pane } => self.begin_review(pane)?,
             A::Submit { pane, body } => self.submit(pane, &body)?,
             A::SubmitThread { pane, line, text } => self.submit_thread(pane, line, text)?,
+            A::Reply { text } => self.reply(&text)?,
             A::CancelDraft => self.close_draft(),
             A::Refresh { pane } if self.panels.get(&pane).is_some_and(|p| p.browser) => {
                 match self.browsers.get(&pane) {

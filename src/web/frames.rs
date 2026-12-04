@@ -76,6 +76,7 @@ pub(super) fn layout_json(
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),
         "browser_dialog": view::hint(tab, view::Hint::BrowserDialog),
         "browser_leave": view::hint(tab, view::Hint::BrowserLeave),
+        "reply": view::hint(tab, view::Hint::Reply),
     });
     let (rows, cols) = tab.pty_size();
     let splits: Vec<Value> = tab.handles(area).iter().map(split_json).collect();

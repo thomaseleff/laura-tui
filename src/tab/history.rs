@@ -1,6 +1,6 @@
 //! The History: what passed through Laura in the current session, as the drawer shows it. The
 //! session's `ready`, one row for each `laura` command of the agent's that Laura journals, each
-//! say, and each submitted inline review. A click on a command's row shows the command again
+//! say, each submitted inline review and each of the user's replies to a say. A click on a command's row shows the command again
 //! (`Tab::replay`), and never runs it again.
 
 use std::path::Path;
@@ -43,6 +43,8 @@ enum Entry {
     Say { body: String, html: String },
     /// The user's submitted inline review.
     Review { path: String, comments: usize },
+    /// The user's reply to a say.
+    Reply { body: String },
 }
 
 impl Row {
@@ -59,6 +61,7 @@ impl Row {
             Entry::Review { path, comments } => json!({
                 "kind": "review", "at": at, "path": file_name(path), "comments": comments,
             }),
+            Entry::Reply { body } => json!({"kind": "reply", "at": at, "body": body}),
         }
     }
 
@@ -119,6 +122,7 @@ impl History {
                 path: path.clone(),
                 comments: *comments,
             },
+            Event::Reply { body, error: None } => Entry::Reply { body: body.clone() },
             Event::Open { path, .. } if self.agent => Entry::Command {
                 event: event.clone(),
                 path: Some(path.clone()),

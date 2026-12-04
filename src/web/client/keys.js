@@ -5,7 +5,7 @@ import { $, act, drawerMinimized, focused, layout, mode, MODIFIERS, on, pane, pa
 import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
-import { paintHint, paintShellButton, toggleShell } from "./bottom.js";
+import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
 import { frameOf, setCommentMode } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
@@ -120,7 +120,19 @@ function urlKey(e, ctrl, k, url) {
   }
   if (e.key === "Escape") return take(e), root.focus({ preventScroll: true }), true;
   if (ctrl && "rl".includes(k)) return take(e), true; // the viewing browser's reload and address bar
-  return !(ctrl && ("pq".includes(k) || e.code === "Backquote" || e.code === "Period")); // Ctrl+P, Ctrl+Q, Ctrl+` and Ctrl+. go on to Laura
+  return !toLaura(e, ctrl, k);
+}
+
+// Ctrl+P, Ctrl+Q, Ctrl+` and Ctrl+. go on to Laura from a field that keeps the other keystrokes.
+const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquote" || e.code === "Period");
+
+// The Reply field under the say: Enter submits the reply, Esc folds the say and gives the
+// keystrokes back. True when the field keeps the keystroke.
+function replyKey(e, ctrl, k) {
+  if (e.key === "Enter" && !e.isComposing) return take(e), sendReply(), true;
+  if (e.key === "Escape") return take(e), foldSay(), followFocus(true), true;
+  if (ctrl && "rl".includes(k)) return take(e), true;
+  return !toLaura(e, ctrl, k);
 }
 
 // A keystroke that no mode takes: the workspace's keystrokes, then the focused pane's.
@@ -128,6 +140,7 @@ function paneKey(e, ctrl, k) {
   const f = focused();
   const url = document.activeElement?.matches?.(".head .url") && document.activeElement;
   if (url && urlKey(e, ctrl, k, url)) return;
+  if (document.activeElement?.id === "reply" && replyKey(e, ctrl, k)) return;
   if (e.key === "Escape" && (ui.listOpen ?? ui.moreOpen) !== null) {
     take(e);
     ui.listOpen = ui.moreOpen = null;

@@ -466,14 +466,14 @@ kbd {
 .te.hr .tg { min-width: 0; font: 12px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .te.hr.ro .tg { color: var(--mute); }
 .te.hr .chev { color: var(--faint); }
-/* Only a row that a click shows again is blue. The user's inline review is dark, as the user's pin is. */
+/* Only a row that a click shows again is blue. The user's inline review and reply are dark, as the user's pin is. */
 .te.hr[data-i] { cursor: pointer; }
 .te.hr[data-i] .pt { border-color: var(--acc); }
 .te.hr[data-i] .verb { background: var(--acc-soft); color: var(--acc); }
 .te.hr[data-i]:hover { background: #f6f7f9; }
 .te.hr[data-i]:hover .chev { color: var(--acc); }
-.te.hr.review .pt { background: #3d4250; border-color: #3d4250; }
-.te.hr.review .verb { background: #3d4250; color: #fff; }
+.te.hr:is(.review, .reply) .pt { background: #3d4250; border-color: #3d4250; }
+.te.hr:is(.review, .reply) .verb { background: #3d4250; color: #fff; }
 /* A say reads as a short file pane: its paragraphs sit half a line apart. */
 .te.hr .body { grid-column: 4 / -1; min-width: 0; font: 14px/1.5 var(--sans); overflow-wrap: anywhere; }
 .te.hr .body > * { margin: 0; }
@@ -818,6 +818,14 @@ kbd {
   display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
 }
 .sbtn.long .said > * { display: block; }
+/* The open say's Reply field, under the say. */
+.sayc .reply {
+  display: flex; align-items: center; gap: 8px; margin: -4px 10px 12px 28px; padding: 4px 6px 4px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: text;
+}
+.sayc .reply[hidden] { display: none; }
+.sayc .reply:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+.sayc .reply input { flex: 1; min-width: 0; border: 0; outline: none; font: 13px var(--sans); color: var(--fg); background: none; }
 .sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

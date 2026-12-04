@@ -23,7 +23,7 @@ In either mode, you compose the workspace, run interactions in panes, and run co
 - **Speak to your partner with `laura say "<text>"`.** Laura is where your partner reads you: your partner reads the say in the shell button, and finds it again in the drawer's History. Your partner may not open the shell. The text is markdown; pipe a long text in: `laura say < notes.md`.
 - **End every turn with a `laura say`**, also a turn that only answers a question. A turn that ends in the shell alone leaves your partner with your last `say`.
 - **Say what your partner must read, decide or look at**, and point at it with `laura highlight` or `laura open` first. Keep the first sentence short enough to read in the shell button.
-- **When `web_app` is `true`, put everything your partner must read or decide in the say, and don't repeat it in the shell.** After your say, Laura hides the shell, and your partner sees only your latest say on the shell button, not your other text in the shell. Your partner answers in the shell.
+- **When `web_app` is `true`, put everything your partner must read or decide in the say, and don't repeat it in the shell.** After your say, Laura hides the shell, and your partner sees only your latest say on the shell button, not your other text in the shell. Your partner answers in the shell, or in the Reply field under your say, which arrives as plain text.
 - **When `web_app` is `false`, write your words in the shell too, and keep the say's first line short.** Your partner sees only the say's first line, as a notice for 10 seconds.
 - **Say after the last tool call of your turn, never before a tool call that can ask your partner for a permission.** Your partner reads the say and may miss the permission prompt that waits in the shell.
 

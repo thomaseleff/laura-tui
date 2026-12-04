@@ -69,6 +69,8 @@ pub const THEME_SET: &str = "✅ Experimental · Editor panes setup complete";
 pub const SHELL_EXITED: &str = "⚠ To close Laura after the shell stopped, save or quit Neovim. ";
 /// `Shift+S` / `Enter` after the shell exited, which would write the inline review nowhere.
 pub const NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit the inline review. ";
+/// A reply from the shell button that didn't reach the shell; the field keeps its text.
+pub const REPLY_FAILED: &str = "⚠ Laura did not submit your reply.";
 
 /// An error from `Tab::act` or the agent's `open`. A caller matches a variant; `Text` is shown as is.
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -171,6 +173,10 @@ pub enum UserAction {
     SubmitThread {
         pane: PaneId,
         line: u32,
+        text: String,
+    },
+    /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
+    Reply {
         text: String,
     },
     /// `Esc` on the draft.
@@ -644,6 +650,27 @@ impl Tab {
         });
         res.map_err(|_| Error::SubmitFailed)?;
         self.submitted(pane, bells);
+        Ok(())
+    }
+
+    /// The Reply field under a say: `text` written into the shell as an inline review is, and
+    /// journaled. A sent reply opens the drawer on the shell, where the agent answers; an empty
+    /// one writes nothing.
+    fn reply(&mut self, text: &str) -> Result<(), Error> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        self.shell_gate()?;
+        let bells = self.pty.bells();
+        let res = paste_into_shell(&self.pty, text);
+        self.log_event(Event::Reply {
+            body: text.into(),
+            error: res.as_ref().err().map(|e| e.to_string()),
+        });
+        res.map_err(|_| REPLY_FAILED)?;
+        // Before `answered`, which ends the say that opens the drawer on the shell.
+        self.focus_by_user(PTY_PANE)?;
+        self.answered(bells);
         Ok(())
     }
 

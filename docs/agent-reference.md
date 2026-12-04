@@ -141,6 +141,8 @@ http://localhost:5173/profile  #email  ""
 
 Use the selector and the quote to find the element's code, such as the component that renders the element.
 
+In the web app, the user can also answer your `laura say` in the Reply field under the say. You receive that reply in the chat as plain text, with no block, as if the user typed it in the shell.
+
 To reply in a thread on a browser pane, run `laura comment '<selector>' "…" --pane <id>` with the selector from the block. The element must be on the page that the pane shows now. [Browser panes](cli.md#browser-panes) lists the errors.
 
 ## Annotate a file

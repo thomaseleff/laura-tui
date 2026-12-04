@@ -1651,6 +1651,65 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
     Ok(())
 }
 
+/// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
+/// writes the reply into the shell and opens the drawer on it, and a folded say hides the field.
+#[test]
+fn the_reply_field_answers_a_say() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "Run the tests?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field on the say's card",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus and hint",
+        "document.activeElement?.id === 'reply' \
+         && document.getElementById('hint').textContent.includes('fold the say')",
+    );
+    // `x` closes a focused file pane, but the field keeps it.
+    c.type_text("x yes");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the reply in the shell and the open drawer",
+        &format!(
+            "layout.drawer_open && layout.focus === 0 && layout.drawer_view === 'shell' && !acts.length \
+             && document.getElementById('reply').value === '' \
+             && {SHELL_LINES}.some(l => l.includes('x yes'))"
+        ),
+    );
+    assert!(r.tab.panels.contains_key(&1), "the pane stays open");
+    r.drive(&["say", "Again?"]);
+    c.until(
+        &mut r,
+        "the say's card over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility()",
+    );
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the folded say, with no field",
+        "!document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .said').checkVisibility() \
+         && !document.getElementById('reply').checkVisibility()",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #214: after a submitted inline review, the canvas shows the project at a glance, and its
 /// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
 /// folder is the crate, which has a README.
