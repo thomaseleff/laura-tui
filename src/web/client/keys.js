@@ -1,7 +1,7 @@
 // The keystrokes that Laura takes: one function for each mode (`mode`) and for each kind of
 // focused pane, the keystrokes for a browser pane's page, and the window's paste, copy and resize.
 
-import { $, act, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
+import { $, act, drawerMinimized, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
 import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
@@ -158,7 +158,7 @@ function paneKey(e, ctrl, k) {
     return act({ act: "toggle_editor_view", pane: f.id });
   }
   // The History's list has the keystrokes of a minimized drawer, which a keystroke opens.
-  if (f?.id === 0 && f.drawer && !layout.drawer_open && layout.drawer_view === "history") return act({ act: "focus", pane: 0 });
+  if (drawerMinimized() && layout.drawer_view === "history") return act({ act: "focus", pane: 0 });
   if (f?.kind === "browser") return browserPaneKey(e, ctrl, k, f.id);
   if (f?.kind === "file") filePaneKey(e, ctrl, k, f.id);
 }

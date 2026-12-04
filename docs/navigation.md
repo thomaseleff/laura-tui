@@ -58,15 +58,15 @@ The shell button in the middle of the bottom line shows the shell's name. While 
 
 A long say opens as a card that grows upward from the bottom line, over the panes:
 
-- When you click or type in a pane, Laura folds the say to one line, cut with `…`.
-- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click or type in a pane, or press `Esc` while the shell button has the keyboard focus. While the drawer is minimized, the shell has the keyboard focus, so `Esc` goes to the shell and opens the drawer.
+- When you click anywhere but the shell button, or type in a pane, Laura folds the say to one line, cut with `…`.
+- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the shell button, type in a pane, or press `Esc`. While the drawer is minimized, the first `Esc` folds the say and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
 - Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last wrote to the shell, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
 
 To open the drawer, do one of these:
 
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
-- Type, or press `Ctrl+.`, while the drawer is minimized.
+- Type, or press `Esc` or `Ctrl+.`, while the drawer is minimized.
 - Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.

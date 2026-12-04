@@ -380,10 +380,10 @@ fn f12_shows_the_shell_until_the_unlock() -> Result<()> {
     Ok(())
 }
 
-/// #275: a new say opens in full, as a card over the panes, and a click in a pane folds it to one
-/// line. A mouse over the shell button opens it after a moment, and keyboard focus opens it at
-/// once. The mouse or the focus leaving keeps it open (#293); `Esc` folds it. A hovered pane never
-/// covers the card.
+/// #275: a new say opens in full, as a card over the panes, and a click outside the shell button
+/// folds it to one line. A mouse over the shell button opens it after a moment, and keyboard focus
+/// opens it at once. The mouse or the focus leaving keeps it open (#293); `Esc` folds it. A hovered
+/// pane never covers the card.
 #[test]
 fn the_shell_buttons_say_folds_while_the_user_works_in_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -442,7 +442,13 @@ fn the_shell_buttons_say_folds_while_the_user_works_in_a_pane() -> Result<()> {
         "the card after the mouse leaves",
         &format!("document.getElementById('p1').matches(':hover') && {CARD}"),
     );
-    c.click(pane.0, pane.1);
+    // A click anywhere outside the shell button folds the say, such as on the hint line.
+    let hint = xy(c.until(
+        &mut r,
+        "a point on the hint line",
+        "(b => [b.x + 4, b.y + b.height / 2])(document.getElementById('hint').getBoundingClientRect())",
+    ));
+    c.click(hint.0, hint.1);
     c.until(&mut r, "the folded say again", FOLDED);
     c.eval("document.getElementById('sbtn').focus()")
         .map_err(anyhow::Error::msg)?;
@@ -1449,7 +1455,8 @@ fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
 }
 
 /// #293: beside a pane, a say minimizes the drawer while the shell has the focus, so the shell
-/// button shows the say. The shell keeps the keystrokes: the first letter opens the drawer.
+/// button shows the say. The shell keeps the keystrokes: the first letter opens the drawer. `Esc`
+/// never reaches the shell: the first folds the say's card, the next opens the drawer.
 #[test]
 fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1484,6 +1491,44 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
             "layout.drawer_open && document.getElementById('p0').classList.contains('open') \
              && {SHELL_LINES}.some(l => l.trim() === 'said-key')"
         ),
+    );
+    // Off the lock, which gives the shell every keystroke, `Esc` too.
+    c.press(F12);
+    c.until(
+        &mut r,
+        "the pane after the lock",
+        "layout.focus === 1 && !acts.length",
+    );
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the shell in the open drawer",
+        "layout.focus === 0 && layout.drawer_open && !acts.length",
+    );
+    r.drive(&["say", &"A long second say about the change. ".repeat(4)]);
+    c.until(
+        &mut r,
+        "the say's card on the shell button",
+        "!layout.drawer_open && !acts.length \
+         && !document.getElementById('p0').classList.contains('open') \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .said').textContent.includes('second say') \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    // A write to the shell ends `said`: while `said` holds, no byte reached the shell.
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the folded say on Esc",
+        "!document.getElementById('sbtn').classList.contains('long') \
+         && !layout.drawer_open && layout.said && !acts.length",
+    );
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the open drawer on Esc",
+        "layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('p0').classList.contains('open')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

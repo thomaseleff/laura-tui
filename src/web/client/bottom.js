@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, draft, focused, layout, modes, pane, send, ui } from "./state.js";
+import { $, act, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -139,8 +139,9 @@ export function paintStatus() {
   paintShellButton();
 }
 
-// The shell button's say folds to one line once the user works in a pane, so the card doesn't cover
-// the pane (#275), and only then: the user reads a long say while the pointer moves (#293). `sayAt`: the time of the say the user last saw open, so a new say opens in full.
+// The shell button's say folds to one line on the user's click outside the shell button or keystroke,
+// so the card doesn't cover the pane (#275), and only then: the user reads a long say while the
+// pointer moves (#293). `sayAt`: the time of the say the user last saw open, so a new say opens in full.
 let folded = false, sayAt = null, hoverTimer = 0;
 const fold = on => {
   clearTimeout(hoverTimer);
@@ -181,7 +182,7 @@ $("sbtn").addEventListener("mousedown", e => e.preventDefault());
 
 // A mouse over the shell button opens the say after a moment, so a mouse that passes over the bottom
 // line doesn't flash the card; keyboard focus opens it at once. The say stays open until the user
-// dismisses it with `Esc` or works in a pane (WCAG 1.4.13).
+// dismisses it with `Esc`, clicks outside the shell button or types (WCAG 1.4.13).
 $("sbtn").addEventListener("mouseenter", () => (clearTimeout(hoverTimer), (hoverTimer = setTimeout(() => fold(false), 400))));
 $("sbtn").addEventListener("mouseleave", () => clearTimeout(hoverTimer));
 $("sbtn").addEventListener("focus", () => fold(false));
@@ -191,9 +192,19 @@ $("sbtn").addEventListener("keydown", e => {
   e.stopPropagation();
   fold(true);
 });
-// The first click or keystroke in a pane folds the say.
-addEventListener("pointerdown", e => e.target.closest?.(".pane") && fold(true), true);
-addEventListener("keydown", e => e.target !== $("sbtn") && fold(true), true);
+// A click or a keystroke outside the shell button folds the say.
+addEventListener("pointerdown", e => !e.target.closest?.("#sbtn") && fold(true), true);
+// `Esc` while the drawer is minimized never reaches the shell, where it interrupts the agent: it
+// folds an open say, else opens the drawer. Under the lock the shell takes every keystroke.
+addEventListener("keydown", e => {
+  if (e.target === $("sbtn")) return;
+  if (e.key === "Escape" && drawerMinimized() && !mode() && (ui.listOpen ?? ui.moreOpen) === null) {
+    e.preventDefault();
+    e.stopPropagation(); // capture on the window: xterm.js never sees it
+    return $("sbtn").classList.contains("long") ? fold(true) : toggleShell();
+  }
+  fold(true);
+}, true);
 // A page's frame sends its click as a message, which the window's `pointerdown` doesn't see.
 export const foldSay = () => fold(true);
 
