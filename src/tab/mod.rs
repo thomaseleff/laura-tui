@@ -166,6 +166,13 @@ pub enum UserAction {
         pane: PaneId,
         body: String,
     },
+    /// `Ctrl+Enter` in the comment box: the comment, then its thread alone as an inline review
+    /// (`Tab::submit_thread`). The TUI never sends it.
+    SubmitThread {
+        pane: PaneId,
+        line: u32,
+        text: String,
+    },
     /// `Esc` on the draft.
     CancelDraft,
     Refresh {
@@ -603,6 +610,38 @@ impl Tab {
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         // The cause is in the journal; the notice stays fixed.
+        res.map_err(|_| Error::SubmitFailed)?;
+        self.submitted(pane, bells);
+        Ok(())
+    }
+
+    /// `Ctrl+Enter` in the comment box: `text` on `line` of pane `pane`, as `Enter` adds it, then
+    /// that line's thread alone written into the shell as an inline review; the pane keeps its
+    /// other threads. A failed one keeps the comment in its thread and the draft, so a retry edits
+    /// the same comment.
+    fn submit_thread(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
+        if text.trim().is_empty() {
+            return Err(NO_THREADS.into());
+        }
+        self.file_view(pane)?;
+        self.shell_gate()?;
+        let bells = self.pty.bells();
+        let pty = &self.pty;
+        let p = self.panels.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
+        if p.diff_view {
+            return Err(NO_COMMENT_IN_DIFF.into());
+        }
+        p.set_cursor_line(line);
+        p.author_note(text);
+        let path = p.path.clone();
+        let res = p.submit_thread(pane, |r| paste_into_shell(pty, r));
+        self.log_event(Event::Review {
+            pane,
+            path,
+            comments: 1,
+            body: String::new(),
+            error: res.as_ref().err().map(|e| e.to_string()),
+        });
         res.map_err(|_| Error::SubmitFailed)?;
         self.submitted(pane, bells);
         Ok(())

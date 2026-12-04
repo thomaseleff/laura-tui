@@ -1054,6 +1054,38 @@ fn c_then_shift_s_submits_an_inline_review() -> Result<()> {
     Ok(())
 }
 
+/// `Ctrl+Enter` in the comment box submits the comment's thread at once, with no `Shift+S`.
+#[test]
+fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea') \
+         && document.querySelector('.draft .fhint')?.textContent.includes('Ctrl+Enter')",
+    );
+    c.type_text("Fix this now");
+    c.press(CTRL_ENTER);
+    c.until(
+        &mut r,
+        "the one-thread inline review in the shell",
+        &format!(
+            "!document.querySelector('.draft textarea') \
+             && {SHELL_LINES}.some(l => l.includes('[user] Fix this now'))"
+        ),
+    );
+    assert_eq!(r.tab.panels[&1].thread_count(), 0);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     let Some((path, _one)) = chrome() else {

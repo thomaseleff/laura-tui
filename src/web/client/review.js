@@ -66,7 +66,7 @@ function makeDraftCard(reply) {
   const at = chip(d.anchor?.[0], d.line, 40);
   c.innerHTML = `<div class="ch"><span class="anc">${at}</span>${lbl ? `<span class="lbl">${esc(lbl)}</span>` : ""}</div>`
     + `<textarea spellcheck="false" placeholder="${edit ? "Edit your comment" : `${verb} on ${at}`}"></textarea>`
-    + `<div class="fa"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
+    + `<div class="fa"><span class="fhint"><kbd>Ctrl+Enter</kbd> submit now</span><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
     + `<button class="btn pri" data-act="save">${edit ? "Save" : verb} <kbd>Enter</kbd></button></div>`;
   c.querySelector("textarea").value = ui.box.text;
   wireDraft(c);
@@ -340,20 +340,22 @@ export function followDraft() {
   }
 }
 
-// `Enter`: add or save the comment, or submit the inline review. Laura closes the draft; a failure
-// keeps the draft for a retry.
-export function confirmDraft() {
+// `Enter`: add or save the comment, or submit the inline review; `now` (`Ctrl+Enter`): add the
+// comment and submit its thread at once. Laura closes the draft; a failure keeps the draft for a retry.
+export function confirmDraft(now = false) {
   const d = draft(), box = ui.box;
   if (!d || box.busy) return;
   box.busy = true;
   box.failed = false;
   paintPop(d.pane);
   paintStatus();
-  act(d.kind === "comment" ? { act: "comment", pane: d.pane, line: d.line, text: box.text } : { act: "submit", pane: d.pane, body: box.text },
+  const a = d.kind !== "comment" ? { act: "submit", pane: d.pane, body: box.text }
+    : { act: now ? "submit_thread" : "comment", pane: d.pane, line: d.line, text: box.text };
+  act(a,
     r => {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
-        if (d.kind === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
         endDraft(d.pane);
         return goThread(d.pane);
       }

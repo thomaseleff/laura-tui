@@ -179,6 +179,7 @@ Each motion is a common sequence of `laura` commands, with when to use it.
 **Motion**
 1. Run `laura comment <line> "…"` to annotate a file open in a pane. Each comment starts a thread on the line or adds to an existing one: a call and response with your partner.
    - Your partner presses `c` to comment on the same line, then `Shift+S` to submit the inline review into the chat as a `[laura review · …]` block. Laura then clears the pane's threads.
+   - Your partner can also press `Ctrl+Enter` in the comment box to submit that one thread at once: you get a `[laura review · …]` block with that thread alone, and the pane keeps its other threads.
 
 **Use when** your partner asks you to review a file, or you need their answer in a thread, such as a question or a suggestion to accept or reject. Subagents can also annotate an open pane.
 

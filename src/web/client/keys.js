@@ -101,8 +101,9 @@ function quitKey(e) {
 }
 
 function draftKey(e, ctrl, k) {
-  // Enter confirms; Shift+Enter falls through as a newline. Ctrl+R/L/P/Q and Tab would reach the browser.
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return take(e), confirmDraft();
+  // Enter confirms, and Ctrl+Enter submits a comment's thread now; Shift+Enter falls through as a
+  // newline. Ctrl+R/L/P/Q and Tab would reach the browser.
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return take(e), confirmDraft(ctrl);
   if (e.key === "Escape") return take(e), closeDraft();
   if ((ctrl && "rlpq".includes(k)) || e.key === "Tab") return take(e);
   const box = draftBox();

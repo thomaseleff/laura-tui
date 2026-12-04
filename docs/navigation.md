@@ -236,6 +236,7 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 | Keystroke | What Laura does |
 |---|---|
 | `Enter` | Adds the comment, saves the edit, or submits the review body. |
+| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. |
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 

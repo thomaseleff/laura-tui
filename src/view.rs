@@ -363,6 +363,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
                 ("Esc", "cancel".into()),
             ];
             if tab.web {
+                v.insert(2, ("Ctrl+Enter", "submit now".into()));
                 v.push(("", "Click any pane to select text to paste".into()));
             }
             return v;
@@ -549,7 +550,12 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         ("Esc", "Cancel"),
     ];
     // The browser's text box moves and deletes on its own.
-    if !web {
+    if web {
+        typing.insert(
+            2,
+            ("Ctrl+Enter", "Add the comment and submit its thread now"),
+        );
+    } else {
         typing.splice(
             0..0,
             [

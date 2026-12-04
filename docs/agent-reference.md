@@ -123,7 +123,7 @@ laura close --all      # close every pane, back to shell-only
 
 When the user submits an inline review, you receive a `[laura review · pane #<id> · <path>]` block in the chat. Treat the block as feedback on that file: address each `L<n>` thread (line numbers are 1-based) and the review body, then edit the file. To reply in a thread, run `laura comment <line> "…" --pane <id>` with the pane id from the block.
 
-Each `L<n>` is a thread, and each comment starts with its author (`> [user] …`, `> [agent] …`). Each line of a multi-line comment starts with `> `. An inline review is a **call and response**: the block holds the whole conversation on that file. You only see the user's comments when the user submits (`Shift+S`); you can't read them from the pane.
+Each `L<n>` is a thread, and each comment starts with its author (`> [user] …`, `> [agent] …`). Each line of a multi-line comment starts with `> `. An inline review is a **call and response**: the block holds the whole conversation on that file. You only see the user's comments when the user submits (`Shift+S`); you can't read them from the pane. When the user presses `Ctrl+Enter` in the comment box, the block holds only that comment's thread, and the pane keeps its other threads.
 
 An inline review from a [browser pane](workspace.md#comment-on-a-browser-pane) has the page's URL in its header. Each thread starts with the element's CSS selector and quote (the first 60 characters of the element's text) in place of `L<n>`. A thread on another page starts with that page's URL:
 
