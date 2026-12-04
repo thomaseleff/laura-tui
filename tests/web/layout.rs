@@ -919,6 +919,7 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
         !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
     );
+    assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
     // `Ctrl+.` opens the minimized drawer as `Ctrl+`` does.
     rig.act(&mut ws, json!({"act": "flip_drawer"}));

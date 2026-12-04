@@ -484,6 +484,7 @@ fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
         l["said"] == true && l["drawer_open"] == false
     });
     assert_eq!(min["focus"], 0, "{min}");
+    assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
     type_in(&mut ws, 0, b"\x1b[I")?;
     // Frames apply in order: once the act replies, the focus report has reached the shell.
