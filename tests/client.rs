@@ -1081,6 +1081,11 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
              && {SHELL_LINES}.some(l => l.includes('[user] Fix this now'))"
         ),
     );
+    c.until(
+        &mut r,
+        "the History's review row counts one thread",
+        "document.querySelector('#p0 .history .te.review')?.textContent.includes('1 thread')",
+    );
     assert_eq!(r.tab.panels[&1].thread_count(), 0);
     assert_eq!(c.errors(), json!([]));
     Ok(())

@@ -45,7 +45,7 @@ function row(r, i) {
     // The say's HTML is Laura's, as in a `pane` frame.
     case "say": return line(r, i, "say", "say", `<div class="body md">${r.html}</div>`);
     case "reply": return line(r, i, "reply", "reply", `<div class="body">${esc(r.body)}</div>`);
-    case "review": return line(r, i, "review", "review", `<span class="tg">${esc(r.path)} · ${r.comments} comment${r.comments === 1 ? "" : "s"}</span>`);
+    case "review": return line(r, i, "review", "review", `<span class="tg">${esc(r.path)} · ${r.comments} thread${r.comments === 1 ? "" : "s"}</span>`);
   }
   return "";
 }
