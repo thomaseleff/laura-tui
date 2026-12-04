@@ -552,13 +552,13 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         (newline_key(web), "New line"),
         ("Esc", "Cancel"),
     ];
-    // The browser's text box moves and deletes on its own.
     if web {
         typing.insert(
             2,
             ("Ctrl+Enter", "Add the comment and submit its thread now"),
         );
     } else {
+        // The browser's text box moves and deletes on its own.
         typing.splice(
             0..0,
             [
