@@ -1710,6 +1710,57 @@ fn the_reply_field_answers_a_say() -> Result<()> {
     Ok(())
 }
 
+/// #297: `Esc` in the Reply field folds the say and gives the keystrokes back to the focused
+/// pane, here the shell under the minimized drawer.
+#[test]
+fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.until(
+        &mut r,
+        "the canvas",
+        "!document.getElementById('canvas').hidden",
+    );
+    r.drive(&["say", "Reply or not?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.type_text("never mind");
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the folded say and the shell's focus",
+        "!document.getElementById('reply').checkVisibility() && !acts.length \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo back");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer and the echo",
+        &format!(
+            "layout.drawer_open && {SHELL_LINES}.some(l => l.trim() === 'back') \
+             && !{SHELL_LINES}.some(l => l.includes('never mind'))"
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #214: after a submitted inline review, the canvas shows the project at a glance, and its
 /// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
 /// folder is the crate, which has a README.

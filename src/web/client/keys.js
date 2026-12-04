@@ -130,7 +130,8 @@ const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquo
 // keystrokes back. True when the field keeps the keystroke.
 function replyKey(e, ctrl, k) {
   if (e.key === "Enter" && !e.isComposing) return take(e), sendReply(), true;
-  if (e.key === "Escape") return take(e), foldSay(), followFocus(true), true;
+  // The blur first: `followFocus` leaves the focus alone while the field has it.
+  if (e.key === "Escape") return take(e), $("reply").blur(), foldSay(), followFocus(true), true;
   if (ctrl && "rl".includes(k)) return take(e), true;
   return !toLaura(e, ctrl, k);
 }
