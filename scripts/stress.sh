@@ -10,13 +10,14 @@ runs=${3:-10}
 cd "$(dirname "$0")/.."
 
 # The test binary needs CARGO_BIN_EXE_<name> when it runs outside cargo.
+# `tr -d '\r'`: Windows' jq.exe writes CRLF, and a path that ends in \r is not found.
 artifacts=$(cargo test --test "$bin" --no-run --message-format=json)
 exe=$(jq -r --arg b "$bin" 'select(.reason == "compiler-artifact" and .target.name == $b
-  and (.target.kind | index("test")) and .executable != null) | .executable' <<<"$artifacts" | tail -1)
+  and (.target.kind | index("test")) and .executable != null) | .executable' <<<"$artifacts" | tr -d '\r' | tail -1)
 while read -r name path; do
   export "CARGO_BIN_EXE_$name=$path"
 done < <(jq -r 'select(.reason == "compiler-artifact" and (.target.kind | index("bin"))
-  and .executable != null) | "\(.target.name) \(.executable)"' <<<"$artifacts")
+  and .executable != null) | "\(.target.name) \(.executable)"' <<<"$artifacts" | tr -d '\r')
 export CARGO_MANIFEST_DIR=$PWD
 
 mkdir -p tmp/stress
