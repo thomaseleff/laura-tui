@@ -1,5 +1,5 @@
 name: Stress
-run-name: stress ${{ inputs.binary }} on ${{ inputs.os }}
+run-name: stress ${{ inputs.binary }} at ${{ github.ref_name }} on ${{ inputs.os }}
 
 # Runs scripts/stress.sh on a runner, to prove a fix on an OS you don't have.
 on:
