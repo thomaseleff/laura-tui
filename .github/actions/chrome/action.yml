@@ -1,0 +1,44 @@
+name: Set up Chrome
+description: Find, install and warm up the Chrome that the browser tests run, and export it as LAURA_BROWSER.
+runs:
+  using: composite
+  steps:
+    # The browser tests run the image's Chrome, or a Chrome that the next step installs.
+    - name: Find Chrome
+      id: find
+      shell: bash
+      run: |
+        if [ "$RUNNER_OS" = Windows ]; then
+          chrome="C:/Program Files/Google/Chrome/Application/chrome.exe"
+        elif [ "$RUNNER_OS" = macOS ]; then
+          chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+        else
+          chrome=$(command -v google-chrome || true)
+        fi
+        if [ -f "$chrome" ]; then
+          echo "LAURA_BROWSER=$chrome" >> "$GITHUB_ENV"
+        else
+          echo "missing=true" >> "$GITHUB_OUTPUT"
+        fi
+    - name: Install Chrome
+      id: setup
+      if: steps.find.outputs.missing == 'true'
+      uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+      with:
+        install-dependencies: true
+    - name: Use the installed Chrome
+      if: steps.find.outputs.missing == 'true'
+      shell: bash
+      env:
+        CHROME: ${{ steps.setup.outputs.chrome-path }}
+      run: |
+        # Chrome for Testing has no AppArmor profile, so Ubuntu 24.04 blocks its sandbox.
+        if [ "$RUNNER_OS" = Linux ]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        fi
+        echo "LAURA_BROWSER=$CHROME" >> "$GITHUB_ENV"
+    # Chrome's first start on a new runner takes 7–30 s; the tests' starts are then fast.
+    # A composite step has no `timeout-minutes`, so the calling step sets the limit (macOS has no `timeout`).
+    - name: Warm up Chrome
+      shell: bash
+      run: time "$LAURA_BROWSER" --headless=new --no-first-run --user-data-dir="$RUNNER_TEMP/chrome-warm-up" --dump-dom about:blank > /dev/null
