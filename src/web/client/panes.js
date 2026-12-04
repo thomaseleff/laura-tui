@@ -659,6 +659,8 @@ export function followFocus(force) {
   // A click in a page's text field, the address field or a dialog's field keeps the field's focus.
   if (document.activeElement === frameOf(f.id)) return;
   if (document.activeElement?.closest?.(`#p${f.id} :is(.head .url, .dlg input)`)) return;
+  // The Reply field keeps its focus while the say shows, which an open drawer ends.
+  if (document.activeElement?.id === "reply" && !layout.drawer_open) return;
   // The History's list takes the DOM focus while the drawer shows it; the lock's keystrokes go to the shell.
   if (f.id === 0 && layout.drawer_view === "history" && !on("locked")) return focusHistory();
   const t = toShell() ? terms.get(0) : f.kind !== "file" ? terms.get(f.id) : null;

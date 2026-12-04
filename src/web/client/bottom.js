@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
+import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -47,7 +47,7 @@ export function paintHint() {
   const f = focused(), b = f?.kind === "browser" && $("p" + f.id);
   // A page's frame with the keyboard is a field that has the keystrokes, as in a browser pane.
   const typing = b?.typing || (f && document.activeElement === frameOf(f.id));
-  const here = document.activeElement?.matches?.(".head .url") ? h.browser_url
+  const here = document.activeElement?.id === "reply" ? h.reply : document.activeElement?.matches?.(".head .url") ? h.browser_url
     : b?.dialog ? (b.dialog.type === "beforeunload" ? h.browser_leave : h.browser_dialog) : typing ? h.browser_typing : h.pane;
   // As the keydown listener: comment mode's hint only over a file or browser pane's own plain hint.
   const own = ui.commentMode !== null && (f?.kind === "file" || b) && here === h.pane ? h.comment_mode : here;
@@ -149,9 +149,9 @@ const fold = on => {
 };
 
 // The shell button, while the drawer is in use: the shell's name, and `open` while the drawer is.
-// With the drawer closed, and only while Laura's `said` holds, the agent's latest say: a long one
-// grows upward as a card until the user folds it. While the shell waits with no say since the user
-// last wrote to the shell, `Waiting for you` in its place.
+// With the drawer closed, and only while Laura's `said` holds, the agent's latest say: it grows
+// upward as a card, with the Reply field, until the user folds it to one line. While the shell
+// waits with no say since the user last wrote to the shell, `Waiting for you` in its place.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s?.drawer;
@@ -169,7 +169,8 @@ export function paintShellButton() {
   }
   said.hidden = !html;
   b.classList.toggle("says", !!html);
-  b.classList.toggle("long", !!html && !folded && (said.childElementCount > 1 || said.textContent.length > 70));
+  b.classList.toggle("long", !!html && !folded);
+  $("sayc").querySelector(".reply").hidden = !html || folded;
   b.classList.toggle("open", open);
   b.classList.toggle("wait", layout.unsaid);
   b.querySelector(".say").hidden = !layout.unsaid;
@@ -192,12 +193,12 @@ $("sbtn").addEventListener("keydown", e => {
   e.stopPropagation();
   fold(true);
 });
-// A click or a keystroke outside the shell button folds the say.
-addEventListener("pointerdown", e => !e.target.closest?.("#sbtn") && fold(true), true);
+// A click or a keystroke outside the say's card folds the say.
+addEventListener("pointerdown", e => !e.target.closest?.("#sayc") && fold(true), true);
 // `Esc` while the drawer is minimized never reaches the shell, where it interrupts the agent: it
 // folds an open say, else opens the drawer. Under the lock the shell takes every keystroke.
 addEventListener("keydown", e => {
-  if (e.target === $("sbtn")) return;
+  if (e.target === $("sbtn") || e.target === $("reply")) return;
   if (e.key === "Escape" && drawerMinimized() && !mode() && (ui.listOpen ?? ui.moreOpen) === null) {
     e.preventDefault();
     e.stopPropagation(); // capture on the window: xterm.js never sees it
@@ -209,6 +210,24 @@ addEventListener("keydown", e => {
 export const foldSay = () => fold(true);
 
 $("sbtn").addEventListener("click", () => (draft() ? followFocus(true) : toggleShell()));
+
+// The draft keeps the keystrokes: a click on the Reply field gives the draft's box its focus back.
+$("reply").addEventListener("mousedown", e => draft() && (e.preventDefault(), followFocus(true)));
+// The hint line names the field's keystrokes while the field has them.
+$("reply").addEventListener("focus", () => paintHint());
+$("reply").addEventListener("blur", () => paintHint());
+
+// The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it. A
+// failed write keeps the text, and an empty field sends nothing. Until Laura answers a reply, a
+// second `Enter` sends nothing; a close empties `acts`, so a dropped reply doesn't lock the field.
+let replying = null;
+export function sendReply() {
+  const f = $("reply"), text = f.value;
+  if (!text.trim() || acts.some(a => a.then === replying)) return;
+  // Text typed before Laura's answer stays.
+  replying = r => r.ok && f.value === text && (f.value = "");
+  act({ act: "reply", text }, replying);
+}
 
 // The dot pulses for a second after each of the shell's frames.
 export function shellBusy() {

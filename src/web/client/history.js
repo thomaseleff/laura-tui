@@ -44,7 +44,8 @@ function row(r, i) {
     case "command": return line(r, i, "cmd", esc(r.verb), `<span class="tg">${esc(r.target)}</span>${r.replay ? '<span class="chev">›</span>' : ""}`);
     // The say's HTML is Laura's, as in a `pane` frame.
     case "say": return line(r, i, "say", "say", `<div class="body md">${r.html}</div>`);
-    case "review": return line(r, i, "review", "review", `<span class="tg">${esc(r.path)} · ${r.comments} comment${r.comments === 1 ? "" : "s"}</span>`);
+    case "reply": return line(r, i, "reply", "reply", `<div class="body">${esc(r.body)}</div>`);
+    case "review": return line(r, i, "review", "review", `<span class="tg">${esc(r.path)} · ${r.comments} thread${r.comments === 1 ? "" : "s"}</span>`);
   }
   return "";
 }

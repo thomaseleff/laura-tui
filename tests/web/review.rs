@@ -230,7 +230,7 @@ fn comment_and_submit_from_the_browser() -> Result<()> {
     assert_eq!(layout["modes"], json!(["draft"]), "{layout}");
     let hint = pairs(&layout["hints"]["mode"]);
     assert!(
-        hint.contains("L2") && hint.contains("Shift+Enter"),
+        hint.contains("L2") && hint.contains("Shift+Enter") && hint.contains("Ctrl+Enter"),
         "{hint}"
     );
     let acted = rig.act(
@@ -270,6 +270,61 @@ fn comment_and_submit_from_the_browser() -> Result<()> {
     );
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+/// `Ctrl+Enter` in the comment box: the comment joins the agent's thread on its line, and that
+/// thread alone goes into the shell. The pane keeps its other thread, the draft closes and the
+/// shell takes the focus. An empty comment submits nothing.
+#[test]
+fn submit_thread_submits_one_thread_at_once() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready", "--agent", "claude"]);
+    rig.drive(&["comment", "--pane", "1", "2", "agent note"]);
+    rig.drive(&["comment", "--pane", "1", "4", "other note"]);
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 2}));
+    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    let empty = json!({"act": "submit_thread", "pane": 1, "line": 2, "text": " "});
+    let acted = rig.act(&mut ws, empty);
+    assert_eq!(acted["text"], NO_THREADS, "{acted}");
+    let now = json!({"act": "submit_thread", "pane": 1, "line": 2, "text": "user reply"});
+    let acted = rig.act(&mut ws, now);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    rig.shell_shows("[claude] agent note");
+    rig.shell_shows("[user] user reply");
+    let p = &rig.tab.panels[&1];
+    assert_eq!(p.thread_count(), 1, "the other thread stays");
+    assert_eq!(p.threads[0].line, 3, "L4's thread stays");
+    assert_eq!(rig.tab.focus, 0);
+    assert!(rig.tab.draft().is_none(), "the draft closes");
+    Ok(())
+}
+
+/// On a frozen pane, the one thread's block warns the agent that the file changed.
+#[test]
+fn submit_thread_on_a_frozen_pane_names_the_change() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    let first = json!({"act": "comment", "pane": 1, "line": 4, "text": "x"});
+    rig.act(&mut ws, first);
+    std::fs::write(&path, "changed on disk\n")?;
+    rig.until(
+        &mut ws,
+        "frozen layout",
+        |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["panes"][1]["frozen"] == true),
+    );
+    let now = json!({"act": "submit_thread", "pane": 1, "line": 2, "text": "now"});
+    let acted = rig.act(&mut ws, now);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("file changed on disk since this inline review");
+    assert_eq!(rig.tab.panels[&1].thread_count(), 1);
     Ok(())
 }
 

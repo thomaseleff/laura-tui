@@ -23,13 +23,14 @@ Read and summarize the feedback and inline reviews in the journals. Laura writes
 
 - `feedback` events carry `{sentiment,body,pane}`, with `sentiment` either `+` or `-`.
 - `review` events carry `{path,comments,body}`, plus `error` when Laura couldn't write the inline review into the chat.
+- `reply` events carry `{body}`: your partner's answer to a say, from the Reply field under the say. `error` is set when Laura couldn't write the reply into the chat.
 - `ready` events carry `{title,root}`: the session label, and the folder Laura started in. A journal from an older Laura has no `root`.
 
 `FIELD=VALUE` matches a top-level field. Repeat a field to match any of its values; different fields must all match. `-n <N>` keeps the newest N matches (default 50). When `laura journal` leaves out matches, it warns `showing N of M events; pass -n for more` on stderr. Raise `-n` to see more.
 
 ```bash
-# Feedback and inline reviews together — the overview
-laura journal type=feedback type=review
+# Feedback, inline reviews and replies together — the overview
+laura journal type=feedback type=review type=reply
 
 # Sentiment tally: -n 0 prints nothing but the `showing 0 of M` line; M is the count (no line means 0)
 laura journal type=feedback sentiment=+ -n 0

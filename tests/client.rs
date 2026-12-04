@@ -1054,6 +1054,43 @@ fn c_then_shift_s_submits_an_inline_review() -> Result<()> {
     Ok(())
 }
 
+/// `Ctrl+Enter` in the comment box submits the comment's thread at once, with no `Shift+S`.
+#[test]
+fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea') \
+         && document.querySelector('.draft .fhint')?.textContent.includes('Ctrl+Enter')",
+    );
+    c.type_text("Fix this now");
+    c.press(CTRL_ENTER);
+    c.until(
+        &mut r,
+        "the one-thread inline review in the shell",
+        &format!(
+            "!document.querySelector('.draft textarea') \
+             && {SHELL_LINES}.some(l => l.includes('[user] Fix this now'))"
+        ),
+    );
+    c.until(
+        &mut r,
+        "the History's review row counts one thread",
+        "document.querySelector('#p0 .history .te.review')?.textContent.includes('1 thread')",
+    );
+    assert_eq!(r.tab.panels[&1].thread_count(), 0);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1530,7 +1567,7 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
         "layout.drawer_open && layout.said && !acts.length \
          && document.getElementById('p0').classList.contains('open')",
     );
-    assert_eq!(c.errors(), json!([]));
+    assert_eq!(c.errors(), json!([]), "{}", c.events());
     Ok(())
 }
 
@@ -1614,6 +1651,154 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
         &mut r,
         "the open History",
         "layout.drawer_open && layout.drawer_view === 'history' && !acts.length",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
+/// writes the reply into the shell and opens the drawer on it, and a folded say hides the field.
+#[test]
+fn the_reply_field_answers_a_say() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "Run the tests?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field on the say's card",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus and hint",
+        "document.activeElement?.id === 'reply' \
+         && document.getElementById('hint').textContent.includes('fold the say')",
+    );
+    // `x` closes a focused file pane, but the field keeps it.
+    c.type_text("x yes");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the reply in the shell and the open drawer",
+        &format!(
+            "layout.drawer_open && layout.focus === 0 && layout.drawer_view === 'shell' && !acts.length \
+             && document.getElementById('reply').value === '' \
+             && {SHELL_LINES}.some(l => l.includes('x yes'))"
+        ),
+    );
+    assert!(r.tab.panels.contains_key(&1), "the pane stays open");
+    // A second `Enter` before Laura's answer sends nothing: the rig answers no act until `until`.
+    // The shell shows the pasted line once for each reply.
+    r.drive(&["say", "Once?"]);
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.type_text("echo once-reply");
+    c.press(ENTER);
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the reply in the shell, with the shell's focus",
+        &format!(
+            "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term') \
+             && {SHELL_LINES}.some(l => l.includes('echo once-reply'))"
+        ),
+    );
+    c.type_text("echo done");
+    c.press(ENTER);
+    let lines = c.until(
+        &mut r,
+        "the shell's next line",
+        &format!(
+            "{SHELL_LINES}.some(l => l.trim() === 'done') \
+             && {SHELL_LINES}.filter(l => l.includes('echo once-reply')).length"
+        ),
+    );
+    assert_eq!(lines, json!(1), "Laura writes the reply once");
+    r.drive(&["say", "Again?"]);
+    c.until(
+        &mut r,
+        "the say's card over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility()",
+    );
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the folded say, with no field",
+        "!document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .said').checkVisibility() \
+         && !document.getElementById('reply').checkVisibility()",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #297: `Esc` in the Reply field folds the say and gives the keystrokes back to the focused
+/// pane, here the shell under the minimized drawer.
+#[test]
+fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.until(
+        &mut r,
+        "the canvas",
+        "!document.getElementById('canvas').hidden",
+    );
+    r.drive(&["say", "Reply or not?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field over the minimized drawer",
+        "!layout.drawer_open && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.type_text("never mind");
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the folded say and the shell's focus",
+        "!document.getElementById('reply').checkVisibility() && !acts.length \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo back");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open drawer and the echo",
+        &format!(
+            "layout.drawer_open && {SHELL_LINES}.some(l => l.trim() === 'back') \
+             && !{SHELL_LINES}.some(l => l.includes('never mind'))"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

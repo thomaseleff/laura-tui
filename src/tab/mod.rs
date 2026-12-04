@@ -69,6 +69,14 @@ pub const THEME_SET: &str = "✅ Experimental · Editor panes setup complete";
 pub const SHELL_EXITED: &str = "⚠ To close Laura after the shell stopped, save or quit Neovim. ";
 /// `Shift+S` / `Enter` after the shell exited, which would write the inline review nowhere.
 pub const NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit the inline review. ";
+/// A reply from the shell button that didn't reach the shell; the field keeps its text.
+pub const REPLY_FAILED: &str = "⚠ Laura did not submit your reply.";
+/// A reply after the shell exited.
+pub const REPLY_NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit your reply.";
+/// A reply before `laura ready`.
+pub const REPLY_NEEDS_READY: &str = "⚠ The agent must run `laura ready` before you can reply.";
+/// `Ctrl+Enter` in the comment box when the thread didn't reach the shell; the draft stays open.
+pub const THREAD_FAILED: &str = "⚠ Laura did not submit the thread, but kept your comment.";
 
 /// An error from `Tab::act` or the agent's `open`. A caller matches a variant; `Text` is shown as is.
 #[derive(Debug, PartialEq, thiserror::Error)]
@@ -83,6 +91,9 @@ pub enum Error {
     /// The inline review didn't reach the shell; the cause is in the journal.
     #[error("{}", SUBMIT_FAILED)]
     SubmitFailed,
+    /// The one-thread inline review didn't reach the shell; the cause is in the journal.
+    #[error("{}", THREAD_FAILED)]
+    ThreadFailed,
     /// The agent's selector finds no element on the browser pane's page.
     #[error("no element matches {selector} in pane #{pane}")]
     NoElement { selector: String, pane: PaneId },
@@ -95,6 +106,31 @@ pub enum Error {
     BrowserExited,
     #[error("{0}")]
     Text(String),
+}
+
+/// Why `shell_gate` keeps what the user submits from the shell; each caller names its own action.
+#[derive(Clone, Copy)]
+enum ShellShut {
+    Stopped,
+    NotReady,
+}
+
+impl ShellShut {
+    /// For an inline review, also a one-thread one.
+    fn review_notice(self) -> &'static str {
+        match self {
+            ShellShut::Stopped => NO_SHELL,
+            ShellShut::NotReady => NEEDS_READY,
+        }
+    }
+
+    /// For a reply to a say.
+    fn reply_notice(self) -> &'static str {
+        match self {
+            ShellShut::Stopped => REPLY_NO_SHELL,
+            ShellShut::NotReady => REPLY_NEEDS_READY,
+        }
+    }
 }
 
 impl From<String> for Error {
@@ -165,6 +201,17 @@ pub enum UserAction {
     Submit {
         pane: PaneId,
         body: String,
+    },
+    /// `Ctrl+Enter` in the comment box: the comment, then its thread alone as an inline review
+    /// (`Tab::submit_thread`). The TUI never sends it.
+    SubmitThread {
+        pane: PaneId,
+        line: u32,
+        text: String,
+    },
+    /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
+    Reply {
+        text: String,
     },
     /// `Esc` on the draft.
     CancelDraft,
@@ -562,15 +609,21 @@ impl Tab {
     fn review_gate(&self, pane: PaneId) -> Result<(), String> {
         self.file_view(pane)?;
         let p = self.panels.get(&pane).ok_or_else(|| no_pane(pane))?;
-        // A dead shell's PTY can still take the write, so a submit would clear the threads.
-        if self.pty.has_exited() {
-            return Err(NO_SHELL.into());
-        }
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
+        self.shell_gate().map_err(ShellShut::review_notice)?;
         if p.thread_count() == 0 {
             return Err(NO_THREADS.into());
+        }
+        Ok(())
+    }
+
+    /// The shell takes what the user submits: it runs, and the agent ran `laura ready`.
+    fn shell_gate(&self) -> Result<(), ShellShut> {
+        // A dead shell's PTY can still take the write, so a submit would clear the threads.
+        if self.pty.has_exited() {
+            return Err(ShellShut::Stopped);
+        }
+        if !self.agent {
+            return Err(ShellShut::NotReady);
         }
         Ok(())
     }
@@ -598,13 +651,74 @@ impl Tab {
         });
         // The cause is in the journal; the notice stays fixed.
         res.map_err(|_| Error::SubmitFailed)?;
-        if let Some(e) = self.editors.get_mut(&pane) {
+        self.submitted(pane, bells);
+        Ok(())
+    }
+
+    /// `Ctrl+Enter` in the comment box: `text` on `line` of pane `pane`, as `Enter` adds it, then
+    /// that line's thread alone written into the shell as an inline review; the pane keeps its
+    /// other threads. A failed one keeps the comment in its thread and the draft, so a retry edits
+    /// the same comment.
+    fn submit_thread(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
+        if text.trim().is_empty() {
+            return Err(NO_THREADS.into());
+        }
+        self.file_view(pane)?;
+        self.shell_gate().map_err(ShellShut::review_notice)?;
+        let bells = self.pty.bells();
+        let pty = &self.pty;
+        let p = self.panels.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
+        if p.diff_view {
+            return Err(NO_COMMENT_IN_DIFF.into());
+        }
+        p.set_cursor_line(line);
+        p.author_note(text);
+        let path = p.path.clone();
+        let res = p.submit_thread(pane, |r| paste_into_shell(pty, r));
+        self.log_event(Event::Review {
+            pane,
+            path,
+            comments: 1,
+            body: String::new(),
+            error: res.as_ref().err().map(|e| e.to_string()),
+        });
+        res.map_err(|_| Error::ThreadFailed)?;
+        self.submitted(pane, bells);
+        Ok(())
+    }
+
+    /// The Reply field under a say: `text` written into the shell as an inline review is, and
+    /// journaled. A sent reply opens the drawer on the shell, where the agent answers; an empty
+    /// one writes nothing.
+    fn reply(&mut self, text: &str) -> Result<(), Error> {
+        if text.trim().is_empty() {
+            return Ok(());
+        }
+        self.shell_gate().map_err(ShellShut::reply_notice)?;
+        let bells = self.pty.bells();
+        let res = paste_into_shell(&self.pty, text);
+        self.log_event(Event::Reply {
+            body: text.into(),
+            error: res.as_ref().err().map(|e| e.to_string()),
+        });
+        res.map_err(|_| REPLY_FAILED)?;
+        // Before `answered`, which ends the say that opens the drawer on the shell.
+        self.focus_by_user(PTY_PANE)?;
+        self.answered(bells);
+        Ok(())
+    }
+
+    /// After pane `pane`'s sent inline review: an editor pane back to its editor view once no
+    /// thread is left, the focus to the shell, the draft closed, and the wait answered as of
+    /// `bells`.
+    fn submitted(&mut self, pane: PaneId, bells: u64) {
+        let left = self.panels.get(&pane).is_some_and(|p| p.thread_count() > 0);
+        if let Some(e) = self.editors.get_mut(&pane).filter(|_| !left) {
             e.editor_view = true;
         }
         self.focus = PTY_PANE;
         self.close_draft();
         self.answered(bells);
-        Ok(())
     }
 
     /// A say came since the user last wrote to the shell (`Wait::said`): the shell button shows it.
@@ -1082,7 +1196,7 @@ impl Drop for Tab {
 }
 
 /// Write `text` into the shell as one bracketed paste and press `Enter`, so the agent CLI reads it
-/// as one message. An inline review and the message box write this way.
+/// as one message. An inline review writes this way.
 fn paste_into_shell(pty: &PtyTab, text: &str) -> std::io::Result<()> {
     pty.write(&bracketed_paste(text, true))
 }

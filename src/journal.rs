@@ -127,6 +127,12 @@ pub(crate) enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The user's reply to a say, from the shell button; `error` when it didn't reach the shell.
+    Reply {
+        body: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
     /// Laura's browser didn't start.
     Browser {
         error: String,

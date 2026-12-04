@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use assert_cmd::Command;
 use laura::protocol::PTY_PANE;
-use laura::tab::{NO_SHELL, SHELL_EXITED};
+use laura::tab::{NO_SHELL, REPLY_NO_SHELL, SHELL_EXITED};
 use laura::{Rect, Tab, UserAction};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`, and a real `nvim` keeps its
@@ -567,6 +567,10 @@ fn the_shell_exit_waits_for_unsaved_edits() -> Result<()> {
     };
     assert_eq!(tab.act(submit), Err(NO_SHELL.into()));
     assert_eq!(tab.panels[&2].thread_count(), 1);
+    let reply = UserAction::Reply {
+        text: "too late".into(),
+    };
+    assert_eq!(tab.act(reply), Err(REPLY_NO_SHELL.into()));
     std::fs::remove_file(dirty(2))?;
     assert!(tab.shell_done());
     Ok(())
@@ -696,6 +700,35 @@ fn submit_in_the_file_view_returns_to_neovim() -> Result<()> {
     drain_until(&mut tab, "inline review in the shell", |t| {
         t.pty.with_screen(|s| s.contents()).contains("laura review")
     });
+    Ok(())
+}
+
+#[test]
+fn ctrl_enter_keeps_the_file_view_while_threads_remain() -> Result<()> {
+    fakes();
+    let mut tab = spawn_tab()?;
+    tab.editor = Ok(fake("stay"));
+    let (_dir, path) = file();
+    drive(&mut tab, &["open", "--edit", &path]);
+    tab.focus = 1;
+    tab.editors.get_mut(&1).unwrap().editor_view = false;
+    let p = tab.panels.get_mut(&1).unwrap();
+    for line in [2, 4] {
+        p.set_cursor_line(line);
+        p.author_note("tighten this".into());
+    }
+    tab.agent = true;
+    let thread = |line| UserAction::SubmitThread {
+        pane: 1,
+        line,
+        text: "and this".into(),
+    };
+    assert_eq!(tab.act(thread(2)), Ok(None));
+    assert!(!tab.editors[&1].editor_view);
+    assert_eq!(tab.panels[&1].thread_count(), 1);
+    assert_eq!(tab.act(thread(4)), Ok(None));
+    assert!(tab.editors[&1].editor_view);
+    assert_eq!(tab.panels[&1].thread_count(), 0);
     Ok(())
 }
 

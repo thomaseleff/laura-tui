@@ -462,6 +462,42 @@ fn a_failed_send_keeps_the_threads_for_a_retry() -> Result<()> {
     Ok(())
 }
 
+/// `Ctrl+Enter`: the cursor's thread alone goes, the others stay; a failed send keeps it.
+#[test]
+fn submit_thread_sends_the_cursors_thread_alone() -> Result<()> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    write!(file, "l0\nl1\nl2")?;
+    file.flush()?;
+    let mut panel = Panel::open(file.path().to_str().unwrap().to_string());
+    drop(file);
+
+    panel.cursor = 0;
+    panel.author_note("stays".into());
+    panel.cursor = 2;
+    panel.author_note("goes".into());
+    let failed = panel.submit_thread(1, |_| Err(std::io::Error::other("boom")));
+    assert!(failed.is_err(), "the send error surfaces");
+    assert_eq!(panel.thread_count(), 2, "a failed send keeps the thread");
+
+    let mut review = String::new();
+    panel.submit_thread(1, |r| {
+        review = r.to_string();
+        Ok(())
+    })?;
+    assert!(review.starts_with("[laura review · pane #1 · "), "{review}");
+    assert!(
+        review.contains("L3  l2") && review.contains("[user] goes"),
+        "{review}"
+    );
+    assert!(
+        !review.contains("stays"),
+        "only the cursor's thread goes: {review}"
+    );
+    assert_eq!(panel.thread_count(), 1, "the other thread stays");
+    assert_eq!(panel.threads[0].line, 0);
+    Ok(())
+}
+
 #[test]
 fn empty_author_note_creates_no_thread() -> Result<()> {
     let mut file = tempfile::NamedTempFile::new()?;
