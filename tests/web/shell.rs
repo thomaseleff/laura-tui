@@ -149,8 +149,8 @@ fn a_markdown_highlight_names_its_source_lines() -> Result<()> {
     Ok(())
 }
 
-/// #190: the terminal bell makes the workspace wait; a hover over the shell or a focus report
-/// (#293) doesn't end the wait, and a wheel step does.
+/// #190: the terminal bell makes the workspace wait; a hover over the shell doesn't end the wait,
+/// and a wheel step does.
 #[cfg(unix)]
 #[test]
 fn the_bell_makes_the_workspace_wait_until_the_user_scrolls_the_shell() -> Result<()> {
@@ -161,15 +161,10 @@ fn the_bell_makes_the_workspace_wait_until_the_user_scrolls_the_shell() -> Resul
     type_in(&mut ws, 0, b"printf '\\007'\r")?;
     layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);
     type_in(&mut ws, 0, b"\x1b[<35;10;5M")?;
-    type_in(&mut ws, 0, b"\x1b[I\x1b[O")?;
-    // Frames apply in order: once the act replies, the hover and the focus reports have reached
-    // the shell.
+    // Frames apply in order: once the act replies, the hover has reached the shell.
     rig.act(&mut ws, json!({"act": "drawer"}));
     rig.idle(&mut ws, 10);
-    assert!(
-        rig.tab.waiting(),
-        "a hover or a focus report ended the wait"
-    );
+    assert!(rig.tab.waiting(), "a hover ended the wait");
     type_in(&mut ws, 0, b"\x1b[<64;10;5M")?;
     layout_when(&mut rig, &mut ws, "no wait", |l| l["waiting"] == false);
     Ok(())

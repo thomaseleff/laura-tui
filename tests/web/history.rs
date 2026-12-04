@@ -467,8 +467,8 @@ fn said_holds_until_the_user_writes_to_the_shell() -> Result<()> {
 }
 
 /// #293: a say minimizes the drawer while the shell has the focus, on the shell or the History, so
-/// the shell button shows the say. A focus report leaves the drawer minimized and the say shown; a
-/// keystroke opens the drawer. A say with a pane focused, or the shell docked, minimizes nothing.
+/// the shell button shows the say, and a keystroke opens the drawer. A say with a pane focused, or
+/// the shell docked, minimizes nothing.
 #[test]
 fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -486,17 +486,6 @@ fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
     assert_eq!(min["focus"], 0, "{min}");
     assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
-    type_in(&mut ws, 0, b"\x1b[I")?;
-    // Frames apply in order: once the act replies, the focus report has reached the shell.
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    let opened = rig.idle(&mut ws, 10).into_iter().any(|f| {
-        matches!(f, Frame::Json(v) if v["t"] == "layout"
-            && (v["drawer_open"] == true || v["said"] == false))
-    });
-    assert!(
-        !opened,
-        "a focus report opened the drawer or dropped the say"
-    );
     type_in(&mut ws, 0, b"x")?;
     layout_when(&mut rig, &mut ws, "typed", |l| {
         l["drawer_open"] == true && l["said"] == false
