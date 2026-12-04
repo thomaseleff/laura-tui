@@ -37,6 +37,7 @@ jobs:
         timeout-minutes: 5 # Chrome's first start takes 7–30 s, and an install about a minute
       - name: Run the stress script
         shell: bash
+        timeout-minutes: 300 # under GitHub's 360-min job limit, so the step fails and the logs upload
         # The inputs go through env, so no input text runs as a script.
         env:
           BINARY: ${{ inputs.binary }}
@@ -45,7 +46,7 @@ jobs:
           RUST_BACKTRACE: 1
         run: bash scripts/stress.sh "$BINARY" "$TEST" "$RUNS"
       - name: Keep the logs
-        if: failure()
+        if: failure() || cancelled()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: stress-${{ inputs.binary }}-${{ inputs.os }}
