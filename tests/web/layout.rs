@@ -967,12 +967,31 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     assert_eq!(pane["focus"], 0, "{pane}");
     assert_eq!(pane["drawer_open"], true, "{pane}");
 
-    // The start canvas comes back with the drawer open.
+    // The start canvas comes back with the drawer open, also after a say minimized it.
+    rig.drive(&["say", "done"]);
+    layout_when(&mut rig, &mut ws, "minimized beside the pane", |l| {
+        l["drawer_open"] == false
+    });
     rig.drive(&["close", "1"]);
     let back = layout_when(&mut rig, &mut ws, "the canvas again", |l| {
         !l["canvas"].is_null()
     });
     assert_eq!(back["drawer_open"], true, "{back}");
+
+    // `close --all` too.
+    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "2");
+    layout_when(&mut rig, &mut ws, "the pane again", |l| {
+        l["canvas"].is_null()
+    });
+    rig.drive(&["say", "done again"]);
+    layout_when(&mut rig, &mut ws, "minimized before close --all", |l| {
+        l["drawer_open"] == false
+    });
+    rig.drive(&["close", "--all"]);
+    let all = layout_when(&mut rig, &mut ws, "the canvas after close --all", |l| {
+        !l["canvas"].is_null()
+    });
+    assert_eq!(all["drawer_open"], true, "{all}");
     Ok(())
 }
 

@@ -965,6 +965,10 @@ impl Tab {
                 if self.focus == target {
                     self.focus = self.fallback_focus();
                 }
+                // The start canvas comes back with the drawer open, also after a say minimized it.
+                if self.canvas_shown() {
+                    self.open_drawer();
+                }
                 Response::Ok
             }
             Err(message) => Response::Error { message },

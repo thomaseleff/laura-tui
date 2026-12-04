@@ -497,6 +497,7 @@ impl Tab {
         self.browsers.clear();
         self.browser_sizes.clear();
         self.focus = PTY_PANE;
+        self.open_drawer(); // the start canvas comes back with the drawer open
         self.log_event(Event::Close {
             pane: None,
             all: true,
