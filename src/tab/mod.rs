@@ -562,15 +562,21 @@ impl Tab {
     fn review_gate(&self, pane: PaneId) -> Result<(), String> {
         self.file_view(pane)?;
         let p = self.panels.get(&pane).ok_or_else(|| no_pane(pane))?;
+        self.shell_gate()?;
+        if p.thread_count() == 0 {
+            return Err(NO_THREADS.into());
+        }
+        Ok(())
+    }
+
+    /// The shell takes what the user submits: it runs, and the agent ran `laura ready`.
+    fn shell_gate(&self) -> Result<(), String> {
         // A dead shell's PTY can still take the write, so a submit would clear the threads.
         if self.pty.has_exited() {
             return Err(NO_SHELL.into());
         }
         if !self.agent {
             return Err(NEEDS_READY.into());
-        }
-        if p.thread_count() == 0 {
-            return Err(NO_THREADS.into());
         }
         Ok(())
     }
@@ -598,13 +604,19 @@ impl Tab {
         });
         // The cause is in the journal; the notice stays fixed.
         res.map_err(|_| Error::SubmitFailed)?;
+        self.submitted(pane, bells);
+        Ok(())
+    }
+
+    /// After pane `pane`'s sent inline review: an editor pane back to its editor view, the focus
+    /// to the shell, the draft closed, and the wait answered as of `bells`.
+    fn submitted(&mut self, pane: PaneId, bells: u64) {
         if let Some(e) = self.editors.get_mut(&pane) {
             e.editor_view = true;
         }
         self.focus = PTY_PANE;
         self.close_draft();
         self.answered(bells);
-        Ok(())
     }
 
     /// A say came since the user last wrote to the shell (`Wait::said`): the shell button shows it.
@@ -1082,7 +1094,7 @@ impl Drop for Tab {
 }
 
 /// Write `text` into the shell as one bracketed paste and press `Enter`, so the agent CLI reads it
-/// as one message. An inline review and the message box write this way.
+/// as one message. An inline review writes this way.
 fn paste_into_shell(pty: &PtyTab, text: &str) -> std::io::Result<()> {
     pty.write(&bracketed_paste(text, true))
 }

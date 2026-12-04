@@ -749,9 +749,14 @@ impl Panel {
         self.source.get(t.line).copied().unwrap_or((t.line, t.line))
     }
 
-    /// PR-style review for PTY injection: each thread under a 1-based source header (`L<n>` or
-    /// `L<a>-<b>` for a block), author-labeled; `overall` omitted when empty (#45).
+    /// PR-style review of every thread for PTY injection (`assemble`).
     pub fn assemble_review(&self, pane: PaneId, overall: &str) -> String {
+        self.assemble(pane, overall, self.threads.iter().collect())
+    }
+
+    /// The review block over `threads`: each thread under a 1-based source header (`L<n>` or
+    /// `L<a>-<b>` for a block), author-labeled; `overall` omitted when empty (#45).
+    fn assemble(&self, pane: PaneId, overall: &str, mut threads: Vec<&Thread>) -> String {
         let mut out = format!("[laura review · pane #{pane} · {}]\n", self.path);
         // A frozen snapshot's line numbers are against the reviewed content, not disk — warn the agent.
         if self.source_changed {
@@ -762,7 +767,6 @@ impl Panel {
         if !overall.is_empty() {
             out.push_str(&format!("\n{overall}\n"));
         }
-        let mut threads: Vec<&Thread> = self.threads.iter().collect();
         threads.sort_by_key(|t| t.line);
         for t in threads {
             out.push('\n');
