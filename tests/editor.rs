@@ -704,6 +704,35 @@ fn submit_in_the_file_view_returns_to_neovim() -> Result<()> {
 }
 
 #[test]
+fn ctrl_enter_keeps_the_file_view_while_threads_remain() -> Result<()> {
+    fakes();
+    let mut tab = spawn_tab()?;
+    tab.editor = Ok(fake("stay"));
+    let (_dir, path) = file();
+    drive(&mut tab, &["open", "--edit", &path]);
+    tab.focus = 1;
+    tab.editors.get_mut(&1).unwrap().editor_view = false;
+    let p = tab.panels.get_mut(&1).unwrap();
+    for line in [2, 4] {
+        p.set_cursor_line(line);
+        p.author_note("tighten this".into());
+    }
+    tab.agent = true;
+    let thread = |line| UserAction::SubmitThread {
+        pane: 1,
+        line,
+        text: "and this".into(),
+    };
+    assert_eq!(tab.act(thread(2)), Ok(None));
+    assert!(!tab.editors[&1].editor_view);
+    assert_eq!(tab.panels[&1].thread_count(), 1);
+    assert_eq!(tab.act(thread(4)), Ok(None));
+    assert!(tab.editors[&1].editor_view);
+    assert_eq!(tab.panels[&1].thread_count(), 0);
+    Ok(())
+}
+
+#[test]
 fn neovim_launches_listening_with_the_bootstrap() -> Result<()> {
     fakes();
     let mut tab = spawn_tab()?;

@@ -708,10 +708,12 @@ impl Tab {
         Ok(())
     }
 
-    /// After pane `pane`'s sent inline review: an editor pane back to its editor view, the focus
-    /// to the shell, the draft closed, and the wait answered as of `bells`.
+    /// After pane `pane`'s sent inline review: an editor pane back to its editor view once no
+    /// thread is left, the focus to the shell, the draft closed, and the wait answered as of
+    /// `bells`.
     fn submitted(&mut self, pane: PaneId, bells: u64) {
-        if let Some(e) = self.editors.get_mut(&pane) {
+        let left = self.panels.get(&pane).is_some_and(|p| p.thread_count() > 0);
+        if let Some(e) = self.editors.get_mut(&pane).filter(|_| !left) {
             e.editor_view = true;
         }
         self.focus = PTY_PANE;
