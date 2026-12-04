@@ -1562,7 +1562,7 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
         "layout.drawer_open && layout.said && !acts.length \
          && document.getElementById('p0').classList.contains('open')",
     );
-    assert_eq!(c.errors(), json!([]));
+    assert_eq!(c.errors(), json!([]), "{}", c.events());
     Ok(())
 }
 

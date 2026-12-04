@@ -36,7 +36,8 @@ pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
 /// - each error, unhandled rejection and `console.error` of the page, in `window.__errors`;
 /// - the page's last 100 events, in `window.__events` as `<ms> <type> <detail>` lines, which
 ///   `Client::until` prints on a timeout: the pointer, the keys, the window's focus, the frames'
-///   messages and the websocket's text frames both ways.
+///   messages, the websocket's text frames both ways, each `ResizeObserver` callback with its
+///   targets' sizes, and each error.
 const INIT: &str = "(() => {
   const errors = window.__errors = [], error = console.error;
   addEventListener('error', e => errors.push(String(e.message)));
@@ -55,6 +56,14 @@ const INIT: &str = "(() => {
   for (const type of ['blur', 'focus'])
     addEventListener(type, e => e.target === window && log(type, el(document.activeElement)));
   addEventListener('message', e => e.data?.laura && log('message', e.data.laura));
+  // Each observer's callback, with its targets' sizes, so an error shows which loop it ends.
+  const size = t => el(t) + '.' + t.className + ' ' + t.offsetWidth + 'x' + t.offsetHeight;
+  window.ResizeObserver = class extends ResizeObserver {
+    constructor(f) {
+      super((es, o) => (log('resize', es.map(e => size(e.target)).join(', ')), f(es, o)));
+    }
+  };
+  addEventListener('error', e => log('error', e.message));
   // Laura's frames name themselves in `t`; the view's, by their first key (`act`, `size`, `view`).
   const field = d => { try { const m = JSON.parse(d); return m.t ?? (m.act ? 'act ' + m.act : Object.keys(m)[0]); } catch { return '?'; } };
   window.WebSocket = class extends WebSocket {
@@ -204,9 +213,9 @@ impl Client {
         self.eval("window.__errors").unwrap_or(Value::Null)
     }
 
-    /// The page's last events, one per line (see `INIT`); read only after a deadline, since each
-    /// eval changes the timing.
-    fn events(&self) -> String {
+    /// The page's last events, one per line (see `INIT`); read only after a failure, such as in an
+    /// `assert`'s message, since each eval changes the timing.
+    pub fn events(&self) -> String {
         self.eval("window.__events.join('\\n')")
             .ok()
             .and_then(|v| v.as_str().map(String::from))

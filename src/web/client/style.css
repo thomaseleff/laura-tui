@@ -834,7 +834,9 @@ kbd {
 .head.hist > .ic, .head:not(.hist) > img.logo { display: none; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .sbtn.busy .dot { animation: none; } }
-#hint { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+/* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
+   must not change the size that observer watches. */
+#hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
 #hint > * { flex: none; }
 #hint .sep { width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
 #hint .off { display: flex; align-items: center; gap: 6px; opacity: .45; }
