@@ -201,11 +201,23 @@ impl Client {
             }
             assert!(
                 t0.elapsed() < common::DEADLINE,
-                "timed out: {what}; the last error: {last}; the page's errors: {}; the page's last events:\n{}",
+                "timed out: {what}; the last error: {last}; the page's load: {}; the page's errors: {}; the page's last events:\n{}",
+                self.load(),
                 self.errors(),
                 self.events()
             );
         }
+    }
+
+    /// The page's URL, its `readyState`, and each resource's URL, status and ms: `about:blank`
+    /// shows a navigation that never committed (#296). Read only after a failure, as `events`.
+    pub fn load(&self) -> Value {
+        self.eval(
+            "({href: location.href, state: document.readyState, resources: \
+             performance.getEntriesByType('resource').map(e => \
+             [e.name, e.responseStatus, Math.round(e.duration)])})",
+        )
+        .unwrap_or_else(Value::String)
     }
 
     /// The page's errors so far (see `INIT`).
