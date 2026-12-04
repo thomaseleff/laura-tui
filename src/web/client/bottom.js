@@ -192,8 +192,8 @@ $("sbtn").addEventListener("keydown", e => {
   e.stopPropagation();
   fold(true);
 });
-// A click or a keystroke outside the shell button folds the say.
-addEventListener("pointerdown", e => !e.target.closest?.("#sbtn") && fold(true), true);
+// A click or a keystroke outside the say's card folds the say.
+addEventListener("pointerdown", e => !e.target.closest?.("#sayc") && fold(true), true);
 // `Esc` while the drawer is minimized never reaches the shell, where it interrupts the agent: it
 // folds an open say, else opens the drawer. Under the lock the shell takes every keystroke.
 addEventListener("keydown", e => {

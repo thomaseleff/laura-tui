@@ -794,12 +794,19 @@ kbd {
 .sbtn:not(.long) .said :is(p, li, dt, dd, th, td, pre, blockquote, h1, h2, h3, h4, h5, h6)::before { content: " "; }
 .sbtn .said code { font: 12px var(--mono); }
 .sbtn.says .dot { background: var(--acc); }
+/* The say's card: the shell button alone on the bottom line, a frame around it while a long say
+   shows. A wrapper, not the button, so the card can hold more than a button may. */
+.sayc { display: contents; }
+.sayc:has(> .sbtn.long) {
+  display: flex; flex-direction: column; align-self: end; width: min(56vw, 640px); margin-bottom: 2px; box-sizing: border-box;
+  background: #fff; border: 1px solid var(--acc-line); border-radius: 14px; box-shadow: var(--shadow);
+}
 /* A long say grows upward from the bottom line as a card: the name and the keystroke on top, the
    say below, one block to a paragraph. */
 .sbtn.long {
   display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "dot who kbd" "said said said";
-  align-items: center; align-self: end; gap: 6px 8px; width: min(56vw, 640px); margin-bottom: 2px;
-  padding: 9px 10px 12px 14px; border-radius: 14px; border-color: var(--acc-line); text-align: left;
+  align-items: center; gap: 6px 8px; width: 100%;
+  padding: 9px 10px 12px 14px; border: 0; border-radius: 14px; background: none; box-shadow: none; text-align: left;
 }
 .sbtn.long .dot { grid-area: dot; }
 .sbtn.long b { grid-area: who; }
