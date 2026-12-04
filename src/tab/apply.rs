@@ -268,7 +268,12 @@ impl Tab {
         }
         // Open the page before the split, so a page that won't open adds no pane.
         let page = url.then(|| self.open_page(new, &path)).transpose()?;
+        // The agent's first pane takes the start canvas's place: a minimized drawer opens over it.
+        let off_canvas = self.canvas_shown();
         self.layout.split(target, dir, ratio, side, new)?;
+        if off_canvas {
+            self.open_drawer();
+        }
         self.next_pane += 1;
         if edit && let Err(e) = self.attach_editor(new, &path, area) {
             let _ = self.layout.remove(new);
@@ -492,6 +497,7 @@ impl Tab {
         self.browsers.clear();
         self.browser_sizes.clear();
         self.focus = PTY_PANE;
+        self.open_drawer(); // the start canvas comes back with the drawer open
         self.log_event(Event::Close {
             pane: None,
             all: true,
@@ -750,6 +756,10 @@ impl Tab {
             };
         }
         self.wait.say();
+        // The shell button shows the say only while the drawer is closed.
+        if self.drawer_in_use() && self.focus == PTY_PANE {
+            self.minimize_drawer();
+        }
         self.log_event(Event::Say { body });
         Response::Ok
     }

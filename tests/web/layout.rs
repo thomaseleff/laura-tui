@@ -898,8 +898,8 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
     Ok(())
 }
 
-/// #289: over the start canvas, `Ctrl+`` minimizes the drawer to the shell button while the shell
-/// keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it,
+/// #289: over the start canvas, a say (#293) or `Ctrl+`` minimizes the drawer to the shell button
+/// while the shell keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it,
 /// and the start canvas comes back with the drawer open.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
@@ -907,10 +907,8 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "the canvas", |l| !l["canvas"].is_null());
     rig.drive(&["say", "hi"]);
-    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    let min = layout_when(&mut rig, &mut ws, "minimized", |l| {
-        l["drawer_open"] == false
+    let min = layout_when(&mut rig, &mut ws, "minimized by the say", |l| {
+        l["said"] == true && l["drawer_open"] == false
     });
     assert_eq!(min["focus"], 0, "{min}");
     assert!(
@@ -921,6 +919,7 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
         !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
     );
+    assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
     // `Ctrl+.` opens the minimized drawer as `Ctrl+`` does.
     rig.act(&mut ws, json!({"act": "flip_drawer"}));
@@ -969,12 +968,31 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
     assert_eq!(pane["focus"], 0, "{pane}");
     assert_eq!(pane["drawer_open"], true, "{pane}");
 
-    // The start canvas comes back with the drawer open.
+    // The start canvas comes back with the drawer open, also after a say minimized it.
+    rig.drive(&["say", "done"]);
+    layout_when(&mut rig, &mut ws, "minimized beside the pane", |l| {
+        l["drawer_open"] == false
+    });
     rig.drive(&["close", "1"]);
     let back = layout_when(&mut rig, &mut ws, "the canvas again", |l| {
         !l["canvas"].is_null()
     });
     assert_eq!(back["drawer_open"], true, "{back}");
+
+    // `close --all` too.
+    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "2");
+    layout_when(&mut rig, &mut ws, "the pane again", |l| {
+        l["canvas"].is_null()
+    });
+    rig.drive(&["say", "done again"]);
+    layout_when(&mut rig, &mut ws, "minimized before close --all", |l| {
+        l["drawer_open"] == false
+    });
+    rig.drive(&["close", "--all"]);
+    let all = layout_when(&mut rig, &mut ws, "the canvas after close --all", |l| {
+        !l["canvas"].is_null()
+    });
+    assert_eq!(all["drawer_open"], true, "{all}");
     Ok(())
 }
 

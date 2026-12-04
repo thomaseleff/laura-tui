@@ -17,7 +17,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
-| `F12` | Sends every keystroke to the shell, or to the focused editor pane, until you press `F12` again. While the drawer is in use, Laura shows the drawer, with the shell, until you press `F12` again. In an editor pane, Laura keeps the drawer closed, and `F12` sends the keystrokes to Neovim. From a file pane or a browser pane, Laura moves the focus to the shell, and back to that pane when you press `F12` again, unless you or the agent moved the focus to another pane while the lock was on. Under the pane selector, the help, the quit question or a draft, Laura keeps the focus on the pane. Laura also closes the workspace switcher's list. |
+| `F12` | Sends every keystroke to the shell, or to the focused editor pane, until you press `F12` again. While the drawer is in use, Laura shows the drawer, with the shell, until you press `F12` again. A say from the agent minimizes the drawer, as [The drawer](#the-drawer) tells. In an editor pane, Laura keeps the drawer closed, and `F12` sends the keystrokes to Neovim. From a file pane or a browser pane, Laura moves the focus to the shell, and back to that pane when you press `F12` again, unless you or the agent moved the focus to another pane while the lock was on. Under the pane selector, the help, the quit question or a draft, Laura keeps the focus on the pane. Laura also closes the workspace switcher's list. |
 | `Ctrl+Shift+V` | Pastes. Laura passes `Ctrl+V` itself to the shell, as a terminal does. |
 
 - Click a pane to focus it, and click a line in a file pane to move the cursor to it.
@@ -50,21 +50,23 @@ When the web app starts, no pane is open yet. Laura shows a start canvas above t
 
 While the start canvas shows, press ``Ctrl+` `` or click the shell button to minimize the drawer to the shell button. The shell keeps the focus, and the shell button shows the agent's latest say. Type in the shell to open the drawer again. The agent's first pane takes the place of the start canvas, and the drawer closes when that pane takes the focus. When you close the last pane, Laura shows the start canvas again, with the drawer open.
 
+When the agent says something with `laura say` while the shell has the focus, Laura minimizes the drawer to the shell button, so you see the say. The shell keeps the focus: type to open the drawer again and answer the agent.
+
 Over the start canvas, the drawer shows at least 18 rows of the shell, so the agent's start screen fits, and at most 54% of the workspace. When you set a height, Laura uses your height. After the first pane opens, the drawer goes back to your height, or to 54%. When you change the drawer's height over the start canvas, the start canvas stays where it is, and the drawer covers more or less of it. Laura makes the project at a glance as tall as the room above the drawer at its least height. The drawer covers the lower part of the cards until you drag the drawer's grip down. On a narrow window, Laura stacks the cards, and you scroll the start canvas to see all of them. When you show the shell as a pane, Laura stacks the cards beside the shell, as tall as the shell. The README gets half of that height, and the other two cards share the rest.
 
 The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say. The dot on the shell button pulses while the shell prints.
 
 A long say opens as a card that grows upward from the bottom line, over the panes:
 
-- When you click or type in a pane, Laura folds the say to one line, cut with `…`.
-- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. Laura folds the say again when the pointer leaves the shell button, when the keyboard focus leaves it, or when you press `Esc` on the shell button.
+- When you click anywhere but the shell button, or type, Laura folds the say to one line, cut with `…`.
+- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the shell button, type, or press `Esc`. While the drawer is minimized and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
 - Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last wrote to the shell, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
 
 To open the drawer, do one of these:
 
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
-- Type, or press `Ctrl+.`, while the drawer is minimized over the start canvas.
+- Type, or press `Esc` or `Ctrl+.`, while the drawer is minimized.
 - Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.

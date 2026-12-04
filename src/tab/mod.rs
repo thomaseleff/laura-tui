@@ -927,8 +927,6 @@ impl Tab {
             reply.send(&resp);
             changed = true;
         }
-        // The agent's `open --no-focus` leaves the shell the focus.
-        self.open_drawer_off_canvas();
         // Every change to a thread (comment, submit, `Ctrl+R`, freeze) reaches Neovim from here.
         for (id, e) in &mut self.editors {
             if let Some(p) = self.panels.get(id) {
@@ -966,6 +964,10 @@ impl Tab {
                 self.browser_sizes.remove(&target);
                 if self.focus == target {
                     self.focus = self.fallback_focus();
+                }
+                // The start canvas comes back with the drawer open, also after a say minimized it.
+                if self.canvas_shown() {
+                    self.open_drawer();
                 }
                 Response::Ok
             }

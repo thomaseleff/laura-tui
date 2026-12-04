@@ -477,9 +477,10 @@ fn shell_hint(tab: &Tab) -> Vec<(&'static str, &'static str)> {
                 },
             )],
         ),
-        // The web app's shell holds the History too.
+        // The web app's shell holds the History too. Minimized, `Ctrl+.` opens the drawer, as
+        // `Ctrl+`` says.
         when(
-            tab.web,
+            tab.web && !(tab.drawer_in_use() && !tab.drawer_open()),
             vec![(
                 "Ctrl+.",
                 if tab.drawer_shows_shell() {
