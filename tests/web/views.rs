@@ -130,6 +130,87 @@ fn a_stalled_view_never_blocks_the_shell() -> Result<()> {
     Ok(())
 }
 
+/// Runs `seq 1 n` while the view doesn't read, then reads the view until the done mark or the
+/// close: the numbers that came, and whether the view closed. The pump sleeps 2 ms: the shell's
+/// subscription holds 256 chunks, so a slower pump would drop the view for a full subscription.
+#[cfg(unix)]
+fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.until(&mut ws, "replay", |f| matches!(f, Frame::Bytes(0, _)));
+    // `se''qdone` keeps the echoed command from matching.
+    rig.tab
+        .pty
+        .write(format!("seq 1 {n}; echo se''qdone\r").as_bytes())?;
+    let start = Instant::now();
+    while !rig
+        .tab
+        .pty
+        .with_screen(|s| s.contents())
+        .contains("seqdone")
+    {
+        assert!(start.elapsed() < common::DEADLINE, "seq didn't finish");
+        rig.pump();
+        thread::sleep(Duration::from_millis(2));
+    }
+    let mut out = Vec::new();
+    let numbers = |out: &[u8]| {
+        String::from_utf8_lossy(out)
+            .split("\r\n")
+            .filter_map(|l| l.parse().ok())
+            .collect()
+    };
+    // A chunk is at most 4 KB, so the mark is in the last chunk's bytes.
+    while !out.windows(7).rev().take(4200).any(|w| w == b"seqdone") {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "the view got no done mark"
+        );
+        rig.pump();
+        while let Some(f) = rig.read(&mut ws) {
+            match f {
+                Frame::Bytes(0, b) => out.extend(b),
+                Frame::Closed => return Ok((numbers(&out), true)),
+                _ => {}
+            }
+        }
+    }
+    Ok((numbers(&out), false))
+}
+
+/// A view that stops reading fills its socket; Laura holds the frames and the view gets them all.
+// ConPTY repaints the screen, not the shell's bytes, so cmd's lines don't come in order. The size
+// sits between Linux's loopback sockets (~2.5 MB) and those plus the view's queue; other Unixes
+// size their sockets and PTY chunks apart.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_view_that_reads_late_gets_every_line_in_order() -> Result<()> {
+    let n = 450_000; // ~3.1 MB
+    let (nums, closed) = read_late(n)?;
+    assert!(!closed, "the view closed after {} lines", nums.len());
+    let gap = nums.iter().zip(1..).find(|(n, i)| *n != i);
+    assert!(
+        gap.is_none() && nums.len() == n as usize,
+        "{} lines, gap {gap:?}",
+        nums.len()
+    );
+    Ok(())
+}
+
+/// A view that reads too late fills Laura's queue: Laura closes the view, and the lines that came
+/// are in order.
+#[cfg(unix)]
+#[test]
+fn a_view_that_reads_too_late_closes() -> Result<()> {
+    // ~11 MB: past the view's sockets and its queue of 1,024 frames of at most 4 KB.
+    let (nums, closed) = read_late(1_500_000)?;
+    assert!(closed);
+    // The close can cut the last line.
+    let whole = &nums[..nums.len().saturating_sub(1)];
+    assert!(whole == (1..=whole.len() as u32).collect::<Vec<_>>());
+    Ok(())
+}
+
 #[test]
 fn a_second_tab_takes_over() -> Result<()> {
     let mut rig = Rig::new()?;
