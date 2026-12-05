@@ -16,8 +16,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest] # Windows exercises the ConPTY path
-        # `app` runs every test crate but the browser ones; each browser crate gets its own job.
-        tests: [app, browser, browser_input, browser_threads, browser_agent, client]
+        # `chrome` runs the crates in nextest's `chrome` group (.config/nextest.toml); `app` the rest.
+        tests: [app, chrome]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,6 +25,9 @@ jobs:
         with:
           toolchain: stable # mirrors rust-toolchain.toml
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+      - uses: taiki-e/install-action@3a3daafd3b7f23b8f65d9f5ba2db203fb59b79e2 # v2.90.2
+        with:
+          tool: cargo-nextest@0.9.151
       # The browser tests run the image's Chrome, or a Chrome that the action installs.
       - name: Set up Chrome
         if: matrix.tests != 'app'
@@ -56,11 +59,13 @@ jobs:
           RUST_BACKTRACE: 1
         run: |
           if [ "$TESTS" = app ]; then
-            LAURA_SKIP_BROWSER_TESTS=1 cargo test --locked
+            cargo nextest run --locked --profile ci -E 'not group(chrome)'
+            cargo test --locked --doc
           else
-            cargo test --locked --test "$TESTS"
-          fi
-          # Linux runs the macOS dropdown keys too, against Linux Chrome's own results.
-          if [ "$TESTS" = browser_input ] && [ "$RUNNER_OS" = Linux ]; then
-            LAURA_EMULATE_MAC_SELECT=1 cargo test --locked --test browser_input dropdown
+            # One Chrome at a time: the runners have 3–4 vCPUs.
+            cargo nextest run --locked --profile ci -E 'group(chrome)' --test-threads 1
+            # Linux runs the macOS dropdown keys too, against Linux Chrome's own results.
+            if [ "$RUNNER_OS" = Linux ]; then
+              LAURA_EMULATE_MAC_SELECT=1 cargo nextest run --locked --profile ci --test-threads 1 --test browser_input dropdown
+            fi
           fi

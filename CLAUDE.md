@@ -69,7 +69,11 @@ The repository uses squash merge only. GitHub merges each PR into `main` as one 
 - A client test (`tests/client.rs`) drives the real web app in Chrome, as the user does, so it is an integration test.
 - **The one exception** — pure logic a user can't reach through the CLI (DSR handshake reply from a byte stream, review-payload assembly, NDJSON framing). Test it through the smallest public entry point that reaches it; only if there's genuinely no such surface, a `#[cfg(test)]` check next to the code. Prefer exposing the seam over reaching into privates.
 
-Run before calling anything done: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+Run before calling anything done: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && cargo test --doc`.
+
+- [nextest](https://nexte.st) runs each test in its own process and all the test binaries at once. Install it with `cargo install cargo-nextest --locked`.
+- `.config/nextest.toml` puts the crates that start Laura's browser in the `chrome` group, which runs at most 2 Chromes at once. Add a new browser test crate to that group's filter.
+- `cargo test` still works, one binary after another.
 
 **A test that fails at random** has a cause, and the fix removes that cause. Do not add a retry or a longer deadline.
 

@@ -18,14 +18,10 @@ use tungstenite::Message;
 use crate::common;
 use crate::rig::*;
 
-/// The installed Chrome or Edge, or `None` (the test skips; under `CI`, it fails). The lock runs
-/// one test's browser at a time; CI runs each browser test crate in its own job.
-/// ponytail: one Chrome at a time keeps CI's memory low; a lock per test if the suite gets slow.
+/// The installed Chrome or Edge, or `None` (the test skips; under `CI`, it fails). Under nextest,
+/// the `chrome` test group in `.config/nextest.toml` limits how many Chromes run at once; the
+/// lock runs one test's browser at a time under `cargo test`.
 pub fn chrome() -> Option<(PathBuf, MutexGuard<'static, ()>)> {
-    // CI's `app` job leaves the browser tests to the browser jobs.
-    if std::env::var_os("LAURA_SKIP_BROWSER_TESTS").is_some() {
-        return None;
-    }
     static ONE: Mutex<()> = Mutex::new(());
     let guard = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     match browser::resolve() {
