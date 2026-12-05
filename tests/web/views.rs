@@ -131,10 +131,10 @@ fn a_stalled_view_never_blocks_the_shell() -> Result<()> {
 }
 
 /// Runs `seq 1 n` while the view doesn't read, then reads the view until the done mark or the
-/// close: the numbers that came, and whether the view closed. The pump sleeps 2 ms: the shell's
+/// close: the text that came, and whether the view closed. The pump sleeps 2 ms: the shell's
 /// subscription holds 256 chunks, so a slower pump would drop the view for a full subscription.
 #[cfg(unix)]
-fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
+fn read_late(n: u32) -> Result<(String, bool)> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     rig.until(&mut ws, "replay", |f| matches!(f, Frame::Bytes(0, _)));
@@ -155,12 +155,7 @@ fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
         thread::sleep(Duration::from_millis(2));
     }
     let mut out = Vec::new();
-    let numbers = |out: &[u8]| {
-        String::from_utf8_lossy(out)
-            .split("\r\n")
-            .filter_map(|l| l.parse().ok())
-            .collect()
-    };
+    let text = |out: &[u8]| String::from_utf8_lossy(out).into_owned();
     // A chunk is at most 4 KB, so the mark is in the last chunk's bytes.
     while !out.windows(7).rev().take(4200).any(|w| w == b"seqdone") {
         assert!(
@@ -171,12 +166,29 @@ fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
         while let Some(f) = rig.read(&mut ws) {
             match f {
                 Frame::Bytes(0, b) => out.extend(b),
-                Frame::Closed => return Ok((numbers(&out), true)),
+                Frame::Closed => return Ok((text(&out), true)),
                 _ => {}
             }
         }
     }
-    Ok((numbers(&out), false))
+    Ok((text(&out), false))
+}
+
+/// The count of `text`'s lines that are 1, 2, 3… in order, else where they stop, with the lines
+/// around it and the lines that aren't numbers.
+#[cfg(unix)]
+fn count_in_order(text: &str) -> Result<usize, String> {
+    let lines: Vec<&str> = text.split("\r\n").collect();
+    let nums: Vec<u32> = lines.iter().filter_map(|l| l.parse().ok()).collect();
+    let Some(gap) = nums.iter().zip(1..).position(|(n, i)| *n != i) else {
+        return Ok(nums.len());
+    };
+    let near = &nums[gap.saturating_sub(3)..(gap + 3).min(nums.len())];
+    let other: Vec<&&str> = lines.iter().filter(|l| l.parse::<u32>().is_err()).collect();
+    Err(format!(
+        "{} numbers, a gap at {gap}: {near:?}; not numbers: {other:?}",
+        nums.len()
+    ))
 }
 
 /// A view that stops reading fills its socket; Laura holds the frames and the view gets them all.
@@ -187,14 +199,9 @@ fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
 #[test]
 fn a_view_that_reads_late_gets_every_line_in_order() -> Result<()> {
     let n = 450_000; // ~3.1 MB
-    let (nums, closed) = read_late(n)?;
-    assert!(!closed, "the view closed after {} lines", nums.len());
-    let gap = nums.iter().zip(1..).find(|(n, i)| *n != i);
-    assert!(
-        gap.is_none() && nums.len() == n as usize,
-        "{} lines, gap {gap:?}",
-        nums.len()
-    );
+    let (text, closed) = read_late(n)?;
+    assert!(!closed, "the view closed: {:?}", count_in_order(&text));
+    assert_eq!(count_in_order(&text), Ok(n as usize));
     Ok(())
 }
 
@@ -204,11 +211,11 @@ fn a_view_that_reads_late_gets_every_line_in_order() -> Result<()> {
 #[test]
 fn a_view_that_reads_too_late_closes() -> Result<()> {
     // ~15 MB: past the view's sockets and its queue of 1,024 frames of at most 4 KB, also on macOS.
-    let (nums, closed) = read_late(2_000_000)?;
-    assert!(closed);
+    let (mut text, closed) = read_late(2_000_000)?;
+    assert!(closed, "{:?}", count_in_order(&text));
     // The close can cut the last line.
-    let whole = &nums[..nums.len().saturating_sub(1)];
-    assert!(whole == (1..=whole.len() as u32).collect::<Vec<_>>());
+    text.truncate(text.rfind("\r\n").unwrap_or(0));
+    assert!(count_in_order(&text).is_ok(), "{:?}", count_in_order(&text));
     Ok(())
 }
 
