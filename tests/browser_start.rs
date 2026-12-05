@@ -19,8 +19,8 @@ use serde_json::{Value, json};
 
 use rig::*;
 
-/// The fake Chromes, written once before any test spawns one (rewriting a script another test is
-/// executing fails with ETXTBSY on Linux). Under the target dir: a `.cmd` whose path has a space
+/// The fake Chromes, written once before any test spawns one (see `common::write_script`). Under
+/// the target dir: a `.cmd` whose path has a space
 /// can't be spawned. `fail` prints a D-Bus error and its arguments to stderr, as Chrome does on a
 /// host with no session bus, then exits 1. `slow` writes `started` next to itself, waits about
 /// 3 s, then exits 1. `hang` (Unix) writes its pid and arguments to `argv` next to itself, starts
@@ -56,13 +56,7 @@ fn fakes() -> &'static Path {
         for (kind, body) in kinds {
             let d = dir.join(kind);
             std::fs::create_dir_all(&d).unwrap();
-            let f = d.join(name);
-            std::fs::write(&f, body).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            common::write_script(&d.join(name), body);
         }
         dir
     })
