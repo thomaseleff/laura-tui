@@ -21,11 +21,11 @@ pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
 const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A read or write that found nothing to do: no frame yet, or a full socket. A polling socket is
-/// non-blocking (`poll`) and never has a read timeout: on Windows a receive that times out can lose
-/// data (#206). `TimedOut`, and Windows' `ERROR_IO_PENDING` (997) for it, stay for the one-shot
-/// reads that end on their timeout. A signal ends a read with `Interrupted` (EINTR) on Unix, even
-/// under `SA_RESTART`: the read is retried.
+/// A read or write on a polling socket that found nothing to do: no frame yet, or a full socket.
+/// A polling socket is non-blocking (`poll`), so both are `WouldBlock`. A signal ends a read with
+/// `Interrupted` (EINTR) on Unix, even under `SA_RESTART`: the read is retried. `TimedOut`, and
+/// Windows' `ERROR_IO_PENDING` (997), are only a guard: no polling socket has a timeout, and
+/// Windows reported 997 for a timed read, which ended Laura's CDP connection (#206).
 pub fn nothing_yet(e: &tungstenite::Error) -> bool {
     let tungstenite::Error::Io(e) = e else {
         return false;
