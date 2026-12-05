@@ -72,7 +72,7 @@ The repository uses squash merge only. GitHub merges each PR into `main` as one 
 Run before calling anything done: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && cargo test --doc`.
 
 - [nextest](https://nexte.st) runs each test in its own process and all the test binaries at once. Install it with `cargo install cargo-nextest --locked`.
-- `.config/nextest.toml` puts the crates that start Laura's browser in the `chrome` group, which runs at most 2 Chromes at once. Add a new browser test crate to that group's filter.
+- `.config/nextest.toml` puts the crates that start Laura's browser in the `chrome` group, which runs at most 2 Chromes at once. Add a new browser test crate to that group's filter; `chrome()` fails a test outside the group.
 - `cargo test` still works, one binary after another.
 
 **A test that fails at random** has a cause, and the fix removes that cause. Do not add a retry or a longer deadline.

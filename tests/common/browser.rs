@@ -19,9 +19,16 @@ use crate::common;
 use crate::rig::*;
 
 /// The installed Chrome or Edge, or `None` (the test skips; under `CI`, it fails). Under nextest,
-/// the `chrome` test group in `.config/nextest.toml` limits how many Chromes run at once; the
-/// lock runs one test's browser at a time under `cargo test`.
+/// the `chrome` test group in `.config/nextest.toml` limits how many Chromes run at once, and
+/// fails a test outside the group; the lock runs one test's browser at a time under `cargo test`.
 pub fn chrome() -> Option<(PathBuf, MutexGuard<'static, ()>)> {
+    // Under nextest, a crate that is missing from the group would start Chromes with no limit.
+    if let Ok(group) = std::env::var("NEXTEST_TEST_GROUP") {
+        assert_eq!(
+            group, "chrome",
+            "add this crate to the chrome group in .config/nextest.toml"
+        );
+    }
     static ONE: Mutex<()> = Mutex::new(());
     let guard = ONE.lock().unwrap_or_else(PoisonError::into_inner);
     match browser::resolve() {
