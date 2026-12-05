@@ -16,9 +16,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
-use tungstenite::Message;
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
+use tungstenite::{Message, WebSocket};
 
 use crate::http::{
     CSP, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin, pct_decode,
@@ -1196,19 +1196,27 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
         {
             return Ok(());
         }
-        loop {
-            match out_rx.try_recv() {
-                Ok(Outbound::Text(s)) => ws.write(Message::text(s))?,
-                Ok(Outbound::Bytes(b)) => ws.write(Message::binary(b))?,
-                Err(TryRecvError::Empty) => break,
-                // `sync` dropped the view: a takeover, a full queue, or the workspace ended.
-                Err(TryRecvError::Disconnected) => {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    return Ok(());
-                }
+        if !send_out(&mut ws, &out_rx)? {
+            return Ok(());
+        }
+    }
+}
+
+/// Write the view's queued frames; `false` once `sync` dropped the view.
+fn send_out(ws: &mut WebSocket<TcpStream>, out: &Receiver<Outbound>) -> Result<bool> {
+    loop {
+        match out.try_recv() {
+            Ok(Outbound::Text(s)) => ws.write(Message::text(s))?,
+            Ok(Outbound::Bytes(b)) => ws.write(Message::binary(b))?,
+            Err(TryRecvError::Empty) => break,
+            // `sync` dropped the view: a takeover, a full queue, or the workspace ended.
+            Err(TryRecvError::Disconnected) => {
+                let _ = ws.close(None);
+                let _ = ws.flush();
+                return Ok(false);
             }
         }
-        ws.flush()?;
     }
+    ws.flush()?;
+    Ok(true)
 }
