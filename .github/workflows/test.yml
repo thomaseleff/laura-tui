@@ -69,3 +69,11 @@ jobs:
               LAURA_EMULATE_MAC_SELECT=1 cargo nextest run --locked --profile ci --test-threads 1 --test browser_input dropdown
             fi
           fi
+      # Each failed test's output, from the `ci` profile's JUnit report.
+      - name: Keep the failed tests' output
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: junit-${{ matrix.os }}-${{ matrix.tests }}
+          path: target/nextest/ci/junit.xml
+          if-no-files-found: ignore
