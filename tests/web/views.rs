@@ -138,10 +138,11 @@ fn read_late(n: u32) -> Result<(Vec<u32>, bool)> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     rig.until(&mut ws, "replay", |f| matches!(f, Frame::Bytes(0, _)));
-    // `se''qdone` keeps the echoed command from matching.
+    // `se''qdone` keeps the echoed command from matching. `-f`: macOS's `seq` writes 1000000 as
+    // `1e+06`.
     rig.tab
         .pty
-        .write(format!("seq 1 {n}; echo se''qdone\r").as_bytes())?;
+        .write(format!("seq -f %.0f 1 {n}; echo se''qdone\r").as_bytes())?;
     let start = Instant::now();
     while !rig
         .tab
@@ -202,8 +203,8 @@ fn a_view_that_reads_late_gets_every_line_in_order() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn a_view_that_reads_too_late_closes() -> Result<()> {
-    // ~11 MB: past the view's sockets and its queue of 1,024 frames of at most 4 KB.
-    let (nums, closed) = read_late(1_500_000)?;
+    // ~15 MB: past the view's sockets and its queue of 1,024 frames of at most 4 KB, also on macOS.
+    let (nums, closed) = read_late(2_000_000)?;
     assert!(closed);
     // The close can cut the last line.
     let whole = &nums[..nums.len().saturating_sub(1)];
