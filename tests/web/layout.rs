@@ -150,32 +150,28 @@ fn dock_shows_the_shell_as_a_pane_and_drawer_puts_it_back() -> Result<()> {
 
 /// A drag of the drawer's grip saves the height in `~/.laura/settings.json`, and a workspace that
 /// starts later shows the drawer at that height; Laura keeps it within 20–85%, and a reset removes
-/// it. One test: every web test shares `settings.json`.
+/// it.
 #[test]
 fn the_drawer_height_is_saved_for_every_workspace() -> Result<()> {
-    let mut a = Rig::new()?;
-    let mut ws = a.connect();
+    let home = tempfile::tempdir()?;
+    let (_a, mut ws) = laura_web_in(home.path())?;
+    let file = home.path().join(".laura/settings.json");
     let saved = || -> Value {
-        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/settings.json");
-        std::fs::read_to_string(path)
+        std::fs::read_to_string(&file)
             .ok()
             .and_then(|s| serde_json::from_str::<Value>(&s).ok())
             .map_or(Value::Null, |v| v["drawer"].clone())
     };
     // `percent` null: a double-click on the grip, which resets the height.
     let mut set = |percent: Value, shown: u64| {
-        let acted = a.act(&mut ws, json!({"act": "drawer_height", "percent": percent}));
-        assert_eq!(acted["ok"], true, "{acted}");
-        layout_when(&mut a, &mut ws, "the height", |v| {
-            v["drawer_height"] == shown
-        });
+        send(&mut ws, json!({"act": "drawer_height", "percent": percent}));
+        raw_layout_when(&mut ws, "the height", |v| v["drawer_height"] == shown);
     };
 
     set(json!(40), 40);
     assert_eq!(saved(), 40);
-    let mut b = Rig::new()?;
-    let mut wb = b.connect();
-    let first = b.until(&mut wb, "layout", |f| f.is("layout")).json();
+    let (_b, mut wb) = laura_web_in(home.path())?;
+    let first = raw_layout_when(&mut wb, "a height", |v| !v["drawer_height"].is_null());
     assert_eq!(first["drawer_height"], 40, "{first}");
 
     set(json!(95), 85);
@@ -183,8 +179,7 @@ fn the_drawer_height_is_saved_for_every_workspace() -> Result<()> {
     set(json!(5), 20);
     assert_eq!(saved(), 20);
 
-    // The reset also leaves the shared file clean for later runs. Over the canvas, the drawer
-    // goes back to the start height.
+    // Over the canvas, the drawer goes back to the start height.
     set(Value::Null, 36);
     assert_eq!(saved(), Value::Null);
 
@@ -193,9 +188,7 @@ fn the_drawer_height_is_saved_for_every_workspace() -> Result<()> {
     send(&mut ws, json!({"act": "drawer_height", "percent": 59}));
     send(&mut ws, json!({"act": "drawer_height", "percent": null}));
     thread::sleep(Duration::from_millis(100));
-    layout_when(&mut a, &mut ws, "the start height", |v| {
-        v["drawer_height"] == 36
-    });
+    raw_layout_when(&mut ws, "the start height", |v| v["drawer_height"] == 36);
     assert_eq!(saved(), Value::Null);
     Ok(())
 }
