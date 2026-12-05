@@ -178,7 +178,8 @@ fn read_late(n: u32) -> Result<(String, bool)> {
 /// around it and the lines that aren't numbers.
 #[cfg(unix)]
 fn count_in_order(text: &str) -> Result<usize, String> {
-    let lines: Vec<&str> = text.split("\r\n").collect();
+    // macOS's tty can write `\r\r\n`.
+    let lines: Vec<&str> = text.split('\n').map(|l| l.trim_end_matches('\r')).collect();
     let nums: Vec<u32> = lines.iter().filter_map(|l| l.parse().ok()).collect();
     let Some(gap) = nums.iter().zip(1..).position(|(n, i)| *n != i) else {
         return Ok(nums.len());
@@ -214,7 +215,7 @@ fn a_view_that_reads_too_late_closes() -> Result<()> {
     let (mut text, closed) = read_late(2_000_000)?;
     assert!(closed, "{:?}", count_in_order(&text));
     // The close can cut the last line.
-    text.truncate(text.rfind("\r\n").unwrap_or(0));
+    text.truncate(text.rfind('\n').unwrap_or(0));
     assert!(count_in_order(&text).is_ok(), "{:?}", count_in_order(&text));
     Ok(())
 }
