@@ -120,7 +120,7 @@ pub fn connect_to(port: u16, token: Option<&str>, origin: Option<&str>) -> tungs
 /// on Windows a receive that times out can lose data (#206).
 pub const POLL: Duration = Duration::from_millis(5);
 
-/// One frame from `ws`, or `None` (after [`POLL`]) if none is waiting.
+/// One frame from `ws`, or `None` if none is waiting: after [`POLL`], unless part of a frame came.
 pub fn read(ws: &mut Ws) -> Option<Frame> {
     match ws.read() {
         Ok(Message::Text(t)) => Some(Frame::Json(serde_json::from_str(&t).expect("JSON"))),
