@@ -82,9 +82,15 @@ pub(crate) fn send_queue<T: Into<Message>>(
     Ok(true)
 }
 
-/// Close a polling socket: blocking, so the last frames and the close frame go out.
+/// The longest the last frames and the close frame wait for a peer that stopped reading.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Close a polling socket: blocking, so the last frames and the close frame go out, up to
+/// `CLOSE_TIMEOUT`. On Windows a write that times out leaves the socket indeterminate; the socket
+/// closes next, so that is harmless.
 pub(crate) fn close(ws: &mut WebSocket<TcpStream>) {
     let _ = ws.get_ref().set_nonblocking(false);
+    let _ = ws.get_ref().set_write_timeout(Some(CLOSE_TIMEOUT));
     let _ = ws.close(None);
     let _ = ws.flush();
 }
