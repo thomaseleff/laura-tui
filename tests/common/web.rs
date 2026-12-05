@@ -461,12 +461,7 @@ pub fn fake_nvim() -> std::path::PathBuf {
             "#!/bin/sh\n[ \"$1\" = --headless ] && exit 0\nprintf '\\007'\necho fake\nsleep 30\n",
         );
         let f = dir.join(name);
-        std::fs::write(&f, body).unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::common::write_script(&f, body);
         f
     })
     .clone()
