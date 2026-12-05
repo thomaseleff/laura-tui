@@ -11,13 +11,18 @@ permissions:
 
 jobs:
   test:
-    name: test (${{ matrix.os }}, ${{ matrix.tests }})
+    name: test (${{ matrix.os }}, ${{ matrix.tests.name }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest] # Windows exercises the ConPTY path
-        # `chrome` runs the crates in nextest's `chrome` group (.config/nextest.toml); `app` the rest.
-        tests: [app, chrome]
+        # `app` runs the tests that start no Chrome. The browser tests (nextest's `chrome` group,
+        # .config/nextest.toml) run in 3 jobs of about equal time; the last job takes the rest of the group.
+        tests:
+          - { name: app, filter: 'not group(chrome)' }
+          - { name: browser_input, filter: 'binary(=browser_input)' }
+          - { name: client, filter: 'binary(=client)' }
+          - { name: browser, filter: 'group(chrome) & not binary(=browser_input) & not binary(=client)' }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -30,12 +35,12 @@ jobs:
           tool: cargo-nextest@0.9.151
       # The browser tests run the image's Chrome, or a Chrome that the action installs.
       - name: Set up Chrome
-        if: matrix.tests != 'app'
+        if: matrix.tests.name != 'app'
         uses: ./.github/actions/chrome
         timeout-minutes: 5 # Chrome's first start takes 7–30 s, and an install about a minute
       # The editor tests run a real Neovim.
       - name: Install Neovim
-        if: matrix.tests == 'app'
+        if: matrix.tests.name == 'app'
         shell: bash
         run: |
           # Each branch ends with `nvim --version`, so a failed install fails the step.
@@ -55,17 +60,18 @@ jobs:
       - name: Run the tests
         shell: bash
         env:
-          TESTS: ${{ matrix.tests }}
+          TESTS: ${{ matrix.tests.name }}
+          FILTER: ${{ matrix.tests.filter }}
           RUST_BACKTRACE: 1
         run: |
           if [ "$TESTS" = app ]; then
-            cargo nextest run --locked --profile ci -E 'not group(chrome)'
+            cargo nextest run --locked --profile ci -E "$FILTER"
             cargo test --locked --doc
           else
             # One Chrome at a time: the runners have 3–4 vCPUs.
-            cargo nextest run --locked --profile ci -E 'group(chrome)' --test-threads 1
+            cargo nextest run --locked --profile ci -E "$FILTER" --test-threads 1
             # Linux runs the macOS dropdown keys too, against Linux Chrome's own results.
-            if [ "$RUNNER_OS" = Linux ]; then
+            if [ "$RUNNER_OS" = Linux ] && [ "$TESTS" = browser_input ]; then
               LAURA_EMULATE_MAC_SELECT=1 cargo nextest run --locked --profile ci --test-threads 1 --test browser_input dropdown
             fi
           fi
@@ -74,6 +80,6 @@ jobs:
         if: failure() || cancelled()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: junit-${{ matrix.os }}-${{ matrix.tests }}
+          name: junit-${{ matrix.os }}-${{ matrix.tests.name }}
           path: target/nextest/ci/junit.xml
           if-no-files-found: ignore
