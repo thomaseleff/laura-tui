@@ -102,8 +102,8 @@ fn drain_until(tab: &mut Tab, what: &str, done: impl Fn(&Tab) -> bool) {
     }
 }
 
-/// The fake editors, written once before any test spawns one (rewriting a script another test is
-/// executing fails with ETXTBSY on Linux). Under the target dir: a `.cmd` whose path has a space
+/// The fake editors, written once before any test spawns one (see `common::write_script`). Under
+/// the target dir: a `.cmd` whose path has a space
 /// can't be spawned. Both append their argv to `argv_log()`; a `--headless` push exits at once.
 fn fakes() -> &'static Path {
     static DIR: OnceLock<PathBuf> = OnceLock::new();
@@ -130,13 +130,7 @@ fn fakes() -> &'static Path {
         for (kind, body) in [("stay", stay), ("exit", exit)] {
             let d = dir.join(kind);
             std::fs::create_dir_all(&d).unwrap();
-            let f = d.join(name);
-            std::fs::write(&f, format!("{head}{body}")).unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            common::write_script(&d.join(name), &format!("{head}{body}"));
         }
         dir
     })

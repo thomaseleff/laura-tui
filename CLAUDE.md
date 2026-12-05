@@ -69,15 +69,20 @@ The repository uses squash merge only. GitHub merges each PR into `main` as one 
 - A client test (`tests/client.rs`) drives the real web app in Chrome, as the user does, so it is an integration test.
 - **The one exception** — pure logic a user can't reach through the CLI (DSR handshake reply from a byte stream, review-payload assembly, NDJSON framing). Test it through the smallest public entry point that reaches it; only if there's genuinely no such surface, a `#[cfg(test)]` check next to the code. Prefer exposing the seam over reaching into privates.
 
-Run before calling anything done: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`.
+Run before calling anything done: `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo nextest run && cargo test --doc`.
+
+- [nextest](https://nexte.st) runs each test in its own process and all the test binaries at once. Install it with `cargo install cargo-nextest --locked`.
+- `.config/nextest.toml` puts the crates that start Laura's browser in the `chrome` group, which runs at most 2 Chromes at once. Add a new browser test crate to that group's filter.
+- `cargo test` still works, one binary after another.
 
 **A test that fails at random** has a cause, and the fix removes that cause. Do not add a retry or a longer deadline.
 
 Do these steps only when a test fails at random: the test failed and then passed on the same code, or a failed test also fails at random on `main`. A new or changed test that passes needs only the check suite above, with no repeated runs.
 
-- First, look for the test in the failed runs on `main` and on other branches (`gh run list --status failure`, then `gh run view <id> --log-failed`). A failure that is already there is not caused by your change, but you still fix it or open an issue for it.
+- When a test fails in CI, read its output first: the job's log prints it, and a failed or cancelled job keeps it in the `junit-<os>-<tests>` artifact (`gh run download <id>`). Add the run's link and the test's records to the test's issue, or open one.
+- Then look for the test in the failed runs on `main` and on other branches (`gh run list --status failure`, then `gh run view <id> --log-failed`). A failure that is already there is not caused by your change, but you still fix it or open an issue for it.
 - Find the cause with a record that the page or the test writes when the event occurs. A client test that times out prints the page's last events (`INIT` in `tests/common/client.rs`): read them first. Add a record only for an event that they do not show, for example a listener or a wrapper in `INIT`. Do not add an `eval` before the step that fails: each extra round trip changes the timing, and the failure goes away.
-- Prove the fix: the test fails with the fix removed, and passes with it. A test that passes alone can fail under the full suite's load, so run `scripts/stress.sh <test binary>`: the script runs the whole test binary 10 times, each beside a second copy as load, and stops at the first failure with its log (the client rules are in [`src/web/CLAUDE.md`](src/web/CLAUDE.md), Waits). To prove a fix on an OS you don't have, push the branch, then run `gh workflow run stress.yml --ref <branch> -f os=<runner> -f binary=<test binary>`. `stress.yml` installs no Neovim, so it can't stress the editor tests. Stress the whole binary: a run of one test costs as much, and shows a rare failure less often. A failed or cancelled run keeps `tmp/stress/` as an artifact. To run the full test matrix on a pushed branch, run `gh workflow run test.yml --ref <branch>`.
+- Prove the fix: the test fails with the fix removed, and passes with it. A test that passes alone can fail under the full suite's load, so repeat the whole test binary with `cargo nextest run --stress-count 10 -E 'binary(=<test binary>)'`: nextest runs the binary's tests at once, 10 times, and stops at the first failure with its output (the client rules are in [`src/web/CLAUDE.md`](src/web/CLAUDE.md), Waits). Repeat the whole binary: a run of one test costs as much, and shows a rare failure less often. To prove a fix on an OS you don't have, push the branch, then run the full test matrix with `gh workflow run test.yml --ref <branch>`.
 
 **Manual runs.** `tmp/` is gitignored scratch for manual checks. Build a binary to run by hand with `CARGO_TARGET_DIR=tmp/target cargo build`, so a Laura running from `target/` doesn't lock the build.
 
