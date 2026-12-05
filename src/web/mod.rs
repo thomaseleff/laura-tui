@@ -16,13 +16,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, anyhow};
 use serde_json::{Value, json};
+use tungstenite::Message;
 use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
-use tungstenite::{Message, WebSocket};
 
 use crate::http::{
     CSP, IDLE, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin,
-    pct_decode, pct_encode, peek_head, poll, respond, same, sent,
+    pct_decode, pct_encode, peek_head, poll, respond, same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
@@ -207,6 +207,15 @@ enum Inbound {
 enum Outbound {
     Text(String),
     Bytes(Vec<u8>),
+}
+
+impl From<Outbound> for Message {
+    fn from(o: Outbound) -> Self {
+        match o {
+            Outbound::Text(s) => Message::text(s),
+            Outbound::Bytes(b) => Message::binary(b),
+        }
+    }
 }
 
 /// One authenticated view: its frames in, Laura's frames out.
@@ -1199,37 +1208,10 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
         {
             return Ok(());
         }
-        if !send_out(&mut ws, &out_rx)? {
+        // `false`: `sync` dropped the view: a takeover, a full queue (the view stopped reading), or the
+        // workspace ended.
+        if !send_queue(&mut ws, &out_rx)? {
             return Ok(());
         }
     }
-}
-
-/// Write the view's queued frames; `false` once `sync` dropped the view. While the socket holds
-/// the last pass's frames, the queue waits, so a view that stops reading fills it and `sync` drops
-/// the view.
-fn send_out(ws: &mut WebSocket<TcpStream>, out: &Receiver<Outbound>) -> Result<bool> {
-    if !sent(ws.flush())? {
-        return Ok(true);
-    }
-    loop {
-        let m = match out.try_recv() {
-            Ok(Outbound::Text(s)) => Message::text(s),
-            Ok(Outbound::Bytes(b)) => Message::binary(b),
-            Err(TryRecvError::Empty) => break,
-            // `sync` dropped the view: a takeover, a full queue, or the workspace ended.
-            Err(TryRecvError::Disconnected) => {
-                // Blocking, so the last frames and the close frame go out.
-                let _ = ws.get_ref().set_nonblocking(false);
-                let _ = ws.close(None);
-                let _ = ws.flush();
-                return Ok(false);
-            }
-        };
-        if !sent(ws.write(m))? {
-            return Ok(true);
-        }
-    }
-    sent(ws.flush())?;
-    Ok(true)
 }

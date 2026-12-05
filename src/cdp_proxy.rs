@@ -17,7 +17,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
 
 use crate::browser;
-use crate::http::{IDLE, header, nothing_yet, peek_head, poll, respond, sent};
+use crate::http::{IDLE, close, header, nothing_yet, peek_head, poll, respond, sent};
 
 /// The reply before Laura's browser starts, or after it exits.
 pub const NOT_RUNNING: &str =
@@ -192,12 +192,8 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
             }
         }
     }
-    for ws in [&mut client, &mut chrome] {
-        // Blocking, so the last messages and the close frame go out.
-        let _ = ws.get_ref().set_nonblocking(false);
-        let _ = ws.close(None);
-        let _ = ws.flush();
-    }
+    close(&mut client);
+    close(&mut chrome);
 }
 
 /// Up to `BURST` messages from `from` to `to`, until `from` has nothing: how many it relayed, or

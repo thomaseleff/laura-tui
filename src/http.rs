@@ -3,9 +3,11 @@
 
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
+use tungstenite::{Message, WebSocket};
 
 pub(crate) const REFERRER_POLICY: &str = "no-referrer";
 
@@ -51,6 +53,40 @@ pub(crate) fn sent(r: tungstenite::Result<()>) -> tungstenite::Result<bool> {
         Err(e) if nothing_yet(&e) => Ok(false),
         Err(e) => Err(e),
     }
+}
+
+/// Write `out`'s queued messages on a polling socket; `false` once every sender dropped. While
+/// the socket holds the last pass's bytes, the queue waits, so a bounded queue fills.
+pub(crate) fn send_queue<T: Into<Message>>(
+    ws: &mut WebSocket<TcpStream>,
+    out: &Receiver<T>,
+) -> tungstenite::Result<bool> {
+    if !sent(ws.flush())? {
+        return Ok(true);
+    }
+    loop {
+        match out.try_recv() {
+            Ok(m) => {
+                if !sent(ws.write(m.into()))? {
+                    return Ok(true);
+                }
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                close(ws);
+                return Ok(false);
+            }
+        }
+    }
+    sent(ws.flush())?;
+    Ok(true)
+}
+
+/// Close a polling socket: blocking, so the last frames and the close frame go out.
+pub(crate) fn close(ws: &mut WebSocket<TcpStream>) {
+    let _ = ws.get_ref().set_nonblocking(false);
+    let _ = ws.close(None);
+    let _ = ws.flush();
 }
 
 /// Listen on `127.0.0.1:port`; `0` picks a free port.

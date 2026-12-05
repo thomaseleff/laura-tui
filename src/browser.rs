@@ -737,36 +737,10 @@ fn io(
             Err(e) if crate::http::nothing_yet(&e) => std::thread::sleep(crate::http::IDLE),
             Err(e) => return Err(e),
         }
-        if !send_out(&mut ws, out)? {
+        if !crate::http::send_queue(&mut ws, out)? {
             return Ok(());
         }
     }
-}
-
-/// Write the queued commands, as `web::send_out`; `false` once every `Cdp` dropped.
-fn send_out(ws: &mut WebSocket<TcpStream>, out: &Receiver<String>) -> tungstenite::Result<bool> {
-    use crate::http::sent;
-    if !sent(ws.flush())? {
-        return Ok(true);
-    }
-    loop {
-        match out.try_recv() {
-            Ok(s) => {
-                if !sent(ws.write(Message::text(s)))? {
-                    return Ok(true);
-                }
-            }
-            Err(TryRecvError::Empty) => break,
-            Err(TryRecvError::Disconnected) => {
-                let _ = ws.get_ref().set_nonblocking(false);
-                let _ = ws.close(None);
-                let _ = ws.flush();
-                return Ok(false);
-            }
-        }
-    }
-    sent(ws.flush())?;
-    Ok(true)
 }
 
 fn route(routes: &Mutex<Routes>, v: Value) {
