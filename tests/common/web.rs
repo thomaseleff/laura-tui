@@ -112,12 +112,15 @@ pub fn connect_to(port: u16, token: Option<&str>, origin: Option<&str>) -> tungs
             tungstenite::HandshakeError::Interrupted(_) => tungstenite::Error::ConnectionClosed,
         },
     )?;
-    ws.get_ref()
-        .set_read_timeout(Some(Duration::from_millis(5)))?;
+    ws.get_ref().set_nonblocking(true)?;
     Ok(ws)
 }
 
-/// One frame from `ws`, or `None` if none is waiting.
+/// The sleep after a poll of a rig's socket that found nothing. Non-blocking, not a read timeout:
+/// on Windows a receive that times out can lose data (#206).
+pub const POLL: Duration = Duration::from_millis(5);
+
+/// One frame from `ws`, or `None` (after [`POLL`]) if none is waiting.
 pub fn read(ws: &mut Ws) -> Option<Frame> {
     match ws.read() {
         Ok(Message::Text(t)) => Some(Frame::Json(serde_json::from_str(&t).expect("JSON"))),
@@ -127,7 +130,10 @@ pub fn read(ws: &mut Ws) -> Option<Frame> {
         }
         Ok(Message::Close(_)) => Some(Frame::Closed),
         Ok(_) => None,
-        Err(e) if laura::http::nothing_yet(&e) => None,
+        Err(e) if laura::http::nothing_yet(&e) => {
+            std::thread::sleep(POLL);
+            None
+        }
         Err(_) => Some(Frame::Closed),
     }
 }
@@ -138,7 +144,19 @@ fn port_of(ws: &Ws) -> u16 {
 }
 
 pub fn send(ws: &mut Ws, v: Value) {
-    ws.send(Message::text(v.to_string())).expect("send");
+    send_msg(ws, Message::text(v.to_string()));
+}
+
+/// Send `m` on a rig's non-blocking socket, waiting while the socket is full.
+pub fn send_msg(ws: &mut Ws, m: Message) {
+    let mut r = ws.send(m);
+    while let Err(e) = &r
+        && laura::http::nothing_yet(e)
+    {
+        std::thread::sleep(POLL);
+        r = ws.flush();
+    }
+    r.expect("send");
 }
 
 /// A workspace hosted by the web server, run in-process as `laura --web`'s loop runs it.
