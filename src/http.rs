@@ -1,5 +1,7 @@
 //! HTTP for Laura's two local servers (the web app, the Laura server) and the CDP proxy:
-//! request heads, responses, tokens, origin checks and URL encoding.
+//! request heads, responses, tokens, origin checks and URL encoding. Also the polling websockets of
+//! the web app's views, Laura's browser and the CDP proxy: a non-blocking read, the send queue and
+//! the close.
 
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
