@@ -19,10 +19,11 @@ pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
 const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A read on a socket with a read timeout that timed out: no frame yet. The timeout is `TimedOut`
-/// on Windows and `WouldBlock` on Unix; Windows sometimes reports it as `ERROR_IO_PENDING` (997)
-/// instead, which ended Laura's CDP connection as if Laura's browser had exited. A signal ends a
-/// timed read with `Interrupted` (EINTR) on Unix, even under `SA_RESTART`: the read is retried.
+/// A read or write that found nothing to do: no frame yet, or a full socket. A polling socket is
+/// non-blocking (`poll`) and never has a read timeout: on Windows a receive that times out can lose
+/// data (#206). `TimedOut`, and Windows' `ERROR_IO_PENDING` (997) for it, stay for the one-shot
+/// reads that end on their timeout. A signal ends a read with `Interrupted` (EINTR) on Unix, even
+/// under `SA_RESTART`: the read is retried.
 pub fn nothing_yet(e: &tungstenite::Error) -> bool {
     let tungstenite::Error::Io(e) = e else {
         return false;
@@ -31,6 +32,25 @@ pub fn nothing_yet(e: &tungstenite::Error) -> bool {
         e.kind(),
         ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
     ) || (cfg!(windows) && e.raw_os_error() == Some(997))
+}
+
+/// The sleep after a pass where a polling socket had nothing.
+pub(crate) const IDLE: Duration = Duration::from_millis(2);
+
+/// Make `s` a polling socket: non-blocking, with no read timeout (`peek_head` sets one).
+pub(crate) fn poll(s: &TcpStream) -> std::io::Result<()> {
+    s.set_read_timeout(None)?;
+    s.set_nonblocking(true)
+}
+
+/// A write or flush on a polling socket: `false` while the socket is full. tungstenite keeps the
+/// bytes for the next flush.
+pub(crate) fn sent(r: tungstenite::Result<()>) -> tungstenite::Result<bool> {
+    match r {
+        Ok(()) => Ok(true),
+        Err(e) if nothing_yet(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
 }
 
 /// Listen on `127.0.0.1:port`; `0` picks a free port.

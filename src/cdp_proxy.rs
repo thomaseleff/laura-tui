@@ -8,7 +8,6 @@ use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::Value;
@@ -18,7 +17,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
 
 use crate::browser;
-use crate::http::{header, nothing_yet, peek_head, respond};
+use crate::http::{IDLE, header, nothing_yet, peek_head, poll, respond, sent};
 
 /// The reply before Laura's browser starts, or after it exits.
 pub const NOT_RUNNING: &str =
@@ -175,45 +174,64 @@ fn upstream(chrome: u16, target: &str, origin: Option<&str>) -> Result<WebSocket
 }
 
 /// Relay both ways until one side closes, then close the other. One loop, as `browser::io`: a
-/// short polling read on each side, which drains that side's burst before the other side's read.
+/// polling read on each side, which drains that side's burst before the other side's read.
 fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, watch: &mut Watch) {
-    for ws in [&client, &chrome] {
-        let _ = ws
-            .get_ref()
-            .set_read_timeout(Some(Duration::from_millis(4)));
+    if [&client, &chrome]
+        .iter()
+        .all(|ws| poll(ws.get_ref()).is_ok())
+    {
+        loop {
+            let Ok(Some(up)) = pass(&mut client, &mut chrome, watch, true) else {
+                break;
+            };
+            let Ok(Some(down)) = pass(&mut chrome, &mut client, watch, false) else {
+                break;
+            };
+            if up + down == 0 {
+                std::thread::sleep(IDLE);
+            }
+        }
     }
-    while pass(&mut client, &mut chrome, watch, true).unwrap_or(false)
-        && pass(&mut chrome, &mut client, watch, false).unwrap_or(false)
-    {}
     for ws in [&mut client, &mut chrome] {
+        // Blocking, so the last messages and the close frame go out.
+        let _ = ws.get_ref().set_nonblocking(false);
         let _ = ws.close(None);
         let _ = ws.flush();
     }
 }
 
-/// Up to `BURST` messages from `from` to `to`, until `from` has nothing; `false` once `from`
-/// closes. `up`: from the tool to Chrome.
+/// Up to `BURST` messages from `from` to `to`, until `from` has nothing: how many it relayed, or
+/// `None` once `from` closes. While `to` is full, `from` waits, so TCP slows the sender. `up`: from
+/// the tool to Chrome.
 fn pass(
     from: &mut WebSocket<TcpStream>,
     to: &mut WebSocket<TcpStream>,
     watch: &mut Watch,
     up: bool,
-) -> tungstenite::Result<bool> {
-    for _ in 0..BURST {
+) -> tungstenite::Result<Option<usize>> {
+    if !sent(to.flush())? {
+        return Ok(Some(0));
+    }
+    let mut n = 0;
+    while n < BURST {
         match from.read() {
             Ok(m @ (Message::Text(_) | Message::Binary(_))) => {
                 if let Message::Text(t) = &m {
                     watch.read(t, up);
                 }
-                to.send(m)?;
+                n += 1;
+                if !sent(to.write(m))? {
+                    return Ok(Some(n));
+                }
             }
-            Ok(Message::Close(_)) => return Ok(false),
+            Ok(Message::Close(_)) => return Ok(None),
             Ok(_) => {}
-            Err(e) if nothing_yet(&e) => return Ok(true),
+            Err(e) if nothing_yet(&e) => break,
             Err(e) => return Err(e),
         }
     }
-    Ok(true)
+    sent(to.flush())?;
+    Ok(Some(n))
 }
 
 /// The most messages one side relays before the other side's turn, so a page that logs without

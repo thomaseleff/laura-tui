@@ -21,8 +21,8 @@ use tungstenite::http::{HeaderValue, StatusCode};
 use tungstenite::{Message, WebSocket};
 
 use crate::http::{
-    CSP, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin, pct_decode,
-    pct_encode, peek_head, respond, same,
+    CSP, IDLE, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin,
+    pct_decode, pct_encode, peek_head, poll, respond, same, sent,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
@@ -1175,9 +1175,9 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
         }
     };
     let mut ws = tungstenite::accept_hdr(stream, check).map_err(|e| anyhow!("handshake: {e}"))?;
-    // ponytail: a polling read per view (one view at a time); split reader and writer if it lags.
-    ws.get_ref()
-        .set_read_timeout(Some(Duration::from_millis(16)))?;
+    // One thread polls the view both ways: tungstenite's `WebSocket` can't split its reader and
+    // writer.
+    poll(ws.get_ref())?;
     let (in_tx, in_rx) = channel();
     let (out_tx, out_rx) = sync_channel(OUTBOUND_BOUND);
     if join.send((in_rx, out_tx)).is_err() {
@@ -1188,7 +1188,10 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
             Ok(Message::Text(t)) => Some(Inbound::Text(t.to_string())),
             Ok(Message::Binary(b)) => Some(Inbound::Bytes(b.to_vec())),
             Ok(_) => None,
-            Err(e) if nothing_yet(&e) => None,
+            Err(e) if nothing_yet(&e) => {
+                std::thread::sleep(IDLE);
+                None
+            }
             Err(_) => return Ok(()),
         };
         if let Some(f) = frame
@@ -1202,21 +1205,31 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
     }
 }
 
-/// Write the view's queued frames; `false` once `sync` dropped the view.
+/// Write the view's queued frames; `false` once `sync` dropped the view. While the socket holds
+/// the last pass's frames, the queue waits, so a view that stops reading fills it and `sync` drops
+/// the view.
 fn send_out(ws: &mut WebSocket<TcpStream>, out: &Receiver<Outbound>) -> Result<bool> {
+    if !sent(ws.flush())? {
+        return Ok(true);
+    }
     loop {
-        match out.try_recv() {
-            Ok(Outbound::Text(s)) => ws.write(Message::text(s))?,
-            Ok(Outbound::Bytes(b)) => ws.write(Message::binary(b))?,
+        let m = match out.try_recv() {
+            Ok(Outbound::Text(s)) => Message::text(s),
+            Ok(Outbound::Bytes(b)) => Message::binary(b),
             Err(TryRecvError::Empty) => break,
             // `sync` dropped the view: a takeover, a full queue, or the workspace ended.
             Err(TryRecvError::Disconnected) => {
+                // Blocking, so the last frames and the close frame go out.
+                let _ = ws.get_ref().set_nonblocking(false);
                 let _ = ws.close(None);
                 let _ = ws.flush();
                 return Ok(false);
             }
+        };
+        if !sent(ws.write(m))? {
+            return Ok(true);
         }
     }
-    ws.flush()?;
+    sent(ws.flush())?;
     Ok(true)
 }
