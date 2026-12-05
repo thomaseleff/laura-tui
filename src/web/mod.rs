@@ -21,7 +21,7 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
 
 use crate::http::{
-    CSP, IDLE, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin,
+    CSP, IDLE, REFERRER_POLICY, foreign_subresource, idle, listen, nonce, nothing_yet, our_origin,
     pct_decode, pct_encode, peek_head, poll, respond, same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
@@ -1198,7 +1198,7 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
             Ok(Message::Binary(b)) => Some(Inbound::Bytes(b.to_vec())),
             Ok(_) => None,
             Err(e) if nothing_yet(&e) => {
-                std::thread::sleep(IDLE);
+                idle(&[ws.get_ref()], IDLE);
                 None
             }
             Err(_) => return Ok(()),

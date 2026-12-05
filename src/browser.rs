@@ -734,7 +734,9 @@ fn io(
             }
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
-            Err(e) if crate::http::nothing_yet(&e) => std::thread::sleep(crate::http::IDLE),
+            Err(e) if crate::http::nothing_yet(&e) => {
+                crate::http::idle(&[ws.get_ref()], crate::http::IDLE)
+            }
             Err(e) => return Err(e),
         }
         if !crate::http::send_queue(&mut ws, out)? {

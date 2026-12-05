@@ -131,7 +131,7 @@ pub fn read(ws: &mut Ws) -> Option<Frame> {
         Ok(Message::Close(_)) => Some(Frame::Closed),
         Ok(_) => None,
         Err(e) if laura::http::nothing_yet(&e) => {
-            std::thread::sleep(POLL);
+            laura::http::idle(&[ws.get_ref()], POLL);
             None
         }
         Err(_) => Some(Frame::Closed),

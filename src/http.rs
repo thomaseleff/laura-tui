@@ -36,8 +36,17 @@ pub fn nothing_yet(e: &tungstenite::Error) -> bool {
     ) || (cfg!(windows) && e.raw_os_error() == Some(997))
 }
 
-/// The sleep after a pass where a polling socket had nothing.
+/// The sleep after a pass where a polling socket had nothing (`idle`).
 pub(crate) const IDLE: Duration = Duration::from_millis(2);
+
+/// Sleep `d` after a pass that found nothing, unless one of `socks` has bytes waiting: a large
+/// frame comes in parts, and the next part reads at once. A peer that closed doesn't sleep either:
+/// the next read returns the end.
+pub fn idle(socks: &[&TcpStream], d: Duration) {
+    if socks.iter().all(|s| s.peek(&mut [0]).is_err()) {
+        std::thread::sleep(d);
+    }
+}
 
 /// Make `s` a polling socket: non-blocking, with no read timeout (`peek_head` sets one).
 pub(crate) fn poll(s: &TcpStream) -> std::io::Result<()> {

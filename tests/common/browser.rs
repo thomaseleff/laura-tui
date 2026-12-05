@@ -763,7 +763,7 @@ impl Tools {
                 Ok(_) => {}
                 Err(e) if laura::http::nothing_yet(&e) => {
                     r.pump();
-                    std::thread::sleep(POLL);
+                    laura::http::idle(&[self.ws.get_ref()], POLL);
                 }
                 Err(e) => panic!("{method}: {e}"),
             }

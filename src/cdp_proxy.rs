@@ -17,7 +17,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
 
 use crate::browser;
-use crate::http::{IDLE, close, header, nothing_yet, peek_head, poll, respond, sent};
+use crate::http::{IDLE, close, header, idle, nothing_yet, peek_head, poll, respond, sent};
 
 /// The reply before Laura's browser starts, or after it exits.
 pub const NOT_RUNNING: &str =
@@ -187,8 +187,14 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
             let Ok(Some(down)) = pass(&mut chrome, &mut client, watch, false) else {
                 break;
             };
-            if up + down == 0 {
-                std::thread::sleep(IDLE);
+            if up != Pass::Moved && down != Pass::Moved {
+                // A side whose `to` is full waits, even with bytes to read: peek only the empty sides.
+                let empty: Vec<&TcpStream> = [(up, &client), (down, &chrome)]
+                    .into_iter()
+                    .filter(|(p, _)| *p == Pass::Empty)
+                    .map(|(_, ws)| ws.get_ref())
+                    .collect();
+                idle(&empty, IDLE);
             }
         }
     }
@@ -196,17 +202,25 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
     close(&mut chrome);
 }
 
-/// Up to `BURST` messages from `from` to `to`, until `from` has nothing: how many it relayed, or
-/// `None` once `from` closes. While `to` is full, `from` waits, so TCP slows the sender. `up`: from
+/// What one `pass` did: relayed a message, found nothing to read, or found `to` full.
+#[derive(Clone, Copy, PartialEq)]
+enum Pass {
+    Moved,
+    Empty,
+    Full,
+}
+
+/// Up to `BURST` messages from `from` to `to`, until `from` has nothing: what it did, or `None`
+/// once `from` closes. While `to` is full, `from` waits, so TCP slows the sender. `up`: from
 /// the tool to Chrome.
 fn pass(
     from: &mut WebSocket<TcpStream>,
     to: &mut WebSocket<TcpStream>,
     watch: &mut Watch,
     up: bool,
-) -> tungstenite::Result<Option<usize>> {
+) -> tungstenite::Result<Option<Pass>> {
     if !sent(to.flush())? {
-        return Ok(Some(0));
+        return Ok(Some(Pass::Full));
     }
     let mut n = 0;
     while n < BURST {
@@ -217,7 +231,7 @@ fn pass(
                 }
                 n += 1;
                 if !sent(to.write(m))? {
-                    return Ok(Some(n));
+                    return Ok(Some(Pass::Full));
                 }
             }
             Ok(Message::Close(_)) => return Ok(None),
@@ -227,7 +241,7 @@ fn pass(
         }
     }
     sent(to.flush())?;
-    Ok(Some(n))
+    Ok(Some(if n == 0 { Pass::Empty } else { Pass::Moved }))
 }
 
 /// The most messages one side relays before the other side's turn, so a page that logs without
