@@ -44,7 +44,7 @@ mod views;
 fn type_in(ws: &mut Ws, id: u64, bytes: &[u8]) -> Result<()> {
     let mut frame = id.to_be_bytes().to_vec();
     frame.extend(bytes);
-    ws.send(Message::binary(frame))?;
+    send_msg(ws, Message::binary(frame));
     Ok(())
 }
 

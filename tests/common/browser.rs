@@ -702,8 +702,8 @@ impl Tools {
         let stream = TcpStream::connect(("127.0.0.1", port)).expect("Laura's browser listens");
         let (ws, _) = tungstenite::client(ws_url, stream).expect("the tools connect");
         ws.get_ref()
-            .set_read_timeout(Some(Duration::from_millis(5)))
-            .expect("a timeout");
+            .set_nonblocking(true)
+            .expect("a non-blocking socket");
         let mut t = Tools {
             ws,
             session: String::new(),
@@ -738,7 +738,7 @@ impl Tools {
         if session {
             m["sessionId"] = self.session.clone().into();
         }
-        self.ws.send(Message::text(m.to_string())).expect("send");
+        send_msg(&mut self.ws, Message::text(m.to_string()));
         self.next
     }
 
@@ -763,6 +763,7 @@ impl Tools {
                 Ok(_) => {}
                 Err(e) if laura::http::nothing_yet(&e) => {
                     r.pump();
+                    laura::http::idle(&[self.ws.get_ref()], POLL);
                 }
                 Err(e) => panic!("{method}: {e}"),
             }

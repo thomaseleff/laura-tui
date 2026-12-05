@@ -8,7 +8,6 @@ use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::time::Duration;
 
 use anyhow::Result;
 use serde_json::Value;
@@ -18,7 +17,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Message, WebSocket};
 
 use crate::browser;
-use crate::http::{header, nothing_yet, peek_head, respond};
+use crate::http::{IDLE, close, header, idle, nothing_yet, peek_head, poll, respond, sent};
 
 /// The reply before Laura's browser starts, or after it exits.
 pub const NOT_RUNNING: &str =
@@ -175,45 +174,74 @@ fn upstream(chrome: u16, target: &str, origin: Option<&str>) -> Result<WebSocket
 }
 
 /// Relay both ways until one side closes, then close the other. One loop, as `browser::io`: a
-/// short polling read on each side, which drains that side's burst before the other side's read.
+/// polling read on each side, which drains that side's burst before the other side's read.
 fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, watch: &mut Watch) {
-    for ws in [&client, &chrome] {
-        let _ = ws
-            .get_ref()
-            .set_read_timeout(Some(Duration::from_millis(4)));
+    if [&client, &chrome]
+        .iter()
+        .all(|ws| poll(ws.get_ref()).is_ok())
+    {
+        loop {
+            let Ok(Some(up)) = pass(&mut client, &mut chrome, watch, true) else {
+                break;
+            };
+            let Ok(Some(down)) = pass(&mut chrome, &mut client, watch, false) else {
+                break;
+            };
+            if up != Pass::Moved && down != Pass::Moved {
+                // A side whose `to` is full waits, even with bytes to read: peek only the empty sides.
+                let empty: Vec<&TcpStream> = [(up, &client), (down, &chrome)]
+                    .into_iter()
+                    .filter(|(p, _)| *p == Pass::Empty)
+                    .map(|(_, ws)| ws.get_ref())
+                    .collect();
+                idle(&empty, IDLE);
+            }
+        }
     }
-    while pass(&mut client, &mut chrome, watch, true).unwrap_or(false)
-        && pass(&mut chrome, &mut client, watch, false).unwrap_or(false)
-    {}
-    for ws in [&mut client, &mut chrome] {
-        let _ = ws.close(None);
-        let _ = ws.flush();
-    }
+    close(&mut client);
+    close(&mut chrome);
 }
 
-/// Up to `BURST` messages from `from` to `to`, until `from` has nothing; `false` once `from`
-/// closes. `up`: from the tool to Chrome.
+/// What one `pass` did: relayed a message, found nothing to read, or found `to` full.
+#[derive(Clone, Copy, PartialEq)]
+enum Pass {
+    Moved,
+    Empty,
+    Full,
+}
+
+/// Up to `BURST` messages from `from` to `to`, until `from` has nothing: what it did, or `None`
+/// once `from` closes. While `to` is full, `from` waits, so TCP slows the sender. `up`: from
+/// the tool to Chrome.
 fn pass(
     from: &mut WebSocket<TcpStream>,
     to: &mut WebSocket<TcpStream>,
     watch: &mut Watch,
     up: bool,
-) -> tungstenite::Result<bool> {
-    for _ in 0..BURST {
+) -> tungstenite::Result<Option<Pass>> {
+    if !sent(to.flush())? {
+        return Ok(Some(Pass::Full));
+    }
+    let mut n = 0;
+    while n < BURST {
         match from.read() {
             Ok(m @ (Message::Text(_) | Message::Binary(_))) => {
                 if let Message::Text(t) = &m {
                     watch.read(t, up);
                 }
-                to.send(m)?;
+                n += 1;
+                if !sent(to.write(m))? {
+                    return Ok(Some(Pass::Full));
+                }
             }
-            Ok(Message::Close(_)) => return Ok(false),
+            Ok(Message::Close(_)) => return Ok(None),
             Ok(_) => {}
-            Err(e) if nothing_yet(&e) => return Ok(true),
+            Err(e) if nothing_yet(&e) => break,
             Err(e) => return Err(e),
         }
     }
-    Ok(true)
+    sent(to.flush())?;
+    Ok(Some(if n == 0 { Pass::Empty } else { Pass::Moved }))
 }
 
 /// The most messages one side relays before the other side's turn, so a page that logs without

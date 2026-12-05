@@ -1,11 +1,15 @@
 //! HTTP for Laura's two local servers (the web app, the Laura server) and the CDP proxy:
-//! request heads, responses, tokens, origin checks and URL encoding.
+//! request heads, responses, tokens, origin checks and URL encoding. Also the polling websockets of
+//! the web app's views, Laura's browser and the CDP proxy: a non-blocking read, the send queue and
+//! the close.
 
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
+use tungstenite::{Message, WebSocket};
 
 pub(crate) const REFERRER_POLICY: &str = "no-referrer";
 
@@ -19,10 +23,11 @@ pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
 const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// A read on a socket with a read timeout that timed out: no frame yet. The timeout is `TimedOut`
-/// on Windows and `WouldBlock` on Unix; Windows sometimes reports it as `ERROR_IO_PENDING` (997)
-/// instead, which ended Laura's CDP connection as if Laura's browser had exited. A signal ends a
-/// timed read with `Interrupted` (EINTR) on Unix, even under `SA_RESTART`: the read is retried.
+/// A read or write on a polling socket that found nothing to do: no frame yet, or a full socket.
+/// A polling socket is non-blocking (`poll`), so both are `WouldBlock`. A signal ends a read with
+/// `Interrupted` (EINTR) on Unix, even under `SA_RESTART`: the read is retried. `TimedOut`, and
+/// Windows' `ERROR_IO_PENDING` (997), are only a guard: no polling socket has a timeout, and
+/// Windows reported 997 for a timed read, which ended Laura's CDP connection (#206).
 pub fn nothing_yet(e: &tungstenite::Error) -> bool {
     let tungstenite::Error::Io(e) = e else {
         return false;
@@ -31,6 +36,74 @@ pub fn nothing_yet(e: &tungstenite::Error) -> bool {
         e.kind(),
         ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted
     ) || (cfg!(windows) && e.raw_os_error() == Some(997))
+}
+
+/// The sleep after a pass where a polling socket had nothing (`idle`).
+pub(crate) const IDLE: Duration = Duration::from_millis(2);
+
+/// Sleep `d` after a pass that found nothing, unless one of `socks` has bytes waiting: a large
+/// frame comes in parts, and the next part reads at once. A peer that closed doesn't sleep either:
+/// the next read returns the end.
+pub fn idle(socks: &[&TcpStream], d: Duration) {
+    if socks.iter().all(|s| s.peek(&mut [0]).is_err()) {
+        std::thread::sleep(d);
+    }
+}
+
+/// Make `s` a polling socket: non-blocking, with no read timeout (`peek_head` sets one).
+pub(crate) fn poll(s: &TcpStream) -> std::io::Result<()> {
+    s.set_read_timeout(None)?;
+    s.set_nonblocking(true)
+}
+
+/// A write or flush on a polling socket: `false` while the socket is full. tungstenite keeps the
+/// bytes for the next flush.
+pub(crate) fn sent(r: tungstenite::Result<()>) -> tungstenite::Result<bool> {
+    match r {
+        Ok(()) => Ok(true),
+        Err(e) if nothing_yet(&e) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+/// Write `out`'s queued messages on a polling socket; `false` once every sender dropped. While
+/// the socket holds the last pass's bytes, the queue waits, so a bounded queue fills.
+pub(crate) fn send_queue<T: Into<Message>>(
+    ws: &mut WebSocket<TcpStream>,
+    out: &Receiver<T>,
+) -> tungstenite::Result<bool> {
+    if !sent(ws.flush())? {
+        return Ok(true);
+    }
+    loop {
+        match out.try_recv() {
+            Ok(m) => {
+                if !sent(ws.write(m.into()))? {
+                    return Ok(true);
+                }
+            }
+            Err(TryRecvError::Empty) => break,
+            Err(TryRecvError::Disconnected) => {
+                close(ws);
+                return Ok(false);
+            }
+        }
+    }
+    sent(ws.flush())?;
+    Ok(true)
+}
+
+/// The longest the last frames and the close frame wait for a peer that stopped reading.
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// Close a polling socket: blocking, so the last frames and the close frame go out. `ws.close`
+/// flushes, so the close waits at most `CLOSE_TIMEOUT` for a peer that stopped reading. On Windows
+/// a write that times out leaves the socket indeterminate; the socket closes next, so that is
+/// harmless.
+pub(crate) fn close(ws: &mut WebSocket<TcpStream>) {
+    let _ = ws.get_ref().set_nonblocking(false);
+    let _ = ws.get_ref().set_write_timeout(Some(CLOSE_TIMEOUT));
+    let _ = ws.close(None);
 }
 
 /// Listen on `127.0.0.1:port`; `0` picks a free port.

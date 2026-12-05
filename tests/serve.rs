@@ -322,7 +322,7 @@ fn the_session_label_shows_in_the_list() -> Result<()> {
         let line = format!("\"{laura}\" ready --session s --title {title}\r");
         let mut frame = 0u64.to_be_bytes().to_vec();
         frame.extend(line.as_bytes());
-        view.send(Message::binary(frame))?;
+        send_msg(&mut view, Message::binary(frame));
         until("the session label", || {
             while read(&mut view).is_some() {}
             Ok(s.record(&url)?.is_some_and(|w| w["title"] == title))
@@ -345,7 +345,8 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
     let type_in = |view: &mut Ws, bytes: &[u8]| -> Result<()> {
         let mut frame = 0u64.to_be_bytes().to_vec();
         frame.extend(bytes);
-        Ok(view.send(Message::binary(frame))?)
+        send_msg(view, Message::binary(frame));
+        Ok(())
     };
     type_in(&mut view_a, b"printf '\\007'\r")?;
     until("A waits in the Laura server's list", || {

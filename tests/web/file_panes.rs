@@ -667,7 +667,7 @@ fn a_binary_frame_reaches_the_shell() -> Result<()> {
     rig.until(&mut ws, "layout", |f| f.is("layout"));
     let mut frame = 0u64.to_be_bytes().to_vec();
     frame.extend(b"echo binmark\r");
-    ws.send(Message::binary(frame))?;
+    send_msg(&mut ws, Message::binary(frame));
     rig.shell_shows("binmark");
     Ok(())
 }

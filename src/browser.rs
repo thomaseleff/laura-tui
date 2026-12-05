@@ -639,9 +639,7 @@ impl Cdp {
             .max_frame_size(Some(256 << 20));
         let (ws, _) = tungstenite::client::client_with_config(url, stream, Some(config))
             .map_err(|e| anyhow!("couldn't connect to Laura's browser: {e}"))?;
-        // Short: the thread writes only between reads, and an ack waits for the next one.
-        ws.get_ref()
-            .set_read_timeout(Some(Duration::from_millis(4)))?;
+        crate::http::poll(ws.get_ref())?;
         let (out, out_rx) = channel();
         let cdp = Cdp {
             out,
@@ -721,7 +719,7 @@ fn lock(routes: &Mutex<Routes>) -> MutexGuard<'_, Routes> {
     routes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The IO thread, as `web::view_conn`: a short polling read, then drain the outbound queue.
+/// The IO thread, as `web::view_conn`: a polling read, then drain the outbound queue.
 fn io(
     mut ws: WebSocket<TcpStream>,
     out: &Receiver<String>,
@@ -736,22 +734,14 @@ fn io(
             }
             Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
-            Err(e) if crate::http::nothing_yet(&e) => {}
+            Err(e) if crate::http::nothing_yet(&e) => {
+                crate::http::idle(&[ws.get_ref()], crate::http::IDLE)
+            }
             Err(e) => return Err(e),
         }
-        loop {
-            match out.try_recv() {
-                Ok(s) => ws.write(Message::text(s))?,
-                Err(TryRecvError::Empty) => break,
-                // Every `Cdp` dropped.
-                Err(TryRecvError::Disconnected) => {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    return Ok(());
-                }
-            }
+        if !crate::http::send_queue(&mut ws, out)? {
+            return Ok(());
         }
-        ws.flush()?;
     }
 }
 

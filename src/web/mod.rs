@@ -21,8 +21,8 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
 
 use crate::http::{
-    CSP, REFERRER_POLICY, foreign_subresource, listen, nonce, nothing_yet, our_origin, pct_decode,
-    pct_encode, peek_head, respond, same,
+    CSP, IDLE, REFERRER_POLICY, foreign_subresource, idle, listen, nonce, nothing_yet, our_origin,
+    pct_decode, pct_encode, peek_head, poll, respond, same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
@@ -207,6 +207,15 @@ enum Inbound {
 enum Outbound {
     Text(String),
     Bytes(Vec<u8>),
+}
+
+impl From<Outbound> for Message {
+    fn from(o: Outbound) -> Self {
+        match o {
+            Outbound::Text(s) => Message::text(s),
+            Outbound::Bytes(b) => Message::binary(b),
+        }
+    }
 }
 
 /// One authenticated view: its frames in, Laura's frames out.
@@ -1175,9 +1184,9 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
         }
     };
     let mut ws = tungstenite::accept_hdr(stream, check).map_err(|e| anyhow!("handshake: {e}"))?;
-    // ponytail: a polling read per view (one view at a time); split reader and writer if it lags.
-    ws.get_ref()
-        .set_read_timeout(Some(Duration::from_millis(16)))?;
+    // One thread polls the view both ways: tungstenite's `WebSocket` can't split its reader and
+    // writer.
+    poll(ws.get_ref())?;
     let (in_tx, in_rx) = channel();
     let (out_tx, out_rx) = sync_channel(OUTBOUND_BOUND);
     if join.send((in_rx, out_tx)).is_err() {
@@ -1188,7 +1197,10 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
             Ok(Message::Text(t)) => Some(Inbound::Text(t.to_string())),
             Ok(Message::Binary(b)) => Some(Inbound::Bytes(b.to_vec())),
             Ok(_) => None,
-            Err(e) if nothing_yet(&e) => None,
+            Err(e) if nothing_yet(&e) => {
+                idle(&[ws.get_ref()], IDLE);
+                None
+            }
             Err(_) => return Ok(()),
         };
         if let Some(f) = frame
@@ -1196,19 +1208,10 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
         {
             return Ok(());
         }
-        loop {
-            match out_rx.try_recv() {
-                Ok(Outbound::Text(s)) => ws.write(Message::text(s))?,
-                Ok(Outbound::Bytes(b)) => ws.write(Message::binary(b))?,
-                Err(TryRecvError::Empty) => break,
-                // `sync` dropped the view: a takeover, a full queue, or the workspace ended.
-                Err(TryRecvError::Disconnected) => {
-                    let _ = ws.close(None);
-                    let _ = ws.flush();
-                    return Ok(());
-                }
-            }
+        // `false`: `sync` dropped the view: a takeover, a full queue (the view stopped reading), or the
+        // workspace ended.
+        if !send_queue(&mut ws, &out_rx)? {
+            return Ok(());
         }
-        ws.flush()?;
     }
 }
