@@ -138,11 +138,12 @@ fn read_late(n: u32) -> Result<(String, bool)> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     rig.until(&mut ws, "replay", |f| matches!(f, Frame::Bytes(0, _)));
-    // `se''qdone` keeps the echoed command from matching. `-f`: macOS's `seq` writes 1000000 as
-    // `1e+06`.
+    // `echo;`: the prompt can come after the echoed command, so `1` starts a line of its own.
+    // `-f`: macOS's `seq` writes 1000000 as `1e+06`. `se''qdone` keeps the echoed command from
+    // matching.
     rig.tab
         .pty
-        .write(format!("seq -f %.0f 1 {n}; echo se''qdone\r").as_bytes())?;
+        .write(format!("echo; seq -f %.0f 1 {n}; echo se''qdone\r").as_bytes())?;
     let start = Instant::now();
     while !rig
         .tab
