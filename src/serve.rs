@@ -403,6 +403,7 @@ fn new_workspace(stream: &mut TcpStream, req: &Req, s: &Server) -> Result<()> {
 fn stop(mut stream: TcpStream) -> Result<()> {
     text(&mut stream, "200 OK", "")?;
     stream.flush()?;
+    // An error: the page already closed the socket; the process exits next either way.
     let _ = stream.shutdown(std::net::Shutdown::Both);
     std::process::exit(0);
 }
@@ -558,11 +559,13 @@ fn start(exe: &Path, typed: &str, program: &str) -> Result<String, String> {
         }
         if spawned.elapsed() >= START_TIMEOUT {
             tracing::warn!(pid = child.id(), "the workspace didn't start within 10 s");
+            // An error: the workspace already exited.
             let _ = child.kill();
             break Err("The workspace timed out after 10 s.".to_string());
         }
         std::thread::sleep(Duration::from_millis(50));
     };
+    // An error leaves a small file in Laura's folder; the start's result is what matters.
     let _ = std::fs::remove_file(&log);
     if let Err(e) = &result {
         tracing::debug!(error = %e, "the workspace failed to start");

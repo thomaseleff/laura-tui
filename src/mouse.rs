@@ -286,9 +286,10 @@ pub fn pbcopy_in_order(text: String) {
     static TX: OnceLock<mpsc::Sender<String>> = OnceLock::new();
     let tx = TX.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<String>();
-        std::thread::spawn(move || rx.into_iter().for_each(|t| pbcopy(&t)));
+        laura::log::spawn("pbcopy", move || rx.into_iter().for_each(|t| pbcopy(&t)));
         tx
     });
+    // An error: the worker panicked, and that copy is lost; the panic is the error that matters.
     let _ = tx.send(text);
 }
 

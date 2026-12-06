@@ -30,7 +30,7 @@ pub fn init() {
 }
 
 /// Start a thread named `name`, so each of its events names it.
-pub(crate) fn spawn<F, T>(name: &str, f: F) -> std::thread::JoinHandle<T>
+pub fn spawn<F, T>(name: &str, f: F) -> std::thread::JoinHandle<T>
 where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,

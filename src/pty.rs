@@ -155,6 +155,7 @@ impl PtyTab {
     /// Resize both the PTY and the parser grid.
     pub fn resize(&self, rows: u16, cols: u16) {
         let (rows, cols) = floor_size(rows, cols);
+        // An error: the shell exited; its exit is logged where Laura reads it.
         let _ = self.master.resize(PtySize {
             rows,
             cols,

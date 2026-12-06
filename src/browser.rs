@@ -224,6 +224,7 @@ impl Browser {
         let mut watcher = match watcher(&profile) {
             Ok(w) => w,
             Err(e) => {
+                // An error leaves a folder in the temp dir; `e` is the error that matters.
                 let _ = std::fs::remove_dir_all(&profile);
                 return Err(e);
             }
@@ -238,8 +239,10 @@ impl Browser {
                 #[cfg(unix)]
                 {
                     drop(watcher.stdin.take());
+                    // An error: the watcher already exited, with nothing to close.
                     let _ = watcher.wait();
                 }
+                // An error leaves a folder in the temp dir; the spawn's error is the one that matters.
                 let _ = std::fs::remove_dir_all(&profile);
                 return Err(anyhow!("couldn't start {}: {e}", path.display()));
             }
@@ -464,6 +467,7 @@ fn new_profile(logs: Option<&Path>) -> Result<(PathBuf, PathBuf, std::fs::File)>
     match std::fs::File::create(&log) {
         Ok(f) => Ok((profile, log, f)),
         Err(e) => {
+            // An error leaves a folder in the temp dir; `e` is the error that matters.
             let _ = std::fs::remove_dir_all(&profile);
             Err(anyhow!("couldn't create {}: {e}", log.display()))
         }

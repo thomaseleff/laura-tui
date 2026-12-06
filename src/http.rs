@@ -104,6 +104,7 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 /// a write that times out leaves the socket indeterminate; the socket closes next, so that is
 /// harmless.
 pub(crate) fn close(ws: &mut WebSocket<TcpStream>) {
+    // An error on either setting: `ws.close` below fails on the same socket, and logs it.
     let _ = ws.get_ref().set_nonblocking(false);
     let _ = ws.get_ref().set_write_timeout(Some(CLOSE_TIMEOUT));
     if let Err(e) = ws.close(None) {

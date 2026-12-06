@@ -381,7 +381,8 @@ fn main() -> Result<()> {
             let mut terminal = ratatui::init();
             abort_unguarded();
             // Capture the wheel so panes scroll and drags select; bracketed paste keeps a pasted
-            // multi-line block one unit instead of a submit per newline.
+            // multi-line block one unit instead of a submit per newline. An error on any of these
+            // four: the terminal lacks the mode, and the TUI works without it.
             let _ = execute!(std::io::stdout(), EnableMouseCapture);
             #[cfg(not(windows))]
             let _ = execute!(std::io::stdout(), EnableBracketedPaste);
