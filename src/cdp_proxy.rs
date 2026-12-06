@@ -58,11 +58,14 @@ pub fn serve(listener: TcpListener, chrome: Arc<AtomicU16>) -> Receiver<Capture>
     let (tx, rx) = channel();
     // shortcut: the thread blocks in `accept` and ends with the process, as the tab's socket
     // listener does; a nonblocking listener with a stop flag if tabs come and go in one process.
-    std::thread::spawn(move || {
-        for (n, stream) in (0..).zip(listener.incoming().flatten()) {
+    crate::log::spawn("cdp-proxy-accept", move || {
+        for (n, stream) in (0..).zip(listener.incoming().filter_map(crate::log::accepted)) {
             let (chrome, tx) = (chrome.clone(), tx.clone());
-            std::thread::spawn(move || {
-                let _ = conn(stream, port, &chrome, Watch::new(n, tx));
+            crate::log::spawn("cdp-proxy", move || {
+                let _span = tracing::debug_span!("tool", conn = n).entered();
+                if let Err(e) = conn(stream, port, &chrome, Watch::new(n, tx)) {
+                    tracing::warn!(error = %e, "the tool's connection ended");
+                }
             });
         }
     });
@@ -70,7 +73,7 @@ pub fn serve(listener: TcpListener, chrome: Arc<AtomicU16>) -> Receiver<Capture>
 }
 
 /// One connection: Chrome's `/json` list, or a CDP websocket relayed to Chrome.
-fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, mut watch: Watch) -> Result<()> {
+fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, watch: Watch) -> Result<()> {
     let Some(mut head) = peek_head(&mut stream)? else {
         return Ok(());
     };
@@ -100,44 +103,62 @@ fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, mut watch: Watch) 
         return respond(&mut stream, "503 Service Unavailable", Some(body));
     }
     if path.starts_with("/json") {
-        let Some((status, body)) = browser::http(chrome, method, target) else {
-            return respond(&mut stream, "502 Bad Gateway", None);
-        };
-        // Chrome answers `/json/activate` and `/json/close` with text.
-        let Ok(mut v) = serde_json::from_str::<Value>(&body) else {
-            return respond(&mut stream, &status, Some(("text/plain", body.as_bytes())));
-        };
-        // Chrome names its own port in the socket URLs; a page's `url` or `title` stays as is.
-        let (from, to) = (format!("127.0.0.1:{chrome}"), format!("127.0.0.1:{port}"));
-        let objects = match &mut v {
-            Value::Array(a) => a.iter_mut().collect(),
-            o => vec![o],
-        };
-        for o in objects {
-            for k in ["webSocketDebuggerUrl", "devtoolsFrontendUrl"] {
-                if let Some(Value::String(s)) = o.get_mut(k) {
-                    *s = s.replace(&from, &to);
-                }
-            }
-        }
-        let body = v.to_string();
-        return respond(
-            &mut stream,
-            &status,
-            Some(("application/json", body.as_bytes())),
-        );
+        return json(&mut stream, chrome, port, method, target);
     }
     if !ws {
         return respond(&mut stream, "404 Not Found", None);
     }
-    let up = match upstream(chrome, target, header(&text, "Origin")) {
+    upgrade(stream, head, chrome, target, &text, watch)
+}
+
+/// Chrome's answer to a `/json` request, with Chrome's port in its socket URLs changed to the
+/// proxy's `port`.
+fn json(stream: &mut TcpStream, chrome: u16, port: u16, method: &str, target: &str) -> Result<()> {
+    let Some((status, body)) = browser::http(chrome, method, target) else {
+        return respond(stream, "502 Bad Gateway", None);
+    };
+    // Chrome answers `/json/activate` and `/json/close` with text.
+    let Ok(mut v) = serde_json::from_str::<Value>(&body) else {
+        return respond(stream, &status, Some(("text/plain", body.as_bytes())));
+    };
+    // Chrome names its own port in the socket URLs; a page's `url` or `title` stays as is.
+    let (from, to) = (format!("127.0.0.1:{chrome}"), format!("127.0.0.1:{port}"));
+    let objects = match &mut v {
+        Value::Array(a) => a.iter_mut().collect(),
+        o => vec![o],
+    };
+    for o in objects {
+        for k in ["webSocketDebuggerUrl", "devtoolsFrontendUrl"] {
+            if let Some(Value::String(s)) = o.get_mut(k) {
+                *s = s.replace(&from, &to);
+            }
+        }
+    }
+    let body = v.to_string();
+    respond(stream, &status, Some(("application/json", body.as_bytes())))
+}
+
+/// The tool's websocket at `target`, relayed to Chrome's until one side closes. `head` is the
+/// request's head, still unread, its `text` read.
+fn upgrade(
+    mut stream: TcpStream,
+    mut head: Vec<u8>,
+    chrome: u16,
+    target: &str,
+    text: &str,
+    mut watch: Watch,
+) -> Result<()> {
+    let up = match upstream(chrome, target, header(text, "Origin")) {
         Ok(up) => up,
-        Err(_) => {
+        Err(e) => {
+            tracing::debug!(error = %e, "Chrome's websocket didn't open: 502");
             stream.read_exact(&mut head)?;
             return respond(&mut stream, "502 Bad Gateway", None);
         }
     };
     let client = tungstenite::accept_with_config(stream, Some(config()))?;
+    let path = target.split('?').next().unwrap_or("/");
+    tracing::debug!(path, "the tool's websocket is relayed to Chrome");
     // A page's own socket takes commands with no session.
     watch.own = path.strip_prefix("/devtools/page/").map(str::to_string);
     relay(client, up, &mut watch);
@@ -180,11 +201,14 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
         .iter()
         .all(|ws| poll(ws.get_ref()).is_ok())
     {
-        loop {
-            let Ok(Some(up)) = pass(&mut client, &mut chrome, watch, true) else {
-                break;
-            };
-            let Ok(Some(down)) = pass(&mut chrome, &mut client, watch, false) else {
+        while let Some(up) = ended(
+            pass(&mut client, &mut chrome, watch, true),
+            "the tool to Chrome",
+        ) {
+            let Some(down) = ended(
+                pass(&mut chrome, &mut client, watch, false),
+                "Chrome to the tool",
+            ) else {
                 break;
             };
             if up != Pass::Moved && down != Pass::Moved {
@@ -200,6 +224,22 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
     }
     close(&mut client);
     close(&mut chrome);
+}
+
+/// `pass`'s result; an end of the relay in `direction` leaves an event and `None`. An error can be
+/// a read from the sender or a write to the receiver, so the event names the direction, not a side.
+fn ended(r: tungstenite::Result<Option<Pass>>, direction: &str) -> Option<Pass> {
+    match r {
+        Ok(Some(p)) => Some(p),
+        Ok(None) => {
+            tracing::debug!(direction, "the sender closed its socket: the relay ends");
+            None
+        }
+        Err(e) => {
+            tracing::debug!(direction, error = %e, "the relay ends");
+            None
+        }
+    }
 }
 
 /// What one `pass` did: relayed a message, found nothing to read, or found `to` full.
@@ -227,6 +267,12 @@ fn pass(
         match from.read() {
             Ok(m @ (Message::Text(_) | Message::Binary(_))) => {
                 if let Message::Text(t) = &m {
+                    tracing::trace!(
+                        up,
+                        method = browser::method_of(t),
+                        bytes = t.len(),
+                        "relayed"
+                    );
                     watch.read(t, up);
                 }
                 n += 1;
@@ -365,6 +411,7 @@ impl Watch {
     }
 
     fn send(&self, target: String, kind: Kind) {
+        // An error: the workspace ended.
         let _ = self.tx.send(Capture {
             conn: self.conn,
             target,

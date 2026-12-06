@@ -286,9 +286,10 @@ pub fn pbcopy_in_order(text: String) {
     static TX: OnceLock<mpsc::Sender<String>> = OnceLock::new();
     let tx = TX.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<String>();
-        std::thread::spawn(move || rx.into_iter().for_each(|t| pbcopy(&t)));
+        laura::log::spawn("pbcopy", move || rx.into_iter().for_each(|t| pbcopy(&t)));
         tx
     });
+    // An error: the worker panicked, and that copy is lost; the panic is the error that matters.
     let _ = tx.send(text);
 }
 
@@ -520,7 +521,8 @@ mod tests {
         );
     }
 
-    /// The clipboard tests run in parallel and share one clipboard.
+    /// The clipboard tests share one clipboard. Under `cargo test` they run as threads of one
+    /// process; nextest's `clipboard` group (`.config/nextest.toml`) keeps its processes apart.
     #[cfg(target_os = "macos")]
     static CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

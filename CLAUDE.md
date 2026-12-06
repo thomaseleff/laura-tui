@@ -10,6 +10,7 @@ Standard Rust, plus the organization rules below. Public names and signatures fo
 - **Lint:** `cargo clippy --all-targets -- -D warnings` must pass. Fix lints, don't `#[allow]` them without a one-line reason on the attribute.
 - **Edition:** latest stable (2024). Toolchain pinned in `rust-toolchain.toml`.
 - **Errors:** `anyhow` at binary boundaries. In the library, an error a caller branches on is a variant of its module's `Error` enum (`thiserror`, as `tab::Error`); never compare error text. `Result<_, String>` is only for text Laura shows as is, to the user or the agent. No `.unwrap()`/`.expect()` in code that handles runtime input (PTY bytes, socket messages, files) — reserve them for invariants that can't fail, with the reason in the `.expect()` string.
+- **Logs:** every connection, process and message at a socket or process boundary leaves a `tracing` event (`log.rs`), and no error there is dropped without one: a `let _ =` names in a comment why its error can't matter. Each event goes at the level that [docs/cli.md](docs/cli.md#logs) gives it, and holds no payload or token. Start a thread with `log::spawn`, so its events name it.
 - **Comments/docstrings:** terse; explain *why*, not *what*. Match the surrounding file's density.
 - **Events from two sources:** don't depend on the order in which events from two sources come, such as Chrome's events and a page's report, or a `layout` and a `history` frame. Key the state to an identity, such as a row's `at`. Don't tell events apart with a time window; wait for a reply (#205).
 
@@ -20,7 +21,7 @@ Laura's modules sit in four layers. A module uses its own layer and the layers b
 1. **Front-ends:** the web app (`web/`, its client in `web/client/`, its rules in [`src/web/CLAUDE.md`](src/web/CLAUDE.md)), the TUI (`tui.rs`, `mouse.rs`, `keys.rs`), the Laura server (`serve.rs`, `shortcut.rs`), and `view.rs`, which both front-ends share.
 2. **Workspace:** `tab/`, `layout.rs`, `journal.rs`.
 3. **Panes:** the shell (`pty.rs`), file panes (`panel/`), browser panes (`browser.rs`, `cdp_proxy.rs`), editor panes (`editor.rs`).
-4. **Leaves:** `protocol.rs`, `settings.rs`, `http.rs` (HTTP, tokens, origin checks, URL encoding, polling websockets), `platform.rs` (Laura's folders, private files, the user's browser opener).
+4. **Leaves:** `protocol.rs`, `settings.rs`, `http.rs` (HTTP, tokens, origin checks, URL encoding, polling websockets), `platform.rs` (Laura's folders, private files, the user's browser opener), `log.rs` (Laura's log: its folder, filter and old files).
 
 These rules hold for the Rust and for the web client:
 
@@ -79,9 +80,9 @@ Run before calling anything done: `cargo fmt --check && cargo clippy --all-targe
 
 Do these steps only when a test fails at random: the test failed and then passed on the same code, or a failed test also fails at random on `main`. A new or changed test that passes needs only the check suite above, with no repeated runs.
 
-- When a test fails in CI, read its output first: the job's log prints it, and a failed or cancelled job keeps it in the `junit-<os>-<tests>` artifact (`gh run download <id>`). Add the run's link and the test's records to the test's issue, or open one.
+- When a test fails in CI, read its output first: the job's log prints it, and a failed or cancelled job keeps it in the `junit-<os>-<tests>` artifact (`gh run download <id>`). A failed test prints its records: Laura's events in the test's process, then each file in its log folder (`common::log_dir`: each `laura` child's log and stderr, and Chrome's log), the page's load, errors and last events (`Client`), and the last frames the rig read (`Rig`). The artifact keeps the whole log folders in `target/tmp/logs/`. Add the run's link and the test's records to the test's issue, or open one.
 - Then look for the test in the failed runs on `main` and on other branches (`gh run list --status failure`, then `gh run view <id> --log-failed`). A failure that is already there is not caused by your change, but you still fix it or open an issue for it.
-- Find the cause with a record that the page or the test writes when the event occurs. A client test that times out prints the page's last events (`INIT` in `tests/common/client.rs`): read them first. Add a record only for an event that they do not show, for example a listener or a wrapper in `INIT`. Do not add an `eval` before the step that fails: each extra round trip changes the timing, and the failure goes away.
+- Find the cause with a record that the page or the test writes when the event occurs. A failed client test prints the page's last events (`INIT` in `tests/common/client.rs`): read them first. Add a record only for an event that they do not show, for example a listener or a wrapper in `INIT`. Do not add an `eval` before the step that fails: each extra round trip changes the timing, and the failure goes away.
 - Prove the fix: the test fails with the fix removed, and passes with it. A test that passes alone can fail under the full suite's load, so repeat the whole test binary with `cargo nextest run --stress-count 10 -E 'binary(=<test binary>)'`: nextest runs the binary's tests at once, 10 times, and stops at the first failure with its output (the client rules are in [`src/web/CLAUDE.md`](src/web/CLAUDE.md), Waits). Repeat the whole binary: a run of one test costs as much, and shows a rare failure less often. To prove a fix on an OS you don't have, push the branch, then run the full test matrix with `gh workflow run test.yml --ref <branch>`.
 
 **Manual runs.** `tmp/` is gitignored scratch for manual checks. Build a binary to run by hand with `CARGO_TARGET_DIR=tmp/target cargo build`, so a Laura running from `target/` doesn't lock the build.

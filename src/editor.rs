@@ -242,11 +242,12 @@ fn dofile(f: &Path) -> String {
 /// cap); msgpack-RPC on the pipe if either bites.
 fn pusher(nvim: PathBuf, addr: String) -> Sender<String> {
     let (tx, rx) = channel::<String>();
-    std::thread::spawn(move || {
+    crate::log::spawn("nvim-push", move || {
         while let Ok(mut expr) = rx.recv() {
             // Generous: `push` sends a payload once, so one dropped here never reaches Neovim, and
             // a heavy config or a loaded host can keep its server down for seconds.
             let t0 = Instant::now();
+            let mut failed = String::new();
             while t0.elapsed() < Duration::from_secs(30) {
                 loop {
                     match rx.try_recv() {
@@ -256,16 +257,48 @@ fn pusher(nvim: PathBuf, addr: String) -> Sender<String> {
                         Err(TryRecvError::Disconnected) => return,
                     }
                 }
-                let mut c = Command::new(&nvim);
-                c.args(["--headless", "--server", &addr, "--remote-expr", &expr]);
-                #[cfg(windows)]
-                std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
-                if c.output().is_ok_and(|o| o.status.success()) {
-                    break;
+                match push_once(&nvim, &addr, &expr) {
+                    Ok(()) => {
+                        tracing::debug!(bytes = expr.len(), "pushed the threads to Neovim");
+                        failed.clear();
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::trace!(error = %e, "a push to Neovim failed: trying again");
+                        failed = e;
+                    }
                 }
                 std::thread::sleep(Duration::from_millis(100));
+            }
+            if !failed.is_empty() {
+                tracing::warn!(error = %failed, "Neovim took no push for 30 s: the push is dropped");
             }
         }
     });
     tx
+}
+
+/// One `--remote-expr` of `expr` at Neovim's `addr`: why it failed, with Neovim's error code but
+/// not its stderr, which can quote the threads' text.
+fn push_once(nvim: &Path, addr: &str, expr: &str) -> Result<(), String> {
+    let mut c = Command::new(nvim);
+    c.args(["--headless", "--server", addr, "--remote-expr", expr]);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
+    match c.output() {
+        Ok(o) if o.status.success() => Ok(()),
+        Ok(o) => Err(format!("{}: {}", o.status, nvim_error(&o.stderr))),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Neovim's first error code in `stderr` (`E15`), else the size of `stderr`.
+fn nvim_error(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|w| w.len() > 1 && w.starts_with('E') && w[1..].bytes().all(|b| b.is_ascii_digit()))
+        .map_or_else(
+            || format!("{} bytes on stderr", stderr.len()),
+            str::to_string,
+        )
 }

@@ -198,11 +198,14 @@ impl Browser {
         match Browser::spawn(path, disabled) {
             Ok(proc) => {
                 let (path, cancel) = (path.to_path_buf(), cancel.clone());
-                std::thread::spawn(move || {
+                crate::log::spawn("browser-start", move || {
+                    // An error: Laura stopped waiting for the start.
                     let _ = tx.send(Browser::connect(proc, &path, &cancel));
                 });
             }
             Err(reason) => {
+                tracing::warn!(error = %reason, "Laura's browser didn't start");
+                // The receiver is `rx`, still here.
                 let _ = tx.send(Err(StartError {
                     reason,
                     output: String::new(),
@@ -214,129 +217,37 @@ impl Browser {
 
     /// Start `path`'s process on a fresh profile.
     fn spawn(path: &Path, disabled: &[&str]) -> Result<Proc> {
-        let profile =
-            std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
-        std::fs::create_dir_all(&profile)
-            .with_context(|| format!("couldn't create {}", profile.display()))?;
-        // Chrome's own output, for the journal when the start fails.
-        let stderr = match std::fs::File::create(profile.join("chrome-stderr.log")) {
-            Ok(f) => f,
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&profile);
-                return Err(anyhow!("couldn't create {}: {e}", profile.display()));
-            }
-        };
-        let mut cmd = Command::new(path);
-        // Each page runs at DENSITY and the screencast downscales it to the pane's; no smooth
-        // scrolling, which the viewing browser already does. The temporary profile's background
-        // work (updates, sync, Translate) only costs CPU and network.
-        cmd.args([
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-background-networking",
-            "--disable-component-update",
-            "--disable-sync",
-            "--disable-extensions",
-            "--disable-default-apps",
-            "--disable-breakpad",
-            "--disable-client-side-phishing-detection",
-            "--disable-smooth-scrolling",
-        ])
-        // Chrome reads only one `--disable-features`.
-        .arg(format!(
-            "--disable-features=Translate,OptimizationHints,MediaRouter{}",
-            disabled.iter().map(|f| format!(",{f}")).collect::<String>()
-        ))
-        .arg(format!("--force-device-scale-factor={DENSITY}"))
-        .arg("--remote-debugging-port=0")
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(stderr);
-        // No keyring prompt or D-Bus wait for a profile that Laura deletes on exit.
-        #[cfg(target_os = "linux")]
-        cmd.arg("--password-store=basic");
-        // No "Chrome Safe Storage" Keychain prompt for that profile.
-        #[cfg(target_os = "macos")]
-        cmd.arg("--use-mock-keychain");
-        // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
+        let logs = crate::log::dir();
+        let (profile, log, stderr) = new_profile(logs.as_deref())?;
+        let mut cmd = chrome_command(path, disabled, &profile, stderr, logs.is_some());
         #[cfg(unix)]
-        cmd.process_group(0);
-        // The watcher starts first, and Chrome's own process writes its pid to it before Chrome
-        // runs, so no moment exists in which Chrome runs and no watcher knows its pid. Only Laura
-        // holds the write end of the watcher's stdin, so Laura's death, however it happens, closes
-        // the pipe: `read` returns and the watcher ends Chrome, its helpers and its profile. A
-        // helper left alive would write the profile again after `rm -rf`. A Laura that dies before
-        // Chrome starts leaves an empty `pid`, and the watcher only deletes the profile.
-        // The trap keeps a terminal hangup from ending the watcher before it ends Chrome.
-        // A killed helper can still write while `rm -rf` runs, and then `rm` leaves the folder, so
-        // the watcher tries again for 5 s, in the background so Laura's close doesn't wait for the
-        // retries. It doesn't wait for the group to end: Laura's own drop waits for the watcher
-        // before it reaps Chrome, whose zombie stays in the group.
-        #[cfg(unix)]
-        let mut watcher = match Command::new("/bin/sh")
-            .args([
-                "-c",
-                "trap '' HUP INT TERM; read pid; read _; \
-                 [ -n \"$pid\" ] && kill -s KILL -- -\"$pid\" 2>/dev/null; rm -rf \"$1\" 2>/dev/null; \
-                 ( n=0; while [ -e \"$1\" ] && [ $n -lt 50 ]; do \
-                 sleep 0.1; rm -rf \"$1\" 2>/dev/null; n=$((n+1)); done ) &",
-                "sh",
-            ])
-            .arg(&profile)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            // Its own process group, so a kill of Laura's group doesn't end the watcher before Chrome.
-            .process_group(0)
-            .spawn()
-        {
+        let mut watcher = match watcher(&profile) {
             Ok(w) => w,
             Err(e) => {
+                // An error leaves a folder in the temp dir; `e` is the error that matters.
                 let _ = std::fs::remove_dir_all(&profile);
-                return Err(anyhow!(
-                    "couldn't start the watcher for Laura's browser: {e}"
-                ));
+                return Err(e);
             }
         };
         #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::fd::{AsRawFd, FromRawFd};
-            let fd = watcher
-                .stdin
-                .as_ref()
-                .expect("the watcher's stdin is piped")
-                .as_raw_fd();
-            // SAFETY: the closure only calls `getpid` and `write`, which are async-signal-safe, and
-            // doesn't allocate or close `fd`. `setpgid` runs before it, so the pid leads Chrome's
-            // group. `fd` is close-on-exec, so Chrome doesn't keep the pipe open.
-            unsafe {
-                cmd.pre_exec(move || {
-                    let mut buf = [0u8; 16];
-                    let n = {
-                        let mut line = std::io::Cursor::new(&mut buf[..]);
-                        writeln!(line, "{}", std::process::id())?;
-                        line.position() as usize
-                    };
-                    let pipe = std::mem::ManuallyDrop::new(std::fs::File::from_raw_fd(fd));
-                    (&*pipe).write_all(&buf[..n])
-                });
-            }
-        }
+        report_pid(&mut cmd, &watcher);
+        let args: Vec<_> = cmd.get_args().collect();
+        tracing::debug!(path = %path.display(), ?args, "starting Laura's browser");
         let child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
                 #[cfg(unix)]
                 {
                     drop(watcher.stdin.take());
+                    // An error: the watcher already exited, with nothing to close.
                     let _ = watcher.wait();
                 }
+                // An error leaves a folder in the temp dir; the spawn's error is the one that matters.
                 let _ = std::fs::remove_dir_all(&profile);
                 return Err(anyhow!("couldn't start {}: {e}", path.display()));
             }
         };
+        tracing::debug!(pid = child.id(), "Laura's browser started");
         // `cmd` holds a copy of the log's handle, which on Windows would keep `Proc`'s drop from
         // deleting the profile.
         drop(cmd);
@@ -348,6 +259,7 @@ impl Browser {
             watcher,
             child,
             profile,
+            log,
         })
     }
 
@@ -362,10 +274,13 @@ impl Browser {
                 start,
                 proc,
             }),
-            Err(reason) => Err(StartError {
-                output: chrome_output(&proc.profile),
-                reason,
-            }),
+            Err(reason) => {
+                tracing::warn!(error = %reason, pid = proc.child.id(), "Laura's browser didn't start");
+                Err(StartError {
+                    output: chrome_output(&proc.log),
+                    reason,
+                })
+            }
         }
     }
 
@@ -403,7 +318,12 @@ impl Browser {
             std::thread::sleep(Duration::from_millis(20));
         };
         let ws_url = format!("ws://127.0.0.1:{port}{ws_path}");
-        let cdp = Cdp::connect(&ws_url, port)?;
+        tracing::debug!(
+            port,
+            ms = t0.elapsed().as_millis(),
+            "Laura's browser listens"
+        );
+        let cdp = Cdp::connect(&ws_url, port, proc.child.id())?;
         // Title and URL changes for every page, routed by target id.
         cdp.send("Target.setDiscoverTargets", json!({"discover": true}), None);
         // A page can't save files to the user's Downloads folder. Headless Chrome already denies
@@ -533,10 +453,165 @@ pub struct StartError {
     pub output: String,
 }
 
-/// The last 10 lines of Chrome's stderr in `profile`. Chrome logs the `:ERROR:dbus/` lines at each
+/// A fresh profile folder, and the file for Chrome's own output, for the journal when the start
+/// fails: in Laura's log folder `logs` (`kept_log`), which outlives the profile, or else in the
+/// profile.
+fn new_profile(logs: Option<&Path>) -> Result<(PathBuf, PathBuf, std::fs::File)> {
+    let profile = std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
+    std::fs::create_dir_all(&profile)
+        .with_context(|| format!("couldn't create {}", profile.display()))?;
+    if let Some((log, f)) = logs.and_then(kept_log) {
+        return Ok((profile, log, f));
+    }
+    let log = profile.join("chrome-stderr.log");
+    match std::fs::File::create(&log) {
+        Ok(f) => Ok((profile, log, f)),
+        Err(e) => {
+            // An error leaves a folder in the temp dir; `e` is the error that matters.
+            let _ = std::fs::remove_dir_all(&profile);
+            Err(anyhow!("couldn't create {}: {e}", log.display()))
+        }
+    }
+}
+
+/// `chrome-<Laura's pid>-<n>.log` in Laura's log folder `dir`, or `None` with a warning: a log
+/// Laura can't write never keeps Laura's browser from starting.
+fn kept_log(dir: &Path) -> Option<(PathBuf, std::fs::File)> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let log = dir.join(format!("chrome-{}-{n}.log", std::process::id()));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| {
+            crate::platform::private_file()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&log)
+        })
+        .inspect_err(|e| {
+            tracing::warn!(error = %e, path = %log.display(), "Chrome's log goes in the profile")
+        })
+        .ok()
+        .map(|f| (log, f))
+}
+
+/// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
+/// `disabled` features off beside Laura's own, and its output to `stderr`. With `logging`, Chrome
+/// writes its own log there too.
+fn chrome_command(
+    path: &Path,
+    disabled: &[&str],
+    profile: &Path,
+    stderr: std::fs::File,
+    logging: bool,
+) -> Command {
+    let mut cmd = Command::new(path);
+    // Each page runs at DENSITY and the screencast downscales it to the pane's; no smooth
+    // scrolling, which the viewing browser already does. The temporary profile's background
+    // work (updates, sync, Translate) only costs CPU and network.
+    cmd.args([
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--disable-extensions",
+        "--disable-default-apps",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-smooth-scrolling",
+    ])
+    // Chrome reads only one `--disable-features`.
+    .arg(format!(
+        "--disable-features=Translate,OptimizationHints,MediaRouter{}",
+        disabled.iter().map(|f| format!(",{f}")).collect::<String>()
+    ))
+    .arg(format!("--force-device-scale-factor={DENSITY}"))
+    .arg("--remote-debugging-port=0")
+    .arg(format!("--user-data-dir={}", profile.display()))
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(stderr);
+    // No keyring prompt or D-Bus wait for a profile that Laura deletes on exit.
+    #[cfg(target_os = "linux")]
+    cmd.arg("--password-store=basic");
+    // No "Chrome Safe Storage" Keychain prompt for that profile.
+    #[cfg(target_os = "macos")]
+    cmd.arg("--use-mock-keychain");
+    if logging {
+        cmd.args(["--enable-logging=stderr", "--v=0"]);
+    }
+    // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    cmd
+}
+
+/// The watcher that ends Chrome, its helpers and `profile` when Laura dies.
+///
+/// The watcher starts first, and Chrome's own process writes its pid to it before Chrome runs
+/// (`report_pid`), so no moment exists in which Chrome runs and no watcher knows its pid. Only
+/// Laura holds the write end of the watcher's stdin, so Laura's death, however it happens, closes
+/// the pipe: `read` returns and the watcher ends Chrome, its helpers and its profile. A helper left
+/// alive would write the profile again after `rm -rf`. A Laura that dies before Chrome starts
+/// leaves an empty `pid`, and the watcher only deletes the profile.
+/// The trap keeps a terminal hangup from ending the watcher before it ends Chrome.
+/// A killed helper can still write while `rm -rf` runs, and then `rm` leaves the folder, so the
+/// watcher tries again for 5 s, in the background so Laura's close doesn't wait for the retries.
+/// It doesn't wait for the group to end: Laura's own drop waits for the watcher before it reaps
+/// Chrome, whose zombie stays in the group.
+#[cfg(unix)]
+fn watcher(profile: &Path) -> Result<Child> {
+    Command::new("/bin/sh")
+        .args([
+            "-c",
+            "trap '' HUP INT TERM; read pid; read _; \
+             [ -n \"$pid\" ] && kill -s KILL -- -\"$pid\" 2>/dev/null; rm -rf \"$1\" 2>/dev/null; \
+             ( n=0; while [ -e \"$1\" ] && [ $n -lt 50 ]; do \
+             sleep 0.1; rm -rf \"$1\" 2>/dev/null; n=$((n+1)); done ) &",
+            "sh",
+        ])
+        .arg(profile)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Its own process group, so a kill of Laura's group doesn't end the watcher before Chrome.
+        .process_group(0)
+        .spawn()
+        .map_err(|e| anyhow!("couldn't start the watcher for Laura's browser: {e}"))
+}
+
+/// Make `cmd`'s process write its pid to `watcher` before Chrome runs.
+#[cfg(unix)]
+fn report_pid(cmd: &mut Command, watcher: &Child) {
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let fd = watcher
+        .stdin
+        .as_ref()
+        .expect("the watcher's stdin is piped")
+        .as_raw_fd();
+    // SAFETY: the closure only calls `getpid` and `write`, which are async-signal-safe, and
+    // doesn't allocate or close `fd`. `setpgid` runs before it, so the pid leads Chrome's
+    // group. `fd` is close-on-exec, so Chrome doesn't keep the pipe open.
+    unsafe {
+        cmd.pre_exec(move || {
+            let mut buf = [0u8; 16];
+            let n = {
+                let mut line = std::io::Cursor::new(&mut buf[..]);
+                writeln!(line, "{}", std::process::id())?;
+                line.position() as usize
+            };
+            let pipe = std::mem::ManuallyDrop::new(std::fs::File::from_raw_fd(fd));
+            (&*pipe).write_all(&buf[..n])
+        });
+    }
+}
+/// The last 10 lines of Chrome's stderr in `log`. Chrome logs the `:ERROR:dbus/` lines at each
 /// start on a host with no session bus, so they're left out.
-fn chrome_output(profile: &Path) -> String {
-    let bytes = std::fs::read(profile.join("chrome-stderr.log")).unwrap_or_default();
+fn chrome_output(log: &Path) -> String {
+    let bytes = std::fs::read(log).unwrap_or_default();
     let s = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = s
         .trim_end()
@@ -550,6 +625,8 @@ fn chrome_output(profile: &Path) -> String {
 struct Proc {
     child: Child,
     profile: PathBuf,
+    /// Chrome's stderr: in Laura's log folder, where it outlives the profile, or in the profile.
+    log: PathBuf,
     /// Closing it ends Laura's browser and its helper processes, even when Laura is killed.
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
@@ -567,10 +644,14 @@ impl Drop for Proc {
         #[cfg(unix)]
         {
             drop(self.watcher.stdin.take());
-            let _ = self.watcher.wait();
+            if let Err(e) = self.watcher.wait() {
+                tracing::debug!(error = %e, "the watcher of Laura's browser");
+            }
         }
+        // An error: Chrome already exited, and `wait` gives its status.
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        let status = self.child.wait();
+        tracing::debug!(pid = self.child.id(), ?status, "Laura's browser exited");
         #[cfg(windows)]
         drop(self.job.take());
         // Windows keeps the profile's files locked until every helper process exits.
@@ -631,7 +712,8 @@ pub struct Cdp {
 }
 
 impl Cdp {
-    fn connect(url: &str, port: u16) -> Result<Cdp> {
+    /// Connect to the browser-level websocket at `url` of Chrome `pid`, on `port`.
+    fn connect(url: &str, port: u16, pid: u32) -> Result<Cdp> {
         let stream = TcpStream::connect(("127.0.0.1", port))?;
         // A frame at density 3 is several MB of base64.
         let config = WebSocketConfig::default()
@@ -648,8 +730,12 @@ impl Cdp {
             closed: Arc::default(),
         };
         let (routes, closed) = (cdp.routes.clone(), cdp.closed.clone());
-        std::thread::spawn(move || {
-            let _ = io(ws, &out_rx, &routes);
+        crate::log::spawn("cdp-io", move || {
+            let _span = tracing::debug_span!("chrome", pid).entered();
+            match io(ws, &out_rx, &routes) {
+                Ok(()) => tracing::debug!("the CDP socket closed"),
+                Err(e) => tracing::warn!(error = %e, "the CDP socket ended"),
+            }
             // Every waiting call's sender drops here, so `call` returns at once.
             let mut r = lock(&routes);
             closed.store(true, Ordering::SeqCst);
@@ -692,6 +778,7 @@ impl Cdp {
             },
             Err(RecvTimeoutError::Timeout) => {
                 lock(&self.routes).replies.remove(&id);
+                tracing::warn!(id, method, "no reply within 5 s");
                 bail!("{method}: Laura's browser didn't answer within 5 s")
             }
             Err(RecvTimeoutError::Disconnected) => bail!("Laura's browser exited"),
@@ -703,7 +790,14 @@ impl Cdp {
         if let Some(s) = session {
             m["sessionId"] = s.into();
         }
-        let _ = self.out.send(m.to_string());
+        tracing::trace!(id, method, session, "command");
+        if self.out.send(m.to_string()).is_err() {
+            tracing::debug!(
+                id,
+                method,
+                "the CDP socket closed: the command doesn't go out"
+            );
+        }
     }
 
     fn route(&self, key: &str, tx: Sender<Value>) {
@@ -727,12 +821,16 @@ fn io(
 ) -> tungstenite::Result<()> {
     loop {
         match ws.read() {
-            Ok(Message::Text(t)) => {
-                if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                    route(routes, v);
+            Ok(Message::Text(t)) => match serde_json::from_str::<Value>(&t) {
+                Ok(v) => route(routes, v),
+                Err(e) => {
+                    tracing::debug!(error = %e, bytes = t.len(), "a message Laura can't read")
                 }
+            },
+            Ok(Message::Close(f)) => {
+                tracing::debug!(?f, "Chrome closed the CDP socket");
+                return Ok(());
             }
-            Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
             Err(e) if crate::http::nothing_yet(&e) => {
                 crate::http::idle(&[ws.get_ref()], crate::http::IDLE)
@@ -747,7 +845,15 @@ fn io(
 
 fn route(routes: &Mutex<Routes>, v: Value) {
     let mut r = lock(routes);
+    tracing::trace!(
+        id = v["id"].as_u64(),
+        method = v["method"].as_str(),
+        session = v["sessionId"].as_str(),
+        error = v.get("error").map(|e| e["message"].to_string()),
+        "from Chrome"
+    );
     if let Some(tx) = v["id"].as_u64().and_then(|id| r.replies.remove(&id)) {
+        // An error: the call timed out and stopped waiting.
         let _ = tx.send(v);
         return;
     }
@@ -763,13 +869,29 @@ fn route(routes: &Mutex<Routes>, v: Value) {
         &p["targetInfo"]["openerId"],
         &p["frameId"],
     ];
-    if let Some(tx) = keys
+    match keys
         .iter()
         .filter_map(|k| k.as_str())
         .find_map(|k| r.pages.get(k))
     {
-        let _ = tx.send(v);
+        // An error: the page closed.
+        Some(tx) => {
+            let _ = tx.send(v);
+        }
+        None => tracing::trace!("no page for the message"),
     }
+}
+
+/// A CDP message's `method`, for the log, with no parse: the first `"method":"…"` in `t`, if it
+/// is in the message's own object. A reply's nested `method` is page data, so it gives `""`, as
+/// does a message that puts `params` before `method` (Chrome and the tools put it after).
+pub(crate) fn method_of(t: &str) -> &str {
+    const KEY: &str = "\"method\":\"";
+    t.find(KEY)
+        .filter(|&i| t[..i].matches(['{', '[']).count() == 1)
+        .map(|i| &t[i + KEY.len()..])
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("")
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -1797,4 +1919,19 @@ fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::method_of;
+
+    #[test]
+    fn method_of_names_only_the_messages_own_method() {
+        let command = r#"{"id":1,"method":"Page.navigate","params":{"url":"https://a.test"}}"#;
+        assert_eq!(method_of(command), "Page.navigate");
+        let event = r#"{"method":"Page.loadEventFired","params":{},"sessionId":"S1"}"#;
+        assert_eq!(method_of(event), "Page.loadEventFired");
+        let reply = r#"{"id":7,"result":{"result":{"value":{"method":"a-private-method"}}}}"#;
+        assert_eq!(method_of(reply), "");
+    }
 }

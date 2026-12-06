@@ -3,7 +3,7 @@
 mod common;
 
 use std::io::Write;
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,6 +14,7 @@ use laura::{Message, Rect, Response, Tab};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`.
 fn isolate_home() {
+    crate::common::trace();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: once per binary; std's env lock serializes it with std's own readers (`Command` spawn, `env::var`).
     ONCE.call_once(|| unsafe {
@@ -199,5 +200,239 @@ fn help_and_version_exit_zero() -> Result<()> {
         .assert()
         .success()
         .stdout(predicates::str::contains("laura"));
+    Ok(())
+}
+
+/// `laura --web -- <shell> <script>` with `envs` set and `LAURA_LOG`/`LAURA_LOG_DIR` cleared
+/// first, in `home`: the process, once it printed its URL. With a `script`, the shell runs it and
+/// ends.
+fn laura_web(
+    home: &std::path::Path,
+    envs: &[(&str, &std::ffi::OsStr)],
+    script: Option<&str>,
+) -> Result<Child> {
+    use std::io::{BufRead, BufReader};
+    let (shell, run) = if cfg!(windows) {
+        ("cmd.exe", "/c")
+    } else {
+        ("/bin/sh", "-c")
+    };
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_laura"));
+    cmd.args(["--web", "--port", "0", "--", shell])
+        .args(script.map(|s| [run, s]).into_iter().flatten())
+        .current_dir(home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env_remove("LAURA_TAB")
+        .env_remove("LAURA_LOG")
+        .env_remove("LAURA_LOG_DIR")
+        .envs(envs.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = Child(cmd.spawn()?);
+    let stdout = child.0.stdout.take().expect("stdout is piped");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let url = rx.recv_timeout(common::DEADLINE)?;
+    assert!(url.starts_with("http://"), "{url:?}");
+    Ok(child)
+}
+
+/// Kills the workspace on drop, so a failed assertion doesn't leave it running.
+struct Child(std::process::Child);
+
+impl Child {
+    /// End the workspace: what it wrote on stderr.
+    fn stop(mut self) -> Result<String> {
+        use std::io::Read;
+        self.0.kill()?;
+        self.0.wait()?;
+        let mut err = String::new();
+        if let Some(mut e) = self.0.stderr.take() {
+            e.read_to_string(&mut err)?;
+        }
+        Ok(err)
+    }
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// What `laura --web` prints on stderr with no log, from a pipe: the label of its URL.
+const WEB_STDERR: &str = "Open this URL in a web browser:";
+
+#[test]
+fn laura_log_writes_the_log_to_a_file_and_not_to_stderr() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| s.contains("Laura started")) {
+        assert!(start.elapsed() < common::DEADLINE, "no log at {log:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(child.stop()?.trim(), WEB_STDERR);
+    Ok(())
+}
+
+#[test]
+fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let child = laura_web(home.path(), &[], None)?;
+    assert_eq!(child.stop()?.trim(), WEB_STDERR);
+    let logs = home.path().join(".laura").join("logs");
+    assert!(!logs.exists(), "{logs:?}");
+    Ok(())
+}
+
+#[test]
+fn the_log_holds_no_say_text() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    // With no workspace, `say` fails after Laura starts its log.
+    Command::cargo_bin("laura")?
+        .args(["say", "a private say"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "debug")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let path = files.remove(0).path();
+    let log = std::fs::read_to_string(&path)?;
+    assert!(
+        log.contains("Laura started") && log.contains("verb=\"say\""),
+        "{log}"
+    );
+    assert!(!log.contains("a private say"), "{log}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "only the user can read the log");
+    }
+    Ok(())
+}
+
+#[test]
+fn laura_log_holds_no_markdown_link() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    std::fs::write(
+        home.path().join("doc.md"),
+        "[docs](https://example.test/?token=SECRET-TOKEN-123)\n",
+    )?;
+    // The shell renders the file through the workspace, then marks the reply with `done`.
+    let mark = if cfg!(windows) {
+        "type nul > done"
+    } else {
+        ": > done"
+    };
+    // No quotes: cmd.exe reads Rust's escaped quotes as text.
+    let script = format!("{} open doc.md && {mark}", env!("CARGO_BIN_EXE_laura"));
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        Some(&script),
+    )?;
+    let start = Instant::now();
+    while !home.path().join("done").exists() {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "laura open didn't reply"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    child.stop()?;
+    for f in std::fs::read_dir(&logs)? {
+        let path = f?.path();
+        let log = std::fs::read_to_string(&path)?;
+        assert!(!log.contains("SECRET-TOKEN-123"), "{path:?}: {log}");
+    }
+    Ok(())
+}
+
+#[test]
+fn laura_log_1_writes_the_info_events() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "1")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let log = std::fs::read_to_string(files.remove(0).path())?;
+    assert!(log.contains("Laura started"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn a_laura_log_that_names_no_laura_event_shows_an_error() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "verbose")
+        .env("LAURA_LOG_DIR", &logs)
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains(
+            "LAURA_LOG: \"verbose\" names no level and no Laura event",
+        ));
+    assert!(!logs.exists(), "{logs:?}");
+    Ok(())
+}
+
+#[test]
+fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let eight_days_ago = std::time::SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);
+    for name in ["laura-1.log", "chrome-1-0.log", "notes.log", "laura-2.log"] {
+        let f = std::fs::File::create(logs.path().join(name))?;
+        if name != "laura-2.log" {
+            f.set_modified(eight_days_ago)?;
+        }
+    }
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "debug")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut left: Vec<String> = std::fs::read_dir(logs.path())?
+        .map(|e| Ok(e?.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    left.sort();
+    // `laura-2.log`, `notes.log`, and the new `laura-<pid>.log`.
+    assert_eq!(left.len(), 3, "{left:?}");
+    assert!(
+        left.contains(&"laura-2.log".into()) && left.contains(&"notes.log".into()),
+        "{left:?}"
+    );
     Ok(())
 }

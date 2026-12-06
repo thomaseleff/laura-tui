@@ -10,6 +10,7 @@ mod common;
 #[allow(dead_code)] // each test crate uses part of the rig
 mod rig;
 
+use std::panic::{self, AssertUnwindSafe};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -686,10 +687,22 @@ fn an_autofocused_field_takes_the_keystrokes() -> Result<()> {
         matches!(f, Frame::Json(v) if v["t"] == "editable" && v["id"] == id && v["editable"] == true)
     });
     type_key(&mut ws, id, 'h');
-    state_until(&mut r, &mut ws, "the typed title", id, |v| {
-        v["title"] == "h"
-    });
+    typed_until(&mut r, &mut ws, id);
     Ok(())
+}
+
+/// The `browser` frame with the typed title. On a timeout, the failure adds the pane's title (#300):
+/// `Auto`, the field never took focus; `focused at <ms> ms`, the keystroke was lost; `h`, the
+/// frame was lost.
+fn typed_until(r: &mut Rig, ws: &mut Ws, id: u64) {
+    let waited = panic::catch_unwind(AssertUnwindSafe(|| {
+        state_until(r, ws, "the typed title", id, |v| v["title"] == "h")
+    }));
+    if let Err(e) = waited {
+        let title = r.tab.browsers.get(&id).map(|p| p.title().to_string());
+        let msg = e.downcast_ref::<String>().cloned().unwrap_or_default();
+        panic!("{msg}\nthe pane's title: {title:?}");
+    }
 }
 
 #[test]

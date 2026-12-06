@@ -3,11 +3,17 @@
 [test-groups]
 # Each Chrome takes memory and CPU: at most 2 run at once here, and CI runs 1 (`--test-threads 1`).
 chrome = { max-threads = 2 }
+# The macOS clipboard tests share the system clipboard; a mutex holds only in one process.
+clipboard = { max-threads = 1 }
 
 # The crates whose tests start Laura's browser (`chrome()`). CI picks them with `group(chrome)`.
 [[profile.default.overrides]]
 filter = 'binary(=browser) | binary(=browser_agent) | binary(=browser_input) | binary(=browser_threads) | binary(=client)'
 test-group = 'chrome'
+
+[[profile.default.overrides]]
+filter = 'binary(=laura) & test(/clipboard/)'
+test-group = 'clipboard'
 
 [profile.ci]
 # A hung test fails after 5 minutes and prints its output, before the job's own limit.

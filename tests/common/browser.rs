@@ -68,7 +68,8 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
         "/auto" => (
             0,
             "Auto",
-            r#"<input class=at style=top:0 autofocus oninput="document.title=this.value">"#,
+            // The title tells when the page focused the field (#300).
+            r#"<input class=at style=top:0 autofocus onfocus="document.title=`focused at ${Math.round(performance.now())} ms`" oninput="document.title=this.value">"#,
         ),
         "/late" => (
             0,

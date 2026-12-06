@@ -35,7 +35,8 @@ pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
 /// The rig's init script, run before the page's own scripts:
 /// - each error, unhandled rejection and `console.error` of the page, in `window.__errors`;
 /// - the page's last 100 events, in `window.__events` as `<ms> <type> <detail>` lines, which
-///   `Client::until` prints on a timeout: the pointer, the keys, the window's focus, the frames'
+///   a failed test prints (`Client`'s drop): the pointer, the keys, the window's focus, each focus
+///   move with the element that had or gets the focus (`focusin`, `focusout`), the frames'
 ///   messages, the websocket's text frames both ways, each `ResizeObserver` callback with its
 ///   targets' sizes, and each error.
 const INIT: &str = "(() => {
@@ -55,6 +56,9 @@ const INIT: &str = "(() => {
     addEventListener(type, e => log(type, el(e.target) + (e.key ? ' ' + e.key : '')), true);
   for (const type of ['blur', 'focus'])
     addEventListener(type, e => e.target === window && log(type, el(document.activeElement)));
+  // Each focus move inside the page, from what to what (#305).
+  for (const type of ['focusin', 'focusout'])
+    addEventListener(type, e => log(type, el(e.target) + ' related ' + el(e.relatedTarget)), true);
   addEventListener('message', e => e.data?.laura && log('message', e.data.laura));
   // Each observer's callback, with its targets' sizes, so an error shows which loop it ends.
   const size = t => el(t) + '.' + t.className + ' ' + t.offsetWidth + 'x' + t.offsetHeight;
@@ -89,6 +93,21 @@ pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
 pub struct Client {
     browser: Browser,
     session: String,
+}
+
+impl Drop for Client {
+    /// A failed test prints the page's load, errors and last events (see `INIT`), also for a plain
+    /// `assert!`. Each read returns a value on an error, so the drop doesn't panic again.
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!(
+                "the page's load: {}\nthe page's errors: {}\nthe page's last events:\n{}",
+                self.load(),
+                self.errors(),
+                self.events()
+            );
+        }
+    }
 }
 
 impl Client {
@@ -181,7 +200,7 @@ impl Client {
     }
 
     /// Pump `r` until `js` is truthy, and return its value; fail after `common::DEADLINE` with
-    /// `what`, `js`'s last error, the page's errors and its last events (see `INIT`).
+    /// `what` and `js`'s last error.
     #[track_caller]
     pub fn until(&self, r: &mut Rig, what: &str, js: &str) -> Value {
         let t0 = Instant::now();
@@ -199,13 +218,23 @@ impl Client {
                 Ok(_) => {}
                 Err(e) => last = e,
             }
+            // A failed wait prints the page's records (`Drop`).
             assert!(
                 t0.elapsed() < common::DEADLINE,
-                "timed out: {what}; the last error: {last}; the page's errors: {}; the page's last events:\n{}",
-                self.errors(),
-                self.events()
+                "timed out: {what}; the last error: {last}"
             );
         }
+    }
+
+    /// The page's URL, its `readyState`, and each resource's URL, status and ms: `about:blank`
+    /// shows a navigation that never committed (#296). Read only after a failure, as `events`.
+    pub fn load(&self) -> Value {
+        self.eval(
+            "({href: location.href, state: document.readyState, resources: \
+             performance.getEntriesByType('resource').map(e => \
+             [e.name, e.responseStatus, Math.round(e.duration)])})",
+        )
+        .unwrap_or_else(Value::String)
     }
 
     /// The page's errors so far (see `INIT`).

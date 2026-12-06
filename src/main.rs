@@ -38,7 +38,9 @@ use laura::protocol::{self, Dir, Message, PaneId, Response, Side};
     after_help = "Experimental features (opt-in: set the variable before starting Laura; `laura ready` lists the ones on):\n  LAURA_EXPERIMENTAL_EDITOR=1  Editor panes: `laura open --edit <path>` runs Neovim in a pane (needs nvim on PATH)
 
 Environment:
-  LAURA_BROWSER=<path>         The Chrome or Edge that browser panes run and that Laura opens the workspace in (default: the installed one)"
+  LAURA_BROWSER=<path>         The Chrome or Edge that browser panes run and that Laura opens the workspace in (default: the installed one)
+  LAURA_LOG=<filter>           Write Laura's log, for example LAURA_LOG=debug, or 1 (default: no log)
+  LAURA_LOG_DIR=<path>         The folder of Laura's log (default: ~/.laura/logs)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -232,6 +234,7 @@ fn line_or_selector(s: String) -> Result<(Option<u32>, Option<String>)> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
+    laura::log::init();
     match cli.command {
         Some(Cmd::Open {
             path,
@@ -378,7 +381,8 @@ fn main() -> Result<()> {
             let mut terminal = ratatui::init();
             abort_unguarded();
             // Capture the wheel so panes scroll and drags select; bracketed paste keeps a pasted
-            // multi-line block one unit instead of a submit per newline.
+            // multi-line block one unit instead of a submit per newline. An error on any of these
+            // four: the terminal lacks the mode, and the TUI works without it.
             let _ = execute!(std::io::stdout(), EnableMouseCapture);
             #[cfg(not(windows))]
             let _ = execute!(std::io::stdout(), EnableBracketedPaste);

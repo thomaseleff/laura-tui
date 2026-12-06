@@ -20,6 +20,7 @@ use laura::{Rect, Tab, UserAction};
 /// config, data and swap files there too. The flag only lets `editor::resolve()` find `nvim`: tabs
 /// still default to off.
 fn isolate_home() {
+    crate::common::trace();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: once per binary; std's env lock serializes it with std's own readers (`Command` spawn, `env::var`).
     ONCE.call_once(|| unsafe {

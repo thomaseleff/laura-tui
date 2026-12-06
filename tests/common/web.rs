@@ -22,6 +22,7 @@ pub type Ws = WebSocket<TcpStream>;
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`.
 pub fn isolate_home() {
+    crate::common::trace();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: once per binary; std's env lock serializes it with std's own readers (`Command` spawn, `env::var`).
     ONCE.call_once(|| unsafe {
@@ -165,8 +166,8 @@ pub struct Rig {
     pub web: WebServer,
     pub port: u16,
     pub token: String,
-    /// The last frames that `until` skipped, for its timeout message.
-    trail: VecDeque<String>,
+    /// The last frames that the rig read, which a failed test prints.
+    trail: Trail,
     /// The frames that `act` skipped, by their view's local port, which the next reads of that view
     /// return first.
     stash: VecDeque<(u16, Frame)>,
@@ -197,7 +198,7 @@ impl Rig {
             web,
             port,
             token,
-            trail: VecDeque::new(),
+            trail: Trail(VecDeque::new(), Instant::now()),
             stash: VecDeque::new(),
         })
     }
@@ -229,18 +230,22 @@ impl Rig {
 
     /// One frame from `ws`, as [`read`]. A browser pane's frame is acked, as the web app acks it:
     /// Laura's browser pauses the screencast while a frame waits for its ack.
-    fn read_ws(&self, ws: &mut Ws) -> Option<Frame> {
+    fn read_ws(&mut self, ws: &mut Ws) -> Option<Frame> {
         let f = read(ws);
         if let Some(Frame::Bytes(id, _)) = &f
             && self.tab.browsers.contains_key(id)
         {
             send(ws, serde_json::json!({ "ack": id }));
         }
+        if let Some(f) = &f {
+            self.trail
+                .push(format!("view :{} {}", port_of(ws), f.summary()));
+        }
         f
     }
 
     /// Pump and read `ws` until a frame matches `want`; fail after [`crate::common::DEADLINE`], or
-    /// when `ws` closes first. The failure lists the last frames that the wait skipped.
+    /// when `ws` closes first. The failure prints the last frames that the rig read (`Drop`).
     #[track_caller]
     pub fn until(&mut self, ws: &mut Ws, what: &str, want: impl Fn(&Frame) -> bool) -> Frame {
         self.wait_for(ws, what, want, false)
@@ -256,7 +261,6 @@ impl Rig {
         keep: bool,
     ) -> Frame {
         let start = Instant::now();
-        self.trail.clear();
         loop {
             self.pump();
             while let Some(f) = if keep {
@@ -269,19 +273,14 @@ impl Rig {
                 }
                 // A closed socket reads `Closed` on every call: no wait can end.
                 assert!(!matches!(f, Frame::Closed), "the view closed: {what}");
-                if self.trail.len() == 20 {
-                    self.trail.pop_front();
-                }
-                let ms = start.elapsed().as_millis();
-                self.trail.push_back(format!("+{ms}ms {}", f.summary()));
                 if keep {
                     self.stash.push_back((port_of(ws), f));
                 }
             }
-            if start.elapsed() >= crate::common::DEADLINE {
-                let skipped = Vec::from(self.trail.clone()).join("\n  ");
-                panic!("timed out: {what}\nthe last frames skipped:\n  {skipped}");
-            }
+            assert!(
+                start.elapsed() < crate::common::DEADLINE,
+                "timed out: {what}"
+            );
         }
     }
 
@@ -389,6 +388,29 @@ impl Rig {
     }
 }
 
+/// The last 20 frames that a rig read, each with its ms since the rig started. A failed test
+/// prints them on drop: a field with its own `Drop`, so a test can still take `Rig` apart.
+struct Trail(VecDeque<String>, Instant);
+
+impl Trail {
+    fn push(&mut self, frame: String) {
+        if self.0.len() == 20 {
+            self.0.pop_front();
+        }
+        self.0
+            .push_back(format!("+{}ms {frame}", self.1.elapsed().as_millis()));
+    }
+}
+
+impl Drop for Trail {
+    fn drop(&mut self) {
+        if thread::panicking() && !self.0.is_empty() {
+            let trail = Vec::from(std::mem::take(&mut self.0)).join("\n  ");
+            eprintln!("the last frames that the rig read:\n  {trail}");
+        }
+    }
+}
+
 /// Kills the child on drop, so a failed assertion doesn't leave a workspace running.
 pub struct Kill(pub std::process::Child);
 
@@ -411,7 +433,7 @@ pub fn laura_start(dir: &Path, args: &[&str], home: Option<&Path>) -> Result<(Ki
         .env_remove("LAURA_TAB")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null());
+        .stderr(stderr_file(args)?);
     if let Some(home) = home {
         cmd.env("HOME", home).env("USERPROFILE", home);
     }
@@ -425,6 +447,19 @@ pub fn laura_start(dir: &Path, args: &[&str], home: Option<&Path>) -> Result<(Ki
     });
     let url = rx.recv_timeout(crate::common::DEADLINE)?;
     Ok((child, url.trim().to_string()))
+}
+
+/// A file in the test's log folder for a child's stderr, which a failed test prints. Its first line
+/// names the child.
+fn stderr_file(args: &[&str]) -> Result<std::fs::File> {
+    use std::io::Write;
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = crate::common::log_dir();
+    std::fs::create_dir_all(&dir)?;
+    let mut f = std::fs::File::create(dir.join(format!("stderr-{n}.txt")))?;
+    writeln!(f, "laura {}", args.join(" "))?;
+    Ok(f)
 }
 
 /// The shell that a started workspace hosts.
