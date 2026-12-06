@@ -14,6 +14,7 @@ use laura::{Message, Rect, Response, Tab};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`.
 fn isolate_home() {
+    crate::common::trace();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: once per binary; std's env lock serializes it with std's own readers (`Command` spawn, `env::var`).
     ONCE.call_once(|| unsafe {

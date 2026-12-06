@@ -16,6 +16,7 @@ use laura::{PaneId, Rect, Tab};
 
 /// Journal into `target/tmp/.laura`, not the real `~/.laura`, and drop an enclosing Laura's spool dir.
 fn isolate_home() {
+    crate::common::trace();
     static ONCE: std::sync::Once = std::sync::Once::new();
     // SAFETY: once per binary; std's env lock serializes it with std's own readers (`Command` spawn, `env::var`).
     ONCE.call_once(|| unsafe {
