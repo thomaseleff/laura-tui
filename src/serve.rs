@@ -200,11 +200,13 @@ fn serve(port: u16, open: bool) -> Result<()> {
 
 /// Serve each connection on `listener` until the Laura server stops.
 fn accept(listener: &std::net::TcpListener, server: &std::sync::Arc<Server>) {
-    for stream in listener.incoming().flatten() {
+    for stream in listener.incoming().filter_map(crate::log::accepted) {
         let server = server.clone();
         // A thread per connection: a socket that sends nothing can't block the rest.
-        std::thread::spawn(move || {
-            let _ = route(stream, &server);
+        crate::log::spawn("serve-http", move || {
+            if let Err(e) = route(stream, &server) {
+                tracing::warn!(error = %e, "the connection ended");
+            }
         });
     }
 }
@@ -233,6 +235,7 @@ fn quit(port: u16, token: &str) -> Result<()> {
 /// One response. Every response carries the version, and none carries
 /// `Access-Control-Allow-Origin`: no other site's page reads a response.
 fn reply(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8], extra: &str) -> Result<()> {
+    tracing::debug!(status, bytes = body.len(), "reply");
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
@@ -524,6 +527,7 @@ fn start(exe: &Path, typed: &str, program: &str) -> Result<String, String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
     let mut child = cmd.spawn().map_err(|e| failed(&e))?;
+    tracing::debug!(pid = child.id(), dir = %dir.display(), program, "started a workspace");
     let record = record_path(child.id());
     let spawned = Instant::now();
     let result = loop {
@@ -553,15 +557,20 @@ fn start(exe: &Path, typed: &str, program: &str) -> Result<String, String> {
             break Ok(url);
         }
         if spawned.elapsed() >= START_TIMEOUT {
+            tracing::warn!(pid = child.id(), "the workspace didn't start within 10 s");
             let _ = child.kill();
             break Err("The workspace timed out after 10 s.".to_string());
         }
         std::thread::sleep(Duration::from_millis(50));
     };
     let _ = std::fs::remove_file(&log);
+    if let Err(e) = &result {
+        tracing::debug!(error = %e, "the workspace failed to start");
+    }
     // Collect the workspace's exit status when it ends, so no ended process stays in the table.
-    std::thread::spawn(move || {
-        let _ = child.wait();
+    crate::log::spawn("workspace-wait", move || {
+        let status = child.wait();
+        tracing::debug!(pid = child.id(), ?status, "a started workspace ended");
     });
     result
 }

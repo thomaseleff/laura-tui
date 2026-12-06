@@ -9,7 +9,8 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{
-    Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, channel, sync_channel,
+    Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, TrySendError, channel,
+    sync_channel,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -204,6 +205,15 @@ enum Inbound {
     Bytes(Vec<u8>),
 }
 
+impl Inbound {
+    fn len(&self) -> usize {
+        match self {
+            Inbound::Text(t) => t.len(),
+            Inbound::Bytes(b) => b.len(),
+        }
+    }
+}
+
 enum Outbound {
     Text(String),
     Bytes(Vec<u8>),
@@ -229,8 +239,8 @@ type Sent = (Vec<String>, Option<usize>, (String, u64), String);
 struct View {
     rx: Receiver<Inbound>,
     tx: SyncSender<Outbound>,
-    /// Set when `tx` is full or closed: `sync` drops the view.
-    dead: bool,
+    /// Why `sync` drops the view, once it must.
+    ended: Option<Ended>,
     /// Every PTY the view streams: the shell and each editor pane's Neovim.
     ptys: HashMap<PaneId, Receiver<Vec<u8>>>,
     layout: String,
@@ -256,7 +266,7 @@ impl View {
         View {
             rx,
             tx,
-            dead: false,
+            ended: None,
             ptys: HashMap::new(),
             layout: String::new(),
             panes: HashMap::new(),
@@ -272,13 +282,44 @@ impl View {
     }
 
     fn send(&mut self, o: Outbound) {
-        if !self.dead && self.tx.try_send(o).is_err() {
-            self.dead = true;
+        if self.ended.is_some() {
+            return;
         }
+        match self.tx.try_send(o) {
+            Ok(()) => {}
+            Err(TrySendError::Full(_)) => self.end(Ended::Full),
+            Err(TrySendError::Disconnected(_)) => self.end(Ended::Closed),
+        }
+    }
+
+    /// `sync` drops the view at the end of the turn, for the first reason.
+    fn end(&mut self, why: Ended) {
+        self.ended.get_or_insert(why);
     }
 
     fn text(&mut self, v: Value) {
         self.send(Outbound::Text(v.to_string()));
+    }
+}
+
+/// Why `sync` drops a view.
+#[derive(Clone, Copy)]
+enum Ended {
+    /// The view's queue is full: the view stopped reading.
+    Full,
+    /// The view's socket closed.
+    Closed,
+    /// The view fell behind this terminal's bytes, which dropped its subscription.
+    Lagging(PaneId),
+}
+
+impl std::fmt::Display for Ended {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Ended::Full => write!(f, "the view stopped reading"),
+            Ended::Closed => write!(f, "the view's socket closed"),
+            Ended::Lagging(id) => write!(f, "the view fell behind pane {id}'s terminal"),
+        }
     }
 }
 
@@ -331,12 +372,14 @@ impl WebServer {
         );
         let (join, conns) = channel();
         let shared = files.clone();
-        std::thread::spawn(move || {
-            for stream in listener.incoming().flatten() {
+        crate::log::spawn("http-accept", move || {
+            for stream in listener.incoming().filter_map(crate::log::accepted) {
                 let (join, token, files) = (join.clone(), token.clone(), shared.clone());
                 // A thread per connection: a socket that sends nothing can't block the rest.
-                std::thread::spawn(move || {
-                    let _ = serve(stream, &token, port, &join, &files);
+                crate::log::spawn("http", move || {
+                    if let Err(e) = serve(stream, &token, port, &join, &files) {
+                        tracing::warn!(error = %e, "the connection ended");
+                    }
                 });
             }
         });
@@ -395,7 +438,7 @@ impl WebServer {
         let (tx, rx) = channel();
         let (poke, poked) = channel();
         let url = self.url.clone();
-        std::thread::spawn(move || {
+        crate::log::spawn("watch", move || {
             let mut last = String::new();
             loop {
                 let mut list: Vec<Value> = live()
@@ -432,7 +475,9 @@ impl WebServer {
     /// Delete this workspace's record. A workspace that ends without it (`Ctrl+C`, a crash) leaves
     /// the record, which `live` deletes.
     pub fn unregister(&self) {
-        let _ = std::fs::remove_file(record_path(std::process::id()));
+        if let Err(e) = std::fs::remove_file(record_path(std::process::id())) {
+            tracing::debug!(error = %e, "the workspace's record stays");
+        }
     }
 
     /// The URL to print: the bound address plus the token.
@@ -471,7 +516,8 @@ impl WebServer {
             return !turn.quit;
         }
         self.send_frames(&mut v, tab, changed || turn.acted);
-        if v.dead {
+        if let Some(why) = v.ended {
+            tracing::debug!(%why, "Laura dropped the view");
             tab.end_modes();
         } else {
             self.view = Some(v);
@@ -493,15 +539,19 @@ impl WebServer {
     /// A new view connected: it takes over from the old view, which gets `moved`.
     fn take_over(&mut self, tab: &mut Tab, (rx, tx): Conn) {
         // The token is in the browser now: the page has done its job.
-        if let Some(page) = self.page.take() {
-            let _ = std::fs::remove_file(page);
-        }
+        remove_page(self.page.take());
         if let Some(old) = self.view.take() {
+            tracing::debug!("a new view takes over from the old view");
             // A takeover ends the old view's modes, so its draft holds the agent no more.
             tab.end_modes();
-            let _ = old
+            if let Err(e) = old
                 .tx
-                .try_send(Outbound::Text(json!({"t": "moved"}).to_string()));
+                .try_send(Outbound::Text(json!({"t": "moved"}).to_string()))
+            {
+                tracing::debug!(error = %e, "the old view gets no `moved`");
+            }
+        } else {
+            tracing::debug!("a view joined");
         }
         // A new view starts with comment mode off, so Laura's browser turns it off too.
         for page in tab.browsers.values_mut() {
@@ -518,9 +568,7 @@ impl WebServer {
             v.send(Outbound::Text(frame.clone()));
         }
         // The kept frame can miss a visit to another workspace in the last 2 s.
-        if let Some(p) = &self.poke {
-            let _ = p.send(());
-        }
+        self.poke_watch();
         if let Err(e @ crate::editor::Error::NoNvim) = &tab.editor {
             v.text(json!({"t": "notice", "text": format!("⚠ {e}")}));
         }
@@ -537,6 +585,7 @@ impl WebServer {
                 Err(TryRecvError::Empty) => return turn,
                 // The socket died (a closed tab): keep the workspace and its size.
                 Err(TryRecvError::Disconnected) => {
+                    tracing::debug!("the view's socket closed");
                     turn.closed = true;
                     return turn;
                 }
@@ -547,6 +596,10 @@ impl WebServer {
     /// One text frame from the view.
     fn on_text(&mut self, v: &mut View, tab: &mut Tab, t: &str, turn: &mut Turn) {
         let Ok(msg) = serde_json::from_str::<Value>(t) else {
+            tracing::debug!(
+                bytes = t.len(),
+                "a frame from the view that Laura can't read"
+            );
             return;
         };
         if msg.get("act").is_some() {
@@ -580,7 +633,9 @@ impl WebServer {
                 | UserAction::BrowserCommentMode { .. }
                 | UserAction::BrowserReveal { .. }),
             ) => {
-                let _ = tab.act(a);
+                if let Err(e) = tab.act(a) {
+                    tracing::debug!(error = %e, "a page's input failed");
+                }
                 return false;
             }
             r => r.map_err(|e| crate::tab::Error::Text(e.to_string())),
@@ -626,8 +681,15 @@ impl WebServer {
     /// Back from another tab: that workspace's visit can be newer than the kept frame.
     fn on_visit(&mut self) {
         self.visited = now_ms();
-        if let Some(p) = &self.poke {
-            let _ = p.send(());
+        self.poke_watch();
+    }
+
+    /// Have `watch`'s thread read the records at once.
+    fn poke_watch(&self) {
+        if let Some(p) = &self.poke
+            && p.send(()).is_err()
+        {
+            tracing::warn!("the thread that reads the workspaces ended");
         }
     }
 
@@ -671,13 +733,14 @@ impl WebServer {
 
     /// Send `{"t":"exit"}` and wait (briefly) for the connection thread to write it.
     pub fn close(mut self) {
-        if let Some(page) = self.page.take() {
-            let _ = std::fs::remove_file(page);
-        }
+        remove_page(self.page.take());
         let Some(View { rx, tx, .. }) = self.view.take() else {
             return;
         };
-        let _ = tx.try_send(Outbound::Text(json!({"t": "exit"}).to_string()));
+        tracing::debug!("the workspace ended: Laura closes the view");
+        if let Err(e) = tx.try_send(Outbound::Text(json!({"t": "exit"}).to_string())) {
+            tracing::debug!(error = %e, "the view gets no `exit`");
+        }
         drop(tx);
         let deadline = Instant::now() + Duration::from_secs(1);
         while let Some(left) = deadline.checked_duration_since(Instant::now()) {
@@ -686,6 +749,15 @@ impl WebServer {
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
             }
         }
+    }
+}
+
+/// Delete the page from `open_page`: once a view connects, the token is in the browser.
+fn remove_page(page: Option<PathBuf>) {
+    if let Some(page) = page
+        && let Err(e) = std::fs::remove_file(&page)
+    {
+        tracing::debug!(error = %e, page = %page.display(), "the page stays");
     }
 }
 
@@ -728,10 +800,13 @@ fn snap_to_block(tab: &mut Tab, pane: PaneId) {
 fn on_bytes(tab: &mut Tab, b: &[u8]) {
     if let Some((id, bytes)) = b.split_first_chunk::<8>() {
         let pane = u64::from_be_bytes(*id);
-        let _ = tab.act(UserAction::Input {
+        let input = UserAction::Input {
             pane,
             bytes: bytes.to_vec(),
-        });
+        };
+        if let Err(e) = tab.act(input) {
+            tracing::debug!(error = %e, pane, "the view's keystrokes reach no terminal");
+        }
     }
 }
 
@@ -781,7 +856,7 @@ fn send_ptys(v: &mut View, tab: &Tab) {
             v.ptys.insert(id, rx);
         }
     }
-    let mut chunks = vec![];
+    let (mut chunks, mut lagging) = (vec![], None);
     for (&id, rx) in &v.ptys {
         loop {
             match rx.try_recv() {
@@ -789,11 +864,14 @@ fn send_ptys(v: &mut View, tab: &Tab) {
                 Err(TryRecvError::Empty) => break,
                 // The reader dropped a full subscription: a fresh replay is the only way back.
                 Err(TryRecvError::Disconnected) => {
-                    v.dead = true;
+                    lagging = Some(id);
                     break;
                 }
             }
         }
+    }
+    if let Some(id) = lagging {
+        v.end(Ended::Lagging(id));
     }
     for c in chunks {
         v.send(Outbound::Bytes(c));
@@ -870,7 +948,8 @@ impl StartCanvas {
             self.canvas = Some(if crate::journal::reviewed() {
                 let (tx, rx) = channel();
                 let (root, base) = (root.to_path_buf(), base.to_string());
-                std::thread::spawn(move || {
+                crate::log::spawn("glance", move || {
+                    // An error: the canvas went away while the thread read.
                     let _ = tx.send(Glance::of(&root, &base).map(|g| g.frame()));
                 });
                 self.pending = Some(rx);
@@ -922,7 +1001,9 @@ fn drawer_pct(p: f64) -> u8 {
 fn save_drawer(percent: Option<f64>) -> Option<u8> {
     let h = percent.map(drawer_pct);
     // Best-effort: an unwritable file keeps the height for this workspace only.
-    let _ = crate::settings::set("drawer", h.map(Value::from));
+    if let Err(e) = crate::settings::set("drawer", h.map(Value::from)) {
+        tracing::warn!(error = %e, "the drawer's height isn't saved");
+    }
     h
 }
 
@@ -1199,11 +1280,17 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
     let (in_tx, in_rx) = channel();
     let (out_tx, out_rx) = sync_channel(OUTBOUND_BOUND);
     if join.send((in_rx, out_tx)).is_err() {
+        tracing::debug!("the workspace ended before the view joined");
         return Ok(());
     }
     // `send_queue`'s `false`: `sync` dropped the view: a takeover, a full queue (the view stopped
     // reading), or the workspace ended.
-    while read_pass(&mut ws, &in_tx) && send_queue(&mut ws, &out_rx)? {}
+    while read_pass(&mut ws, &in_tx) {
+        if !send_queue(&mut ws, &out_rx)? {
+            tracing::debug!("Laura dropped the view: its socket closes");
+            break;
+        }
+    }
     Ok(())
 }
 
@@ -1213,12 +1300,24 @@ fn read_pass(ws: &mut tungstenite::WebSocket<TcpStream>, in_tx: &Sender<Inbound>
     let frame = match ws.read() {
         Ok(Message::Text(t)) => Inbound::Text(t.to_string()),
         Ok(Message::Binary(b)) => Inbound::Bytes(b.to_vec()),
+        Ok(Message::Close(f)) => {
+            tracing::debug!(?f, "the view closed its socket");
+            return true;
+        }
         Ok(_) => return true,
         Err(e) if nothing_yet(&e) => {
             idle(&[ws.get_ref()], IDLE);
             return true;
         }
-        Err(_) => return false,
+        Err(e) => {
+            tracing::debug!(error = %e, "the view's socket ended");
+            return false;
+        }
     };
-    in_tx.send(frame).is_ok()
+    tracing::trace!(bytes = frame.len(), "frame in");
+    let sent = in_tx.send(frame).is_ok();
+    if !sent {
+        tracing::debug!("Laura dropped the view");
+    }
+    sent
 }

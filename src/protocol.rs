@@ -274,14 +274,33 @@ pub fn request(tab: &str, msg: &Message) -> Result<Response> {
     let name = tab.to_ns_name::<GenericNamespaced>()?;
     let conn = Stream::connect(name)?;
     let mut line = serde_json::to_string(msg)?;
+    tracing::debug!(
+        kind = kind(&line),
+        bytes = line.len(),
+        "request to the workspace"
+    );
     line.push('\n');
     let mut reader = BufReader::new(conn);
     reader.get_mut().write_all(line.as_bytes())?;
     let mut resp = String::new();
     if reader.read_line(&mut resp)? == 0 {
+        tracing::debug!("the workspace closed with no reply");
         return Ok(Response::Ok); // clean EOF
     }
+    tracing::debug!(
+        kind = kind(&resp),
+        bytes = resp.len(),
+        "reply from the workspace"
+    );
     Ok(serde_json::from_str(resp.trim_end())?)
+}
+
+/// A request's or a reply's `type`, for the log: never its content.
+fn kind(line: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(line)
+        .ok()
+        .and_then(|v| v["type"].as_str().map(str::to_string))
+        .unwrap_or_else(|| "?".into())
 }
 
 /// A held connection the run loop answers a request on. Sending (or dropping) it consumes it.
@@ -295,10 +314,34 @@ impl Reply {
         if let Some(mut s) = self.stream.take()
             && let Ok(mut line) = serde_json::to_string(resp)
         {
+            tracing::debug!(kind = kind(&line), bytes = line.len(), "reply");
             line.push('\n');
-            let _ = s.write_all(line.as_bytes());
+            if let Err(e) = s.write_all(line.as_bytes()) {
+                tracing::debug!(error = %e, "the reply didn't go out");
+            }
         }
     }
+}
+
+/// One request on `conn`, and the reply that answers it; `None` after an event for a request that
+/// Laura can't read.
+fn read_request(conn: Stream) -> Option<(Message, Reply)> {
+    let mut reader = BufReader::new(conn);
+    let mut line = String::new();
+    if let Err(e) = reader.read_line(&mut line) {
+        tracing::debug!(error = %e, "no request");
+        return None;
+    }
+    let msg = serde_json::from_str::<Message>(line.trim_end())
+        .inspect_err(
+            |e| tracing::debug!(error = %e, bytes = line.len(), "a request Laura can't read"),
+        )
+        .ok()?;
+    tracing::debug!(kind = kind(&line), bytes = line.len(), "request");
+    let reply = Reply {
+        stream: Some(reader.into_inner()),
+    };
+    Some((msg, reply))
 }
 
 /// The requests that `serve` forwards to the run loop.
@@ -311,19 +354,14 @@ pub fn serve(tab: &str) -> Result<(Requests, JoinHandle<()>)> {
     let listener = ListenerOptions::new().name(name).create_sync()?;
     let (tx, rx) = mpsc::channel();
 
-    let thread = std::thread::spawn(move || {
-        for conn in listener.incoming().flatten() {
-            let mut reader = BufReader::new(conn);
-            let mut line = String::new();
-            if reader.read_line(&mut line).is_ok()
-                && let Ok(msg) = serde_json::from_str::<Message>(line.trim_end())
-            {
-                let reply = Reply {
-                    stream: Some(reader.into_inner()),
-                };
-                if tx.send((msg, reply)).is_err() {
-                    return; // receiver dropped
-                }
+    let thread = crate::log::spawn("tab-socket", move || {
+        for conn in listener.incoming().filter_map(crate::log::accepted) {
+            let Some(req) = read_request(conn) else {
+                continue;
+            };
+            if tx.send(req).is_err() {
+                tracing::debug!("the workspace ended: the socket stops");
+                return;
             }
         }
     });

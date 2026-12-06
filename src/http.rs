@@ -78,12 +78,15 @@ pub(crate) fn send_queue<T: Into<Message>>(
     loop {
         match out.try_recv() {
             Ok(m) => {
-                if !sent(ws.write(m.into()))? {
+                let m: Message = m.into();
+                tracing::trace!(bytes = m.len(), "frame out");
+                if !sent(ws.write(m))? {
                     return Ok(true);
                 }
             }
             Err(TryRecvError::Empty) => break,
             Err(TryRecvError::Disconnected) => {
+                tracing::debug!("the queue's senders dropped: closing the socket");
                 close(ws);
                 return Ok(false);
             }
@@ -103,7 +106,9 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
 pub(crate) fn close(ws: &mut WebSocket<TcpStream>) {
     let _ = ws.get_ref().set_nonblocking(false);
     let _ = ws.get_ref().set_write_timeout(Some(CLOSE_TIMEOUT));
-    let _ = ws.close(None);
+    if let Err(e) = ws.close(None) {
+        tracing::debug!(error = %e, "the close frame didn't go out");
+    }
 }
 
 /// Listen on `127.0.0.1:port`; `0` picks a free port.
@@ -165,6 +170,24 @@ pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
 /// Peek a request's head, so tungstenite can still read it for a websocket: the head, or `None`
 /// when the client closes or stalls, or sends a head over `MAX_HEAD` (answered 431).
 pub(crate) fn peek_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
+    let head = peek_head_bytes(stream)?;
+    if let Some(h) = &head {
+        tracing::debug!(request = %request_line(h), "request");
+    }
+    Ok(head)
+}
+
+/// A head's method and path, with no query: the query can hold a token.
+pub(crate) fn request_line(head: &[u8]) -> String {
+    let line = String::from_utf8_lossy(head.split(|b| *b == b'\r').next().unwrap_or_default())
+        .into_owned();
+    let mut words = line.split(' ');
+    let method = words.next().unwrap_or("");
+    let path = words.next().unwrap_or("").split('?').next().unwrap_or("");
+    format!("{method} {path}")
+}
+
+fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     stream.set_read_timeout(Some(HEAD_TIMEOUT))?;
     let deadline = Instant::now() + HEAD_TIMEOUT;
     let mut buf = vec![0u8; MAX_HEAD];
@@ -182,6 +205,7 @@ pub(crate) fn peek_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
             return Ok(None);
         }
         if Instant::now() >= deadline {
+            tracing::debug!(bytes = n, "no full head within 5 s");
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(5));
@@ -217,6 +241,7 @@ pub(crate) fn respond(
     body: Option<(&str, &[u8])>,
 ) -> Result<()> {
     let (mime, body) = body.unwrap_or(("text/plain", b""));
+    tracing::debug!(status, bytes = body.len(), "reply");
     let charset = if mime.starts_with("text/") {
         "; charset=utf-8"
     } else {

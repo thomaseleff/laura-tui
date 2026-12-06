@@ -31,6 +31,24 @@ pub fn init() {
     }
 }
 
+/// Start a thread named `name`, so each of its events names it.
+pub(crate) fn spawn<F, T>(name: &str, f: F) -> std::thread::JoinHandle<T>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    std::thread::Builder::new()
+        .name(name.to_string())
+        .spawn(f)
+        .expect("the OS starts a thread, as std::thread::spawn expects")
+}
+
+/// A listener's accepted connection; an accept error leaves an event, and `None`.
+pub(crate) fn accepted<S>(r: std::io::Result<S>) -> Option<S> {
+    r.inspect_err(|e| tracing::warn!(error = %e, "accept failed"))
+        .ok()
+}
+
 fn start(dir: &Path) -> Result<()> {
     let filter = EnvFilter::try_from_env("LAURA_LOG")?;
     std::fs::create_dir_all(dir)?;
