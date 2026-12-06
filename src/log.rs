@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, bail};
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
@@ -77,8 +77,22 @@ fn prune(dir: &Path) {
     }
 }
 
+/// The filter in `LAURA_LOG`. `1` means `info`, as Laura's other `=1` variables. A directive that
+/// names no level and no Laura event is an error: the log would stay empty with no word why.
+fn filter(value: &str) -> Result<EnvFilter> {
+    let value = if value == "1" { "info" } else { value };
+    for d in value.split(',').map(str::trim).filter(|d| !d.is_empty()) {
+        let target = d.split(['=', '[']).next().unwrap_or_default();
+        let level = d.parse::<tracing::level_filters::LevelFilter>().is_ok();
+        if !(level || target.is_empty() || target.starts_with("laura")) {
+            bail!("LAURA_LOG: {d:?} names no level and no Laura event");
+        }
+    }
+    Ok(EnvFilter::try_new(value)?)
+}
+
 fn start(dir: &Path) -> Result<()> {
-    let filter = EnvFilter::try_from_env("LAURA_LOG")?;
+    let filter = filter(&std::env::var("LAURA_LOG")?)?;
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("laura-{}.log", std::process::id()));
     let file = crate::platform::private_file()

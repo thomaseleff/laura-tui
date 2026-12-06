@@ -282,7 +282,7 @@ Every event also carries `ts`, `version`, `session`, and `agent` when `ready --a
 
 Laura writes a log only when you ask for one. The log helps you find out why a workspace, the Laura server or Laura's browser did not do what you expected.
 
-1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`.
+1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`. `LAURA_LOG=1` is the same as `LAURA_LOG=info`.
 2. Optionally, set `LAURA_LOG_DIR` to the folder for the log. Without `LAURA_LOG_DIR`, Laura writes the log in `~/.laura/logs/`.
 
 Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder.
@@ -301,7 +301,7 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 
 When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
 
-Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, Laura prints one line on stderr and starts without a log.
+Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, or if the filter names no level and no Laura event, Laura prints one line on stderr and starts without a log.
 
 ## Global
 

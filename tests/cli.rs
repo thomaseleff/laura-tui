@@ -373,6 +373,41 @@ fn laura_log_holds_no_markdown_link() -> Result<()> {
 }
 
 #[test]
+fn laura_log_1_writes_the_info_events() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "1")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let log = std::fs::read_to_string(files.remove(0).path())?;
+    assert!(log.contains("Laura started"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn a_laura_log_that_names_no_laura_event_shows_an_error() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "verbose")
+        .env("LAURA_LOG_DIR", &logs)
+        .assert()
+        .code(1)
+        .stderr(predicates::str::contains(
+            "LAURA_LOG: \"verbose\" names no level and no Laura event",
+        ));
+    assert!(!logs.exists(), "{logs:?}");
+    Ok(())
+}
+
+#[test]
 fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
     let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let eight_days_ago = std::time::SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);

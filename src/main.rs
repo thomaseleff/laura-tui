@@ -39,7 +39,7 @@ use laura::protocol::{self, Dir, Message, PaneId, Response, Side};
 
 Environment:
   LAURA_BROWSER=<path>         The Chrome or Edge that browser panes run and that Laura opens the workspace in (default: the installed one)
-  LAURA_LOG=<filter>           Write Laura's log, for example LAURA_LOG=debug (default: no log)
+  LAURA_LOG=<filter>           Write Laura's log, for example LAURA_LOG=debug, or 1 (default: no log)
   LAURA_LOG_DIR=<path>         The folder of Laura's log (default: ~/.laura/logs)"
 )]
 struct Cli {
