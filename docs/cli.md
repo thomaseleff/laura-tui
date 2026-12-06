@@ -285,7 +285,7 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`.
 2. Optionally, set `LAURA_LOG_DIR` to the folder for the log. Without `LAURA_LOG_DIR`, Laura writes the log in `~/.laura/logs/`.
 
-Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same.
+Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder.
 
 The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives). The levels that Laura writes are:
 
@@ -293,7 +293,7 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 |---|---|
 | `warn` | An error that ends a connection, a process or one of Laura's threads. |
 | `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. |
-| `trace` | Each message on a socket: its kind and its size, never its content. |
+| `trace` | Each message on a socket: its kind and its size, never its content or a token. |
 
 When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
 

@@ -1,11 +1,8 @@
 //! Laura's log (#313): with `LAURA_LOG` set, Laura writes its events at each socket and process
 //! boundary to `laura-<pid>.log`, in `LAURA_LOG_DIR` or else in Laura's folder's `logs`. Laura
 //! never writes the log to stderr, so the TUI's screen and the CLI's output stay as they are. With
-//! no `LAURA_LOG`, Laura logs nothing and creates no folder.
-//!
-//! Levels: `debug` for each connection, process and view (open, close, the reason); `trace` for each
-//! message (its kind and size, never its payload); `warn` for an error that ends a connection or a
-//! thread.
+//! no `LAURA_LOG`, Laura logs nothing and creates no folder. `docs/cli.md#logs` says what each
+//! level holds.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
