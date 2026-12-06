@@ -4,7 +4,10 @@
 //!
 //! The rig's JS reads the client's top-level names: see the note at the end of `state.js`.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use laura::browser::Browser;
@@ -99,16 +102,109 @@ pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
 pub struct Client {
     browser: Browser,
     session: String,
+    /// The page's session and target messages from Chrome: what went wrong on the network, which
+    /// the page can't read (#296). See `Network`.
+    net: Receiver<Value>,
+    network: RefCell<Network>,
+}
+
+/// What Chrome reported about the page's network and its renderer, from `Client::net`. URLs have
+/// no query: the page's own URL and its socket's hold the token.
+#[derive(Default)]
+struct Network {
+    /// Request id → URL, for each request and websocket.
+    urls: HashMap<String, String>,
+    /// Requests sent with no `loadingFinished` or `loadingFailed` yet, by request id.
+    unfinished: HashMap<String, String>,
+    /// Each problem in Chrome's order: a failed request with Chrome's error, an HTTP status of 400
+    /// or more, a websocket's failed handshake, frame error or close, Chrome's own error or
+    /// warning (`Log`: CSP, network, security), an error reply to a command the rig sent without
+    /// waiting (`Page.navigate`), and the renderer's crash or the session's detach.
+    problems: Vec<Value>,
+}
+
+impl Network {
+    fn add(&mut self, m: &Value) {
+        let p = &m["params"];
+        let id = p["requestId"].as_str().unwrap_or_default().to_string();
+        let url = |u: &Value| {
+            u.as_str()
+                .unwrap_or_default()
+                .split('?')
+                .next()
+                .map(String::from)
+        };
+        let problem = match m["method"].as_str() {
+            Some("Network.requestWillBeSent") => {
+                let u = url(&p["request"]["url"]).unwrap_or_default();
+                self.unfinished.insert(id.clone(), u.clone());
+                self.urls.insert(id, u);
+                None
+            }
+            Some("Network.webSocketCreated") => {
+                self.urls.insert(id, url(&p["url"]).unwrap_or_default());
+                None
+            }
+            Some("Network.loadingFinished") => {
+                self.unfinished.remove(&id);
+                None
+            }
+            Some("Network.loadingFailed") => {
+                self.unfinished.remove(&id);
+                let why = match p["blockedReason"].as_str() {
+                    Some(b) => json!(b),
+                    None if p["canceled"] == json!(true) => json!("canceled"),
+                    None => Value::Null,
+                };
+                Some(json!({"failed": self.urls.get(&id), "error": p["errorText"], "why": why}))
+            }
+            Some("Network.responseReceived") if p["response"]["status"].as_u64() >= Some(400) => {
+                Some(json!({"status": p["response"]["status"], "url": self.urls.get(&id)}))
+            }
+            Some("Network.webSocketHandshakeResponseReceived")
+                if p["response"]["status"] != json!(101) =>
+            {
+                Some(json!({"ws": self.urls.get(&id), "status": p["response"]["status"]}))
+            }
+            Some("Network.webSocketFrameError") => {
+                Some(json!({"ws": self.urls.get(&id), "error": p["errorMessage"]}))
+            }
+            Some("Network.webSocketClosed") => {
+                Some(json!({"ws": self.urls.get(&id), "closed": true}))
+            }
+            Some("Log.entryAdded")
+                if p["entry"]["level"] != json!("info")
+                    && p["entry"]["level"] != json!("verbose") =>
+            {
+                let e = &p["entry"];
+                Some(
+                    json!({"log": e["level"], "source": e["source"], "text": e["text"], "url": url(&e["url"])}),
+                )
+            }
+            Some("Inspector.targetCrashed") => Some(json!({"crashed": true})),
+            Some("Inspector.detached") => Some(json!({"detached": p["reason"]})),
+            Some("Target.detachedFromTarget") => Some(json!({"detached": "target"})),
+            // A reply to a command the rig sent without waiting.
+            None if m.get("error").is_some() || m["result"]["errorText"].is_string() => Some(
+                json!({"reply": m["id"], "error": m.get("error").unwrap_or(&m["result"]["errorText"])}),
+            ),
+            _ => None,
+        };
+        self.problems.extend(problem);
+    }
 }
 
 impl Drop for Client {
-    /// A failed test prints the page's load, errors and last events (see `INIT`), also for a plain
-    /// `assert!`. Each read returns a value on an error, so the drop doesn't panic again.
+    /// A failed test prints the page's load, its network's problems (`Network`), the page's errors
+    /// and last events (see `INIT`), also for a plain `assert!`. Each read returns a value on an
+    /// error, so the drop doesn't panic again.
     fn drop(&mut self) {
         if std::thread::panicking() {
             eprintln!(
-                "the page's load: {}\nthe page's errors: {}\nthe page's last events:\n{}",
+                "the page's load: {}\nthe page's network: {}\nthe page's errors: {}\n\
+                 the page's last events:\n{}",
                 self.load(),
+                self.network(),
                 self.errors(),
                 self.events()
             );
@@ -153,14 +249,26 @@ impl Client {
                 None,
             )
             .expect("a session");
-        let session = attached["sessionId"].as_str().expect("a session id").into();
-        let c = Client { browser, session };
+        let session: String = attached["sessionId"].as_str().expect("a session id").into();
+        let (tx, net) = channel();
+        cdp.route(&session, tx.clone());
+        // The browser's own messages about the page, such as `Target.detachedFromTarget`.
+        cdp.route(target["targetId"].as_str().expect("a target id"), tx);
+        let c = Client {
+            browser,
+            session,
+            net,
+            network: RefCell::default(),
+        };
         // A background page has no focused element for the keys to reach.
         c.call(
             "Emulation.setFocusEmulationEnabled",
             json!({"enabled": true}),
         );
         c.call("Page.enable", json!({}));
+        for domain in ["Network", "Log", "Inspector"] {
+            c.call(&format!("{domain}.enable"), json!({}));
+        }
         c.call(
             "Page.addScriptToEvaluateOnNewDocument",
             json!({"source": INIT}),
@@ -240,6 +348,16 @@ impl Client {
              [e.name, e.responseStatus, Math.round(e.duration)])})",
         )
         .unwrap_or_else(Value::String)
+    }
+
+    /// The page's network problems so far, and the requests that haven't finished (`Network`):
+    /// `{"problems": [...], "unfinished": [url, ...]}`.
+    pub fn network(&self) -> Value {
+        let mut n = self.network.borrow_mut();
+        for m in self.net.try_iter() {
+            n.add(&m);
+        }
+        json!({"problems": n.problems, "unfinished": n.unfinished.values().collect::<Vec<_>>()})
     }
 
     /// The page's errors so far (see `INIT`).

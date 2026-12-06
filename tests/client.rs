@@ -66,6 +66,67 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     Ok(())
 }
 
+/// A failed test prints what went wrong on the page's network, as Chrome reports it (#317): the
+/// last failure of #296 stopped at the load of `main.js`, which the page can't explain.
+#[test]
+fn a_failed_request_shows_chromes_error() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    // Laura answers only while the rig pumps, so the request stays unfinished until then.
+    c.eval("(fetch('/missing'), 0)").expect("the fetch");
+    let has = |net: &Value, key: &str, f: &dyn Fn(&Value) -> bool| {
+        net[key].as_array().is_some_and(|a| a.iter().any(f))
+    };
+    let missing = |v: &Value| v.as_str().is_some_and(|u| u.ends_with("/missing"));
+    // Each wait is for Chrome's event, not the eval's reply: the two come from two sources.
+    let t0 = std::time::Instant::now();
+    loop {
+        let net = c.network();
+        if has(&net, "unfinished", &missing) {
+            break;
+        }
+        assert!(
+            t0.elapsed() < common::DEADLINE,
+            "no unfinished request: {net}"
+        );
+    }
+    // The web app's CSP blocks the image: Chrome gives no `errorText` for it, only the reason.
+    c.eval(
+        "(new Image().src = 'http://127.0.0.1:9/x.png', \
+         new WebSocket('ws://' + location.host + '/missing'), 0)",
+    )
+    .expect("the image and the socket");
+    let t0 = std::time::Instant::now();
+    loop {
+        r.pump();
+        let net = c.network();
+        let blocked = json!({"failed": "http://127.0.0.1:9/x.png", "error": "", "why": "csp"});
+        let found = [
+            has(&net, "problems", &|p| *p == blocked),
+            has(&net, "problems", &|p| {
+                p["status"] == 404 && missing(&p["url"])
+            }),
+            has(&net, "problems", &|p| {
+                missing(&p["ws"]) && p["error"].as_str().is_some_and(|e| e.contains("404"))
+            }),
+            has(&net, "problems", &|p| {
+                p["log"] == "error" && p["source"] == "security"
+            }),
+            !has(&net, "unfinished", &missing),
+        ];
+        if found.iter().all(|&f| f) {
+            return Ok(());
+        }
+        assert!(
+            t0.elapsed() < common::DEADLINE,
+            "not each problem: {found:?} in {net}"
+        );
+    }
+}
+
 /// `c.txt` committed as `keep`, `old`, `last`, `gone`, then changed on disk to `keep`, `new`, `last`,
 /// open in pane 1.
 fn changed_open(r: &mut Rig) -> Result<tempfile::TempDir> {
