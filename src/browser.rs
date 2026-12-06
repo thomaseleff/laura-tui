@@ -214,117 +214,18 @@ impl Browser {
 
     /// Start `path`'s process on a fresh profile.
     fn spawn(path: &Path, disabled: &[&str]) -> Result<Proc> {
-        let profile =
-            std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
-        std::fs::create_dir_all(&profile)
-            .with_context(|| format!("couldn't create {}", profile.display()))?;
-        // Chrome's own output, for the journal when the start fails.
-        let stderr = match std::fs::File::create(profile.join("chrome-stderr.log")) {
-            Ok(f) => f,
-            Err(e) => {
-                let _ = std::fs::remove_dir_all(&profile);
-                return Err(anyhow!("couldn't create {}: {e}", profile.display()));
-            }
-        };
-        let mut cmd = Command::new(path);
-        // Each page runs at DENSITY and the screencast downscales it to the pane's; no smooth
-        // scrolling, which the viewing browser already does. The temporary profile's background
-        // work (updates, sync, Translate) only costs CPU and network.
-        cmd.args([
-            "--headless=new",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-background-networking",
-            "--disable-component-update",
-            "--disable-sync",
-            "--disable-extensions",
-            "--disable-default-apps",
-            "--disable-breakpad",
-            "--disable-client-side-phishing-detection",
-            "--disable-smooth-scrolling",
-        ])
-        // Chrome reads only one `--disable-features`.
-        .arg(format!(
-            "--disable-features=Translate,OptimizationHints,MediaRouter{}",
-            disabled.iter().map(|f| format!(",{f}")).collect::<String>()
-        ))
-        .arg(format!("--force-device-scale-factor={DENSITY}"))
-        .arg("--remote-debugging-port=0")
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(stderr);
-        // No keyring prompt or D-Bus wait for a profile that Laura deletes on exit.
-        #[cfg(target_os = "linux")]
-        cmd.arg("--password-store=basic");
-        // No "Chrome Safe Storage" Keychain prompt for that profile.
-        #[cfg(target_os = "macos")]
-        cmd.arg("--use-mock-keychain");
-        // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
+        let (profile, stderr) = new_profile()?;
+        let mut cmd = chrome_command(path, disabled, &profile, stderr);
         #[cfg(unix)]
-        cmd.process_group(0);
-        // The watcher starts first, and Chrome's own process writes its pid to it before Chrome
-        // runs, so no moment exists in which Chrome runs and no watcher knows its pid. Only Laura
-        // holds the write end of the watcher's stdin, so Laura's death, however it happens, closes
-        // the pipe: `read` returns and the watcher ends Chrome, its helpers and its profile. A
-        // helper left alive would write the profile again after `rm -rf`. A Laura that dies before
-        // Chrome starts leaves an empty `pid`, and the watcher only deletes the profile.
-        // The trap keeps a terminal hangup from ending the watcher before it ends Chrome.
-        // A killed helper can still write while `rm -rf` runs, and then `rm` leaves the folder, so
-        // the watcher tries again for 5 s, in the background so Laura's close doesn't wait for the
-        // retries. It doesn't wait for the group to end: Laura's own drop waits for the watcher
-        // before it reaps Chrome, whose zombie stays in the group.
-        #[cfg(unix)]
-        let mut watcher = match Command::new("/bin/sh")
-            .args([
-                "-c",
-                "trap '' HUP INT TERM; read pid; read _; \
-                 [ -n \"$pid\" ] && kill -s KILL -- -\"$pid\" 2>/dev/null; rm -rf \"$1\" 2>/dev/null; \
-                 ( n=0; while [ -e \"$1\" ] && [ $n -lt 50 ]; do \
-                 sleep 0.1; rm -rf \"$1\" 2>/dev/null; n=$((n+1)); done ) &",
-                "sh",
-            ])
-            .arg(&profile)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            // Its own process group, so a kill of Laura's group doesn't end the watcher before Chrome.
-            .process_group(0)
-            .spawn()
-        {
+        let mut watcher = match watcher(&profile) {
             Ok(w) => w,
             Err(e) => {
                 let _ = std::fs::remove_dir_all(&profile);
-                return Err(anyhow!(
-                    "couldn't start the watcher for Laura's browser: {e}"
-                ));
+                return Err(e);
             }
         };
         #[cfg(unix)]
-        {
-            use std::io::Write;
-            use std::os::fd::{AsRawFd, FromRawFd};
-            let fd = watcher
-                .stdin
-                .as_ref()
-                .expect("the watcher's stdin is piped")
-                .as_raw_fd();
-            // SAFETY: the closure only calls `getpid` and `write`, which are async-signal-safe, and
-            // doesn't allocate or close `fd`. `setpgid` runs before it, so the pid leads Chrome's
-            // group. `fd` is close-on-exec, so Chrome doesn't keep the pipe open.
-            unsafe {
-                cmd.pre_exec(move || {
-                    let mut buf = [0u8; 16];
-                    let n = {
-                        let mut line = std::io::Cursor::new(&mut buf[..]);
-                        writeln!(line, "{}", std::process::id())?;
-                        line.position() as usize
-                    };
-                    let pipe = std::mem::ManuallyDrop::new(std::fs::File::from_raw_fd(fd));
-                    (&*pipe).write_all(&buf[..n])
-                });
-            }
-        }
+        report_pid(&mut cmd, &watcher);
         let child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -533,6 +434,129 @@ pub struct StartError {
     pub output: String,
 }
 
+/// A fresh profile folder, and the file for Chrome's own output, for the journal when the start
+/// fails.
+fn new_profile() -> Result<(PathBuf, std::fs::File)> {
+    let profile = std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
+    std::fs::create_dir_all(&profile)
+        .with_context(|| format!("couldn't create {}", profile.display()))?;
+    match std::fs::File::create(profile.join("chrome-stderr.log")) {
+        Ok(f) => Ok((profile, f)),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&profile);
+            Err(anyhow!("couldn't create {}: {e}", profile.display()))
+        }
+    }
+}
+
+/// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
+/// `disabled` features off beside Laura's own, and its output to `stderr`.
+fn chrome_command(
+    path: &Path,
+    disabled: &[&str],
+    profile: &Path,
+    stderr: std::fs::File,
+) -> Command {
+    let mut cmd = Command::new(path);
+    // Each page runs at DENSITY and the screencast downscales it to the pane's; no smooth
+    // scrolling, which the viewing browser already does. The temporary profile's background
+    // work (updates, sync, Translate) only costs CPU and network.
+    cmd.args([
+        "--headless=new",
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--disable-background-networking",
+        "--disable-component-update",
+        "--disable-sync",
+        "--disable-extensions",
+        "--disable-default-apps",
+        "--disable-breakpad",
+        "--disable-client-side-phishing-detection",
+        "--disable-smooth-scrolling",
+    ])
+    // Chrome reads only one `--disable-features`.
+    .arg(format!(
+        "--disable-features=Translate,OptimizationHints,MediaRouter{}",
+        disabled.iter().map(|f| format!(",{f}")).collect::<String>()
+    ))
+    .arg(format!("--force-device-scale-factor={DENSITY}"))
+    .arg("--remote-debugging-port=0")
+    .arg(format!("--user-data-dir={}", profile.display()))
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(stderr);
+    // No keyring prompt or D-Bus wait for a profile that Laura deletes on exit.
+    #[cfg(target_os = "linux")]
+    cmd.arg("--password-store=basic");
+    // No "Chrome Safe Storage" Keychain prompt for that profile.
+    #[cfg(target_os = "macos")]
+    cmd.arg("--use-mock-keychain");
+    // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
+    #[cfg(unix)]
+    cmd.process_group(0);
+    cmd
+}
+
+/// The watcher that ends Chrome, its helpers and `profile` when Laura dies.
+///
+/// The watcher starts first, and Chrome's own process writes its pid to it before Chrome runs
+/// (`report_pid`), so no moment exists in which Chrome runs and no watcher knows its pid. Only
+/// Laura holds the write end of the watcher's stdin, so Laura's death, however it happens, closes
+/// the pipe: `read` returns and the watcher ends Chrome, its helpers and its profile. A helper left
+/// alive would write the profile again after `rm -rf`. A Laura that dies before Chrome starts
+/// leaves an empty `pid`, and the watcher only deletes the profile.
+/// The trap keeps a terminal hangup from ending the watcher before it ends Chrome.
+/// A killed helper can still write while `rm -rf` runs, and then `rm` leaves the folder, so the
+/// watcher tries again for 5 s, in the background so Laura's close doesn't wait for the retries.
+/// It doesn't wait for the group to end: Laura's own drop waits for the watcher before it reaps
+/// Chrome, whose zombie stays in the group.
+#[cfg(unix)]
+fn watcher(profile: &Path) -> Result<Child> {
+    Command::new("/bin/sh")
+        .args([
+            "-c",
+            "trap '' HUP INT TERM; read pid; read _; \
+             [ -n \"$pid\" ] && kill -s KILL -- -\"$pid\" 2>/dev/null; rm -rf \"$1\" 2>/dev/null; \
+             ( n=0; while [ -e \"$1\" ] && [ $n -lt 50 ]; do \
+             sleep 0.1; rm -rf \"$1\" 2>/dev/null; n=$((n+1)); done ) &",
+            "sh",
+        ])
+        .arg(profile)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        // Its own process group, so a kill of Laura's group doesn't end the watcher before Chrome.
+        .process_group(0)
+        .spawn()
+        .map_err(|e| anyhow!("couldn't start the watcher for Laura's browser: {e}"))
+}
+
+/// Make `cmd`'s process write its pid to `watcher` before Chrome runs.
+#[cfg(unix)]
+fn report_pid(cmd: &mut Command, watcher: &Child) {
+    use std::io::Write;
+    use std::os::fd::{AsRawFd, FromRawFd};
+    let fd = watcher
+        .stdin
+        .as_ref()
+        .expect("the watcher's stdin is piped")
+        .as_raw_fd();
+    // SAFETY: the closure only calls `getpid` and `write`, which are async-signal-safe, and
+    // doesn't allocate or close `fd`. `setpgid` runs before it, so the pid leads Chrome's
+    // group. `fd` is close-on-exec, so Chrome doesn't keep the pipe open.
+    unsafe {
+        cmd.pre_exec(move || {
+            let mut buf = [0u8; 16];
+            let n = {
+                let mut line = std::io::Cursor::new(&mut buf[..]);
+                writeln!(line, "{}", std::process::id())?;
+                line.position() as usize
+            };
+            let pipe = std::mem::ManuallyDrop::new(std::fs::File::from_raw_fd(fd));
+            (&*pipe).write_all(&buf[..n])
+        });
+    }
+}
 /// The last 10 lines of Chrome's stderr in `profile`. Chrome logs the `:ERROR:dbus/` lines at each
 /// start on a host with no session bus, so they're left out.
 fn chrome_output(profile: &Path) -> String {
