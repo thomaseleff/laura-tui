@@ -290,3 +290,25 @@ fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
     assert!(!logs.exists(), "{logs:?}");
     Ok(())
 }
+
+#[test]
+fn the_log_holds_no_say_text() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    // With no workspace, `say` fails after Laura starts its log.
+    Command::cargo_bin("laura")?
+        .args(["say", "a private say"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "debug")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let log = std::fs::read_to_string(files.remove(0).path())?;
+    assert!(
+        log.contains("Laura started") && log.contains("verb=\"say\""),
+        "{log}"
+    );
+    assert!(!log.contains("a private say"), "{log}");
+    Ok(())
+}

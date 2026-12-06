@@ -65,7 +65,8 @@ fn start(dir: &Path) -> Result<()> {
         .with_target(true)
         .try_init()
         .map_err(|e| anyhow!(e))?;
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    tracing::info!(version = env!("CARGO_PKG_VERSION"), ?args, "Laura started");
+    // Only the verb or flag: the other arguments can hold a say's text or a file's path.
+    let verb = std::env::args().nth(1).unwrap_or_default();
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), ?verb, "Laura started");
     Ok(())
 }

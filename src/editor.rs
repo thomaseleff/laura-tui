@@ -278,7 +278,8 @@ fn pusher(nvim: PathBuf, addr: String) -> Sender<String> {
     tx
 }
 
-/// One `--remote-expr` of `expr` at Neovim's `addr`: why it failed, with Neovim's stderr.
+/// One `--remote-expr` of `expr` at Neovim's `addr`: why it failed, with Neovim's error code but
+/// not its stderr, which can quote the threads' text.
 fn push_once(nvim: &Path, addr: &str, expr: &str) -> Result<(), String> {
     let mut c = Command::new(nvim);
     c.args(["--headless", "--server", addr, "--remote-expr", expr]);
@@ -286,11 +287,18 @@ fn push_once(nvim: &Path, addr: &str, expr: &str) -> Result<(), String> {
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
     match c.output() {
         Ok(o) if o.status.success() => Ok(()),
-        Ok(o) => Err(format!(
-            "{}: {}",
-            o.status,
-            String::from_utf8_lossy(&o.stderr).trim()
-        )),
+        Ok(o) => Err(format!("{}: {}", o.status, nvim_error(&o.stderr))),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Neovim's first error code in `stderr` (`E15`), else the size of `stderr`.
+fn nvim_error(stderr: &[u8]) -> String {
+    let text = String::from_utf8_lossy(stderr);
+    text.split(|c: char| !c.is_ascii_alphanumeric())
+        .find(|w| w.len() > 1 && w.starts_with('E') && w[1..].bytes().all(|b| b.is_ascii_digit()))
+        .map_or_else(
+            || format!("{} bytes on stderr", stderr.len()),
+            str::to_string,
+        )
 }
