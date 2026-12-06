@@ -43,6 +43,27 @@ A fact goes in the first place that can hold it:
 3. This `AGENTS.md`.
 4. A domain's `AGENTS.md` (today only [`src/web/AGENTS.md`](src/web/AGENTS.md)), only for a miss that reviews find twice.
 
+## Issues
+
+An issue holds one change that one PR can close. Before you open an issue, search the open issues: `gh issue list --search "<file or symbol>"`. Add to an issue that already covers the change.
+
+- **Title:** Write one sentence that tells what the user sees now, or what changes for the user, for example `A second F12 scrolls an HTML page pane back to its cursor`.
+  - Use the rules for a PR title: no issue number, no prefix such as `bug:`, no period at the end.
+  - Do not use a title that tells about the work, such as `Fix the drawer` or `Refactor browser.rs`.
+- **Body:** Write these sections in this order, with the Writing rules and the Glossary:
+  - `## Problem`: what happens now. For a bug, give the steps, the result and the expected result.
+  - `## Direction`: the change you propose, if you know it. Name what is out of scope.
+  - `## Done when`: each check that a PR must pass to close the issue, such as a test or a doc change.
+  - The last line tells where the issue came from, for example `Found in the final review of #318 (finding 01M96AEQDPA0).`
+- **Code:** Point at code as `file` → `symbol`, not as `file:line`. The line numbers change before someone starts the issue.
+- **Labels:** Add one type label and each area label that applies. `gh label list` shows each label with its meaning.
+  - Type: `bug`, `enhancement`, `documentation`, `cleanup`, `test gap`, `flaky test`.
+  - Area: `web app`, `tui`, `browser pane`, `file pane`, `shell`, `laura server`, `logs`, `windows`, `macos`, `motions`.
+  - Status: `deferred`, `experimental`.
+  - For a test that fails at random (see Testing), add `flaky test` and the OS label, and add the link to each failed run as a comment.
+- **Keep the body current:** When a comment or a decision changes the scope, edit the body with `gh issue edit <n> --body-file <file>`. The body holds the whole *Done when*, so a reader does not need to read the comments.
+- **Merge:** When another issue takes the scope, move the scope into the body of that issue. Then close the issue with `gh issue close <n> --reason "not planned" --comment "Merged into #<m>."`.
+
 ## Commits & PRs
 
 The repository uses squash merge only. GitHub merges each PR into `main` as one commit. The PR title becomes the subject of that commit. The PR body becomes the message of that commit.
