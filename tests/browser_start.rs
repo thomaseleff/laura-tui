@@ -106,6 +106,21 @@ fn a_failed_start_records_chromes_output() -> Result<()> {
     assert!(!output.contains(":ERROR:dbus/"), "{output}");
     #[cfg(target_os = "macos")]
     assert!(output.contains("--use-mock-keychain"), "{output}");
+
+    // With Laura's log on (`common::trace`), Chrome's log stays in the log folder after the profile
+    // is gone.
+    let kept = std::fs::read_dir(common::log_dir())?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(|n| n.starts_with("chrome-"))
+        })
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .find(|log| log.contains(":ERROR:dbus/"))
+        .expect("Chrome's log in the log folder");
+    assert!(kept.contains("--enable-logging=stderr"), "{kept}");
     Ok(())
 }
 

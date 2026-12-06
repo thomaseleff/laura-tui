@@ -217,8 +217,9 @@ impl Browser {
 
     /// Start `path`'s process on a fresh profile.
     fn spawn(path: &Path, disabled: &[&str]) -> Result<Proc> {
-        let (profile, stderr) = new_profile()?;
-        let mut cmd = chrome_command(path, disabled, &profile, stderr);
+        let logs = crate::log::dir();
+        let (profile, log, stderr) = new_profile(logs.as_deref())?;
+        let mut cmd = chrome_command(path, disabled, &profile, stderr, logs.is_some());
         #[cfg(unix)]
         let mut watcher = match watcher(&profile) {
             Ok(w) => w,
@@ -255,6 +256,7 @@ impl Browser {
             watcher,
             child,
             profile,
+            log,
         })
     }
 
@@ -272,7 +274,7 @@ impl Browser {
             Err(reason) => {
                 tracing::warn!(error = %reason, pid = proc.child.id(), "Laura's browser didn't start");
                 Err(StartError {
-                    output: chrome_output(&proc.profile),
+                    output: chrome_output(&proc.log),
                     reason,
                 })
             }
@@ -449,27 +451,43 @@ pub struct StartError {
 }
 
 /// A fresh profile folder, and the file for Chrome's own output, for the journal when the start
-/// fails.
-fn new_profile() -> Result<(PathBuf, std::fs::File)> {
+/// fails: `chrome-<Laura's pid>-<n>.log` in Laura's log folder `logs`, which outlives the profile,
+/// or else in the profile.
+fn new_profile(logs: Option<&Path>) -> Result<(PathBuf, PathBuf, std::fs::File)> {
+    static N: AtomicU64 = AtomicU64::new(0);
     let profile = std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
     std::fs::create_dir_all(&profile)
         .with_context(|| format!("couldn't create {}", profile.display()))?;
-    match std::fs::File::create(profile.join("chrome-stderr.log")) {
-        Ok(f) => Ok((profile, f)),
+    let log = match logs {
+        Some(dir) => dir.join(format!(
+            "chrome-{}-{}.log",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        )),
+        None => profile.join("chrome-stderr.log"),
+    };
+    let file = log
+        .parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
+        .and_then(|()| std::fs::File::create(&log));
+    match file {
+        Ok(f) => Ok((profile, log, f)),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&profile);
-            Err(anyhow!("couldn't create {}: {e}", profile.display()))
+            Err(anyhow!("couldn't create {}: {e}", log.display()))
         }
     }
 }
 
 /// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
-/// `disabled` features off beside Laura's own, and its output to `stderr`.
+/// `disabled` features off beside Laura's own, and its output to `stderr`. With `logging`, Chrome
+/// writes its own log there too.
 fn chrome_command(
     path: &Path,
     disabled: &[&str],
     profile: &Path,
     stderr: std::fs::File,
+    logging: bool,
 ) -> Command {
     let mut cmd = Command::new(path);
     // Each page runs at DENSITY and the screencast downscales it to the pane's; no smooth
@@ -505,6 +523,9 @@ fn chrome_command(
     // No "Chrome Safe Storage" Keychain prompt for that profile.
     #[cfg(target_os = "macos")]
     cmd.arg("--use-mock-keychain");
+    if logging {
+        cmd.args(["--enable-logging=stderr", "--v=0"]);
+    }
     // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
     #[cfg(unix)]
     cmd.process_group(0);
@@ -571,10 +592,10 @@ fn report_pid(cmd: &mut Command, watcher: &Child) {
         });
     }
 }
-/// The last 10 lines of Chrome's stderr in `profile`. Chrome logs the `:ERROR:dbus/` lines at each
+/// The last 10 lines of Chrome's stderr in `log`. Chrome logs the `:ERROR:dbus/` lines at each
 /// start on a host with no session bus, so they're left out.
-fn chrome_output(profile: &Path) -> String {
-    let bytes = std::fs::read(profile.join("chrome-stderr.log")).unwrap_or_default();
+fn chrome_output(log: &Path) -> String {
+    let bytes = std::fs::read(log).unwrap_or_default();
     let s = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = s
         .trim_end()
@@ -588,6 +609,8 @@ fn chrome_output(profile: &Path) -> String {
 struct Proc {
     child: Child,
     profile: PathBuf,
+    /// Chrome's stderr: in Laura's log folder, where it outlives the profile, or in the profile.
+    log: PathBuf,
     /// Closing it ends Laura's browser and its helper processes, even when Laura is killed.
     #[cfg(windows)]
     job: Option<std::os::windows::io::OwnedHandle>,
