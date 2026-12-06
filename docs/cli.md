@@ -295,6 +295,8 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 | `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. |
 | `trace` | Each message on a socket: its kind and its size, never its content. |
 
+When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
+
 Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, Laura prints one line on stderr and starts without a log.
 
 ## Global

@@ -312,3 +312,33 @@ fn the_log_holds_no_say_text() -> Result<()> {
     assert!(!log.contains("a private say"), "{log}");
     Ok(())
 }
+
+#[test]
+fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let eight_days_ago = std::time::SystemTime::now() - Duration::from_secs(8 * 24 * 60 * 60);
+    for name in ["laura-1.log", "chrome-1-0.log", "notes.log", "laura-2.log"] {
+        let f = std::fs::File::create(logs.path().join(name))?;
+        if name != "laura-2.log" {
+            f.set_modified(eight_days_ago)?;
+        }
+    }
+    Command::cargo_bin("laura")?
+        .args(["say", "x"])
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "debug")
+        .env("LAURA_LOG_DIR", logs.path())
+        .assert()
+        .code(1);
+    let mut left: Vec<String> = std::fs::read_dir(logs.path())?
+        .map(|e| Ok(e?.file_name().to_string_lossy().into_owned()))
+        .collect::<std::io::Result<_>>()?;
+    left.sort();
+    // `laura-2.log`, `notes.log`, and the new `laura-<pid>.log`.
+    assert_eq!(left.len(), 3, "{left:?}");
+    assert!(
+        left.contains(&"laura-2.log".into()) && left.contains(&"notes.log".into()),
+        "{left:?}"
+    );
+    Ok(())
+}

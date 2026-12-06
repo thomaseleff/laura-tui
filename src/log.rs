@@ -9,6 +9,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use tracing_subscriber::EnvFilter;
@@ -49,6 +50,35 @@ pub(crate) fn accepted<S>(r: std::io::Result<S>) -> Option<S> {
         .ok()
 }
 
+/// How long Laura keeps its log files, so the log folder doesn't grow without a limit.
+const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Delete Laura's and Chrome's log files in `dir` older than `KEEP`. Other files stay: the user's
+/// `LAURA_LOG_DIR` can hold them.
+fn prune(dir: &Path) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) => {
+            tracing::warn!(error = %e, "Laura can't delete its old log files");
+            return;
+        }
+    };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let ours =
+            (name.starts_with("laura-") || name.starts_with("chrome-")) && name.ends_with(".log");
+        let old = e
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age > KEEP));
+        if ours && old {
+            // Another Laura can have deleted the file first.
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 fn start(dir: &Path) -> Result<()> {
     let filter = EnvFilter::try_from_env("LAURA_LOG")?;
     std::fs::create_dir_all(dir)?;
@@ -68,5 +98,6 @@ fn start(dir: &Path) -> Result<()> {
     // Only the verb or flag: the other arguments can hold a say's text or a file's path.
     let verb = std::env::args().nth(1).unwrap_or_default();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), ?verb, "Laura started");
+    prune(dir);
     Ok(())
 }
