@@ -39,6 +39,12 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
+    // Before the page's 100 events roll past its socket's first records.
+    let events = c.events();
+    assert!(
+        events.contains("ws new /ws") && events.contains("ws open"),
+        "{events}"
+    );
     assert_eq!(c.errors(), json!([]));
     c.type_text("echo client-smoke");
     c.press(ENTER);
@@ -58,6 +64,75 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     }
     assert_eq!(c.errors(), json!([]));
     Ok(())
+}
+
+/// A failed test prints what went wrong on the page's network, as Chrome reports it (#317): the
+/// last failure of #296 stopped at the load of `main.js`, which the page can't explain.
+#[test]
+fn a_failed_request_shows_chromes_error() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    // Chrome holds `/held` until the test continues it, which it never does: the request stays
+    // unfinished.
+    c.call(
+        "Fetch.enable",
+        json!({"patterns": [{"urlPattern": "*/held"}]}),
+    );
+    c.eval("(fetch('/held'), fetch('/missing'), 0)")
+        .expect("the fetches");
+    let has = |net: &Value, key: &str, f: &dyn Fn(&Value) -> bool| {
+        net[key].as_array().is_some_and(|a| a.iter().any(f))
+    };
+    let missing = |v: &Value| v.as_str().is_some_and(|u| u.ends_with("/missing"));
+    let held = |v: &Value| v.as_str().is_some_and(|u| u.ends_with("/held"));
+    // Each wait is for Chrome's event, not the eval's reply: the two come from two sources.
+    let t0 = std::time::Instant::now();
+    loop {
+        let net = c.network();
+        if has(&net, "unfinished", &held) {
+            break;
+        }
+        assert!(
+            t0.elapsed() < common::DEADLINE,
+            "no unfinished request: {net}"
+        );
+    }
+    // The web app's CSP blocks the image: Chrome gives no `errorText` for it, only the reason.
+    c.eval(
+        "(new Image().src = 'http://127.0.0.1:9/x.png', \
+         new WebSocket('ws://' + location.host + '/missing'), 0)",
+    )
+    .expect("the image and the socket");
+    let t0 = std::time::Instant::now();
+    loop {
+        r.pump();
+        let net = c.network();
+        let blocked = json!({"failed": "http://127.0.0.1:9/x.png", "error": "", "why": "csp"});
+        let found = [
+            has(&net, "problems", &|p| *p == blocked),
+            has(&net, "problems", &|p| {
+                p["status"] == 404 && missing(&p["url"])
+            }),
+            has(&net, "problems", &|p| {
+                missing(&p["ws"]) && p["error"].as_str().is_some_and(|e| e.contains("404"))
+            }),
+            has(&net, "problems", &|p| {
+                p["log"] == "error" && p["source"] == "security"
+            }),
+            has(&net, "unfinished", &held),
+            !has(&net, "unfinished", &missing),
+        ];
+        if found.iter().all(|&f| f) {
+            return Ok(());
+        }
+        assert!(
+            t0.elapsed() < common::DEADLINE,
+            "not each problem: {found:?} in {net}"
+        );
+    }
 }
 
 /// `c.txt` committed as `keep`, `old`, `last`, `gone`, then changed on disk to `keep`, `new`, `last`,

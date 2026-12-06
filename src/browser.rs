@@ -800,7 +800,8 @@ impl Cdp {
         }
     }
 
-    fn route(&self, key: &str, tx: Sender<Value>) {
+    /// Send the replies and events of the session or target `key` to `tx`.
+    pub fn route(&self, key: &str, tx: Sender<Value>) {
         lock(&self.routes).pages.insert(key.to_string(), tx);
     }
 

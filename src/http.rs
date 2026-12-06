@@ -193,8 +193,16 @@ fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     let deadline = Instant::now() + HEAD_TIMEOUT;
     let mut buf = vec![0u8; MAX_HEAD];
     loop {
-        let n = stream.peek(&mut buf)?;
+        let n = match stream.peek(&mut buf) {
+            // The read timeout: no byte within `HEAD_TIMEOUT`.
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                tracing::debug!(bytes = 0, "no full head within 5 s");
+                return Ok(None);
+            }
+            r => r?,
+        };
         if n == 0 {
+            tracing::debug!("the connection closed before its head");
             return Ok(None);
         }
         if let Some(i) = buf[..n].windows(4).position(|w| w == b"\r\n\r\n") {

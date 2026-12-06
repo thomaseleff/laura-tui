@@ -230,7 +230,7 @@ fn laura_web(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = Child(cmd.spawn()?);
+    let mut child = Child(cmd.spawn()?, String::new());
     let stdout = child.0.stdout.take().expect("stdout is piped");
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -240,11 +240,13 @@ fn laura_web(
     });
     let url = rx.recv_timeout(common::DEADLINE)?;
     assert!(url.starts_with("http://"), "{url:?}");
+    child.1 = url.trim().to_owned();
     Ok(child)
 }
 
-/// Kills the workspace on drop, so a failed assertion doesn't leave it running.
-struct Child(std::process::Child);
+/// The workspace and its URL. Kills the workspace on drop, so a failed assertion doesn't leave it
+/// running.
+struct Child(std::process::Child, String);
 
 impl Child {
     /// End the workspace: what it wrote on stderr.
@@ -289,6 +291,44 @@ fn laura_log_writes_the_log_to_a_file_and_not_to_stderr() -> Result<()> {
         thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(child.stop()?.trim(), WEB_STDERR);
+    Ok(())
+}
+
+#[test]
+fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let addr = child.1["http://".len()..]
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    drop(std::net::TcpStream::connect(addr)?);
+    // Sends no byte, so Laura's read times out.
+    let _silent = std::net::TcpStream::connect(addr)?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| {
+        s.contains("accepted a connection")
+            && s.contains("closed before its head")
+            && s.contains("no full head within 5 s")
+    }) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no event: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let log = std::fs::read_to_string(&log)?;
+    assert!(!log.contains("the connection ended"), "{log}");
     Ok(())
 }
 

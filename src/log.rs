@@ -42,9 +42,12 @@ where
         .expect("the OS starts a thread, as std::thread::spawn expects")
 }
 
-/// A listener's accepted connection; an accept error leaves an event, and `None`.
+/// A listener's accepted connection; each accept leaves an event, named by the listener's thread
+/// (`main` for the Laura server, its process's only listener), and an accept error leaves one and
+/// `None`.
 pub(crate) fn accepted<S>(r: std::io::Result<S>) -> Option<S> {
-    r.inspect_err(|e| tracing::warn!(error = %e, "accept failed"))
+    r.inspect(|_| tracing::debug!("accepted a connection"))
+        .inspect_err(|e| tracing::warn!(error = %e, "accept failed"))
         .ok()
 }
 
