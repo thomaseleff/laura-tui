@@ -511,7 +511,7 @@ fn start(exe: &Path, typed: &str, program: &str) -> Result<String, String> {
     // shortcut: no quoting, upgrade when a user needs a quoted argument.
     let words: Vec<&str> = program.split_whitespace().collect();
     if !words.is_empty() {
-        cmd.arg("--").args(words);
+        cmd.arg("--").args(&words);
     }
     // No pipe to the Laura server: the workspace keeps running after the Laura server stops.
     cmd.current_dir(&dir)
@@ -528,6 +528,8 @@ fn start(exe: &Path, typed: &str, program: &str) -> Result<String, String> {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
     let mut child = cmd.spawn().map_err(|e| failed(&e))?;
+    // Only the executable: the arguments can hold a path or a token.
+    let program = words.first().copied().unwrap_or_default();
     tracing::debug!(pid = child.id(), dir = %dir.display(), program, "started a workspace");
     let record = record_path(child.id());
     let spawned = Instant::now();

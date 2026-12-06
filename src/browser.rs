@@ -876,10 +876,13 @@ fn route(routes: &Mutex<Routes>, v: Value) {
     }
 }
 
-/// A CDP message's `method`, for the log, with no parse: the first `"method":"…"` in `t`.
+/// A CDP message's `method`, for the log, with no parse: the first `"method":"…"` in `t`, if it
+/// is in the message's own object. A reply's nested `method` is page data, so it gives `""`, as
+/// does a message that puts `params` before `method` (Chrome and the tools put it after).
 pub(crate) fn method_of(t: &str) -> &str {
     const KEY: &str = "\"method\":\"";
     t.find(KEY)
+        .filter(|&i| t[..i].matches(['{', '[']).count() == 1)
         .map(|i| &t[i + KEY.len()..])
         .and_then(|rest| rest.split('"').next())
         .unwrap_or("")
@@ -1910,4 +1913,19 @@ fn now_ms() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64() * 1000.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::method_of;
+
+    #[test]
+    fn method_of_names_only_the_messages_own_method() {
+        let command = r#"{"id":1,"method":"Page.navigate","params":{"url":"https://a.test"}}"#;
+        assert_eq!(method_of(command), "Page.navigate");
+        let event = r#"{"method":"Page.loadEventFired","params":{},"sessionId":"S1"}"#;
+        assert_eq!(method_of(event), "Page.loadEventFired");
+        let reply = r#"{"id":7,"result":{"result":{"value":{"method":"a-private-method"}}}}"#;
+        assert_eq!(method_of(reply), "");
+    }
 }

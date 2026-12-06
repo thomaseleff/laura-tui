@@ -448,6 +448,31 @@ fn start_workspace_tells_why_a_workspace_did_not_start() -> Result<()> {
 }
 
 #[test]
+fn the_log_holds_no_workspace_arguments() -> Result<()> {
+    let s = Server::start()?;
+    let dir = temp()?;
+    let program = if cfg!(windows) {
+        "cmd.exe /c exit a-private-argument"
+    } else {
+        "true a-private-argument"
+    };
+    let resp = s.post("/new", json!({"folder": dir.path(), "program": program}))?;
+    assert_eq!(status(&resp), "HTTP/1.1 400 Bad Request", "{resp}");
+    let logs: Vec<String> = std::fs::read_dir(common::log_dir())?
+        .map(|e| Ok(String::from_utf8_lossy(&std::fs::read(e?.path())?).into_owned()))
+        .collect::<Result<_>>()?;
+    assert!(
+        logs.iter().any(|l| l.contains("started a workspace")),
+        "no log has the start"
+    );
+    assert!(
+        !logs.iter().any(|l| l.contains("a-private-argument")),
+        "a log holds the argument"
+    );
+    Ok(())
+}
+
+#[test]
 fn the_folder_browser_lists_folders_without_dot_folders() -> Result<()> {
     let s = Server::start()?;
     let dir = temp()?;
