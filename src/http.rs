@@ -195,6 +195,7 @@ fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     loop {
         let n = stream.peek(&mut buf)?;
         if n == 0 {
+            tracing::debug!("the connection closed before its head");
             return Ok(None);
         }
         if let Some(i) = buf[..n].windows(4).position(|w| w == b"\r\n\r\n") {
@@ -202,6 +203,7 @@ fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
             return Ok(Some(buf));
         }
         if n == buf.len() {
+            tracing::debug!(bytes = n, "a head over MAX_HEAD: 431");
             respond(stream, "431 Request Header Fields Too Large", None)?;
             return Ok(None);
         }
