@@ -201,8 +201,14 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
         .iter()
         .all(|ws| poll(ws.get_ref()).is_ok())
     {
-        while let Some(up) = ended(pass(&mut client, &mut chrome, watch, true), "the tool") {
-            let Some(down) = ended(pass(&mut chrome, &mut client, watch, false), "Chrome") else {
+        while let Some(up) = ended(
+            pass(&mut client, &mut chrome, watch, true),
+            "the tool to Chrome",
+        ) {
+            let Some(down) = ended(
+                pass(&mut chrome, &mut client, watch, false),
+                "Chrome to the tool",
+            ) else {
                 break;
             };
             if up != Pass::Moved && down != Pass::Moved {
@@ -220,16 +226,17 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
     close(&mut chrome);
 }
 
-/// `pass`'s result; an end of the relay, from `side`, leaves an event and `None`.
-fn ended(r: tungstenite::Result<Option<Pass>>, side: &str) -> Option<Pass> {
+/// `pass`'s result; an end of the relay in `direction` leaves an event and `None`. An error can be
+/// a read from the sender or a write to the receiver, so the event names the direction, not a side.
+fn ended(r: tungstenite::Result<Option<Pass>>, direction: &str) -> Option<Pass> {
     match r {
         Ok(Some(p)) => Some(p),
         Ok(None) => {
-            tracing::debug!(side, "closed its socket: the relay ends");
+            tracing::debug!(direction, "the sender closed its socket: the relay ends");
             None
         }
         Err(e) => {
-            tracing::debug!(side, error = %e, "the relay ends");
+            tracing::debug!(direction, error = %e, "the relay ends");
             None
         }
     }
