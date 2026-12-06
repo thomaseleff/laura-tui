@@ -188,10 +188,21 @@ impl Opener {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|e| std::io::Error::new(e.kind(), format!("{name}: {e}")))?;
+        tracing::debug!(
+            pid = child.id(),
+            program = name,
+            "opening the user's browser"
+        );
         // Chrome hands the page to a running Chrome and exits with 0; reap it so it leaves no zombie.
         // A failed exit is the only sign that no browser opened (no display over SSH).
-        std::thread::spawn(move || {
-            if let Ok(status) = child.wait()
+        crate::log::spawn("opener-wait", move || {
+            let status = child.wait();
+            tracing::debug!(
+                ?status,
+                program = name,
+                "the user's browser's opener exited"
+            );
+            if let Ok(status) = status
                 && !status.success()
                 // Later, the exit is the end of the user's own Chrome session, not a failed open.
                 && start.elapsed() < Duration::from_secs(5)

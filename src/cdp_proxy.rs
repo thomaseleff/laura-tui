@@ -58,11 +58,14 @@ pub fn serve(listener: TcpListener, chrome: Arc<AtomicU16>) -> Receiver<Capture>
     let (tx, rx) = channel();
     // shortcut: the thread blocks in `accept` and ends with the process, as the tab's socket
     // listener does; a nonblocking listener with a stop flag if tabs come and go in one process.
-    std::thread::spawn(move || {
-        for (n, stream) in (0..).zip(listener.incoming().flatten()) {
+    crate::log::spawn("cdp-proxy-accept", move || {
+        for (n, stream) in (0..).zip(listener.incoming().filter_map(crate::log::accepted)) {
             let (chrome, tx) = (chrome.clone(), tx.clone());
-            std::thread::spawn(move || {
-                let _ = conn(stream, port, &chrome, Watch::new(n, tx));
+            crate::log::spawn("cdp-proxy", move || {
+                let _span = tracing::debug_span!("tool", conn = n).entered();
+                if let Err(e) = conn(stream, port, &chrome, Watch::new(n, tx)) {
+                    tracing::warn!(error = %e, "the tool's connection ended");
+                }
             });
         }
     });
@@ -147,13 +150,15 @@ fn upgrade(
 ) -> Result<()> {
     let up = match upstream(chrome, target, header(text, "Origin")) {
         Ok(up) => up,
-        Err(_) => {
+        Err(e) => {
+            tracing::debug!(error = %e, "Chrome's websocket didn't open: 502");
             stream.read_exact(&mut head)?;
             return respond(&mut stream, "502 Bad Gateway", None);
         }
     };
     let client = tungstenite::accept_with_config(stream, Some(config()))?;
     let path = target.split('?').next().unwrap_or("/");
+    tracing::debug!(path, "the tool's websocket is relayed to Chrome");
     // A page's own socket takes commands with no session.
     watch.own = path.strip_prefix("/devtools/page/").map(str::to_string);
     relay(client, up, &mut watch);
@@ -196,11 +201,8 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
         .iter()
         .all(|ws| poll(ws.get_ref()).is_ok())
     {
-        loop {
-            let Ok(Some(up)) = pass(&mut client, &mut chrome, watch, true) else {
-                break;
-            };
-            let Ok(Some(down)) = pass(&mut chrome, &mut client, watch, false) else {
+        while let Some(up) = ended(pass(&mut client, &mut chrome, watch, true), "the tool") {
+            let Some(down) = ended(pass(&mut chrome, &mut client, watch, false), "Chrome") else {
                 break;
             };
             if up != Pass::Moved && down != Pass::Moved {
@@ -216,6 +218,21 @@ fn relay(mut client: WebSocket<TcpStream>, mut chrome: WebSocket<TcpStream>, wat
     }
     close(&mut client);
     close(&mut chrome);
+}
+
+/// `pass`'s result; an end of the relay, from `side`, leaves an event and `None`.
+fn ended(r: tungstenite::Result<Option<Pass>>, side: &str) -> Option<Pass> {
+    match r {
+        Ok(Some(p)) => Some(p),
+        Ok(None) => {
+            tracing::debug!(side, "closed its socket: the relay ends");
+            None
+        }
+        Err(e) => {
+            tracing::debug!(side, error = %e, "the relay ends");
+            None
+        }
+    }
 }
 
 /// What one `pass` did: relayed a message, found nothing to read, or found `to` full.
@@ -243,6 +260,12 @@ fn pass(
         match from.read() {
             Ok(m @ (Message::Text(_) | Message::Binary(_))) => {
                 if let Message::Text(t) = &m {
+                    tracing::trace!(
+                        up,
+                        method = browser::method_of(t),
+                        bytes = t.len(),
+                        "relayed"
+                    );
                     watch.read(t, up);
                 }
                 n += 1;
@@ -381,6 +404,7 @@ impl Watch {
     }
 
     fn send(&self, target: String, kind: Kind) {
+        // An error: the workspace ended.
         let _ = self.tx.send(Capture {
             conn: self.conn,
             target,

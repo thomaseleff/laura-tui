@@ -198,11 +198,14 @@ impl Browser {
         match Browser::spawn(path, disabled) {
             Ok(proc) => {
                 let (path, cancel) = (path.to_path_buf(), cancel.clone());
-                std::thread::spawn(move || {
+                crate::log::spawn("browser-start", move || {
+                    // An error: Laura stopped waiting for the start.
                     let _ = tx.send(Browser::connect(proc, &path, &cancel));
                 });
             }
             Err(reason) => {
+                tracing::warn!(error = %reason, "Laura's browser didn't start");
+                // The receiver is `rx`, still here.
                 let _ = tx.send(Err(StartError {
                     reason,
                     output: String::new(),
@@ -226,6 +229,8 @@ impl Browser {
         };
         #[cfg(unix)]
         report_pid(&mut cmd, &watcher);
+        let args: Vec<_> = cmd.get_args().collect();
+        tracing::debug!(path = %path.display(), ?args, "starting Laura's browser");
         let child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => {
@@ -238,6 +243,7 @@ impl Browser {
                 return Err(anyhow!("couldn't start {}: {e}", path.display()));
             }
         };
+        tracing::debug!(pid = child.id(), "Laura's browser started");
         // `cmd` holds a copy of the log's handle, which on Windows would keep `Proc`'s drop from
         // deleting the profile.
         drop(cmd);
@@ -263,10 +269,13 @@ impl Browser {
                 start,
                 proc,
             }),
-            Err(reason) => Err(StartError {
-                output: chrome_output(&proc.profile),
-                reason,
-            }),
+            Err(reason) => {
+                tracing::warn!(error = %reason, pid = proc.child.id(), "Laura's browser didn't start");
+                Err(StartError {
+                    output: chrome_output(&proc.profile),
+                    reason,
+                })
+            }
         }
     }
 
@@ -304,7 +313,12 @@ impl Browser {
             std::thread::sleep(Duration::from_millis(20));
         };
         let ws_url = format!("ws://127.0.0.1:{port}{ws_path}");
-        let cdp = Cdp::connect(&ws_url, port)?;
+        tracing::debug!(
+            port,
+            ms = t0.elapsed().as_millis(),
+            "Laura's browser listens"
+        );
+        let cdp = Cdp::connect(&ws_url, port, proc.child.id())?;
         // Title and URL changes for every page, routed by target id.
         cdp.send("Target.setDiscoverTargets", json!({"discover": true}), None);
         // A page can't save files to the user's Downloads folder. Headless Chrome already denies
@@ -591,10 +605,14 @@ impl Drop for Proc {
         #[cfg(unix)]
         {
             drop(self.watcher.stdin.take());
-            let _ = self.watcher.wait();
+            if let Err(e) = self.watcher.wait() {
+                tracing::debug!(error = %e, "the watcher of Laura's browser");
+            }
         }
+        // An error: Chrome already exited, and `wait` gives its status.
         let _ = self.child.kill();
-        let _ = self.child.wait();
+        let status = self.child.wait();
+        tracing::debug!(pid = self.child.id(), ?status, "Laura's browser exited");
         #[cfg(windows)]
         drop(self.job.take());
         // Windows keeps the profile's files locked until every helper process exits.
@@ -655,7 +673,8 @@ pub struct Cdp {
 }
 
 impl Cdp {
-    fn connect(url: &str, port: u16) -> Result<Cdp> {
+    /// Connect to the browser-level websocket at `url` of Chrome `pid`, on `port`.
+    fn connect(url: &str, port: u16, pid: u32) -> Result<Cdp> {
         let stream = TcpStream::connect(("127.0.0.1", port))?;
         // A frame at density 3 is several MB of base64.
         let config = WebSocketConfig::default()
@@ -672,8 +691,12 @@ impl Cdp {
             closed: Arc::default(),
         };
         let (routes, closed) = (cdp.routes.clone(), cdp.closed.clone());
-        std::thread::spawn(move || {
-            let _ = io(ws, &out_rx, &routes);
+        crate::log::spawn("cdp-io", move || {
+            let _span = tracing::debug_span!("chrome", pid).entered();
+            match io(ws, &out_rx, &routes) {
+                Ok(()) => tracing::debug!("the CDP socket closed"),
+                Err(e) => tracing::warn!(error = %e, "the CDP socket ended"),
+            }
             // Every waiting call's sender drops here, so `call` returns at once.
             let mut r = lock(&routes);
             closed.store(true, Ordering::SeqCst);
@@ -716,6 +739,7 @@ impl Cdp {
             },
             Err(RecvTimeoutError::Timeout) => {
                 lock(&self.routes).replies.remove(&id);
+                tracing::warn!(id, method, "no reply within 5 s");
                 bail!("{method}: Laura's browser didn't answer within 5 s")
             }
             Err(RecvTimeoutError::Disconnected) => bail!("Laura's browser exited"),
@@ -727,7 +751,14 @@ impl Cdp {
         if let Some(s) = session {
             m["sessionId"] = s.into();
         }
-        let _ = self.out.send(m.to_string());
+        tracing::trace!(id, method, session, "command");
+        if self.out.send(m.to_string()).is_err() {
+            tracing::debug!(
+                id,
+                method,
+                "the CDP socket closed: the command doesn't go out"
+            );
+        }
     }
 
     fn route(&self, key: &str, tx: Sender<Value>) {
@@ -751,12 +782,16 @@ fn io(
 ) -> tungstenite::Result<()> {
     loop {
         match ws.read() {
-            Ok(Message::Text(t)) => {
-                if let Ok(v) = serde_json::from_str::<Value>(&t) {
-                    route(routes, v);
+            Ok(Message::Text(t)) => match serde_json::from_str::<Value>(&t) {
+                Ok(v) => route(routes, v),
+                Err(e) => {
+                    tracing::debug!(error = %e, bytes = t.len(), "a message Laura can't read")
                 }
+            },
+            Ok(Message::Close(f)) => {
+                tracing::debug!(?f, "Chrome closed the CDP socket");
+                return Ok(());
             }
-            Ok(Message::Close(_)) => return Ok(()),
             Ok(_) => {}
             Err(e) if crate::http::nothing_yet(&e) => {
                 crate::http::idle(&[ws.get_ref()], crate::http::IDLE)
@@ -771,7 +806,15 @@ fn io(
 
 fn route(routes: &Mutex<Routes>, v: Value) {
     let mut r = lock(routes);
+    tracing::trace!(
+        id = v["id"].as_u64(),
+        method = v["method"].as_str(),
+        session = v["sessionId"].as_str(),
+        error = v.get("error").map(|e| e["message"].to_string()),
+        "from Chrome"
+    );
     if let Some(tx) = v["id"].as_u64().and_then(|id| r.replies.remove(&id)) {
+        // An error: the call timed out and stopped waiting.
         let _ = tx.send(v);
         return;
     }
@@ -787,13 +830,26 @@ fn route(routes: &Mutex<Routes>, v: Value) {
         &p["targetInfo"]["openerId"],
         &p["frameId"],
     ];
-    if let Some(tx) = keys
+    match keys
         .iter()
         .filter_map(|k| k.as_str())
         .find_map(|k| r.pages.get(k))
     {
-        let _ = tx.send(v);
+        // An error: the page closed.
+        Some(tx) => {
+            let _ = tx.send(v);
+        }
+        None => tracing::trace!("no page for the message"),
     }
+}
+
+/// A CDP message's `method`, for the log, with no parse: the first `"method":"…"` in `t`.
+pub(crate) fn method_of(t: &str) -> &str {
+    const KEY: &str = "\"method\":\"";
+    t.find(KEY)
+        .map(|i| &t[i + KEY.len()..])
+        .and_then(|rest| rest.split('"').next())
+        .unwrap_or("")
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]

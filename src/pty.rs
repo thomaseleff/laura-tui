@@ -76,7 +76,13 @@ impl PtyTab {
 
         let reader = pair.master.try_clone_reader()?;
         let writer: SharedWriter = Arc::new(Mutex::new(pair.master.take_writer()?));
+        let program = cmd
+            .get_argv()
+            .first()
+            .map(|a| a.to_string_lossy().into_owned());
         let mut child = pair.slave.spawn_command(cmd)?;
+        let pid = child.process_id();
+        tracing::debug!(?program, ?pid, rows, cols, "started a terminal's program");
         // Drop the slave or the master read side never sees the child's output.
         drop(pair.slave);
 
@@ -95,8 +101,9 @@ impl PtyTab {
         let exited = Arc::new(AtomicBool::new(false));
         {
             let exited = exited.clone();
-            std::thread::spawn(move || {
-                let _ = child.wait();
+            crate::log::spawn("pty-wait", move || {
+                let status = child.wait();
+                tracing::debug!(?program, ?pid, ?status, "a terminal's program exited");
                 exited.store(true, Ordering::SeqCst);
             });
         }
@@ -279,33 +286,48 @@ fn spawn_reader(
     writer: SharedWriter,
     subscribers: Subscribers,
 ) {
-    std::thread::spawn(move || {
+    crate::log::spawn("pty-reader", move || {
         let mut buf = [0u8; 4096];
         loop {
             match reader.read(&mut buf) {
-                Ok(0) => break,
+                Ok(0) => {
+                    tracing::debug!("the terminal's output ended");
+                    break;
+                }
                 Ok(n) => {
+                    tracing::trace!(bytes = n, "terminal output");
                     if let Some(reply) = dsr_reply(&buf[..n])
                         && let Ok(mut w) = writer.lock()
+                        && let Err(e) = w.write_all(reply).and_then(|()| w.flush())
                     {
-                        let _ = w.write_all(reply);
-                        let _ = w.flush();
+                        tracing::debug!(error = %e, "the DSR reply didn't go out");
                     }
                     if let Ok(mut p) = parser.lock() {
                         p.process(&buf[..n]);
-                        // Drop a full or dead subscriber rather than wait on it.
-                        if let Ok(mut subs) = subscribers.lock() {
-                            subs.retain(|tx| match tx.try_send(buf[..n].to_vec()) {
-                                Ok(()) => true,
-                                Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) => false,
-                            });
-                        }
+                        publish(&subscribers, &buf[..n]);
                     }
                 }
-                Err(_) => break,
+                Err(e) => {
+                    tracing::debug!(error = %e, "the terminal's output ended");
+                    break;
+                }
             }
         }
     });
+}
+
+/// Hand `bytes` to each subscriber. Drop a full or dead subscriber rather than wait on it.
+fn publish(subscribers: &Subscribers, bytes: &[u8]) {
+    if let Ok(mut subs) = subscribers.lock() {
+        subs.retain(|tx| match tx.try_send(bytes.to_vec()) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                tracing::debug!("a subscriber fell behind the terminal: dropped");
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        });
+    }
 }
 
 #[cfg(test)]
