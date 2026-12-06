@@ -37,7 +37,8 @@ pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
 /// - the page's last 100 events, in `window.__events` as `<ms> <type> <detail>` lines, which
 ///   a failed test prints (`Client`'s drop): the pointer, the keys, the window's focus, each focus
 ///   move with the element that had or gets the focus (`focusin`, `focusout`), the frames'
-///   messages, the websocket's text frames both ways, each `ResizeObserver` callback with its
+///   messages, the websocket's construction (its path), `open`, `error` and `close` (with the
+///   code), its text frames both ways, each `ResizeObserver` callback with its
 ///   targets' sizes, and each error.
 const INIT: &str = "(() => {
   const errors = window.__errors = [], error = console.error;
@@ -73,6 +74,11 @@ const INIT: &str = "(() => {
   window.WebSocket = class extends WebSocket {
     constructor(...a) {
       super(...a);
+      // The path only: the query holds the token.
+      log('ws', 'new ' + new URL(a[0], location).pathname);
+      this.addEventListener('open', () => log('ws', 'open'));
+      this.addEventListener('error', () => log('ws', 'error'));
+      this.addEventListener('close', e => log('ws', 'close ' + e.code + (e.wasClean ? '' : ' unclean')));
       this.addEventListener('message', e => typeof e.data === 'string' && log('ws<', field(e.data)));
     }
     send(d) {
@@ -200,14 +206,13 @@ impl Client {
     }
 
     /// Pump `r` until `js` is truthy, and return its value; fail after `common::DEADLINE` with
-    /// `what` and `js`'s last error.
+    /// `what` and `js`'s last value or error.
     #[track_caller]
     pub fn until(&self, r: &mut Rig, what: &str, js: &str) -> Value {
         let t0 = Instant::now();
-        let mut last = String::new();
         loop {
             r.pump();
-            match self.eval(js) {
+            let last = match self.eval(js) {
                 Ok(v)
                     if !matches!(&v, Value::Null | Value::Bool(false))
                         && v != json!(0)
@@ -215,13 +220,13 @@ impl Client {
                 {
                     return v;
                 }
-                Ok(_) => {}
-                Err(e) => last = e,
-            }
+                Ok(v) => v.to_string(),
+                Err(e) => e,
+            };
             // A failed wait prints the page's records (`Drop`).
             assert!(
                 t0.elapsed() < common::DEADLINE,
-                "timed out: {what}; the last error: {last}"
+                "timed out: {what}; the last result: {last}"
             );
         }
     }
