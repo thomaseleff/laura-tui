@@ -1,6 +1,6 @@
 //! Feat #26, #215: a changed line's row tint. A real git repo in a tempdir, driven through the
 //! real seam (binary → socket → `Tab::drain`); assert on `panel.changes` state, not
-//! pixels, per CLAUDE.md.
+//! pixels, per AGENTS.md.
 
 mod common;
 

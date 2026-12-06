@@ -1,5 +1,5 @@
 //! The JSON frames that the web app's server sends a view each turn: the layout, each file pane's
-//! rows or page, each browser pane, and each pane's threads. `src/web/CLAUDE.md` lists every
+//! rows or page, each browser pane, and each pane's threads. `src/web/AGENTS.md` lists every
 //! frame.
 
 use std::collections::HashMap;
