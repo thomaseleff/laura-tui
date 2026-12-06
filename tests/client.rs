@@ -75,17 +75,24 @@ fn a_failed_request_shows_chromes_error() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    // Laura answers only while the rig pumps, so the request stays unfinished until then.
-    c.eval("(fetch('/missing'), 0)").expect("the fetch");
+    // Chrome holds `/held` until the test continues it, which it never does: the request stays
+    // unfinished.
+    c.call(
+        "Fetch.enable",
+        json!({"patterns": [{"urlPattern": "*/held"}]}),
+    );
+    c.eval("(fetch('/held'), fetch('/missing'), 0)")
+        .expect("the fetches");
     let has = |net: &Value, key: &str, f: &dyn Fn(&Value) -> bool| {
         net[key].as_array().is_some_and(|a| a.iter().any(f))
     };
     let missing = |v: &Value| v.as_str().is_some_and(|u| u.ends_with("/missing"));
+    let held = |v: &Value| v.as_str().is_some_and(|u| u.ends_with("/held"));
     // Each wait is for Chrome's event, not the eval's reply: the two come from two sources.
     let t0 = std::time::Instant::now();
     loop {
         let net = c.network();
-        if has(&net, "unfinished", &missing) {
+        if has(&net, "unfinished", &held) {
             break;
         }
         assert!(
@@ -115,6 +122,7 @@ fn a_failed_request_shows_chromes_error() -> Result<()> {
             has(&net, "problems", &|p| {
                 p["log"] == "error" && p["source"] == "security"
             }),
+            has(&net, "unfinished", &held),
             !has(&net, "unfinished", &missing),
         ];
         if found.iter().all(|&f| f) {

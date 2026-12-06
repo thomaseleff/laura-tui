@@ -285,7 +285,7 @@ impl Client {
 
     /// `method` on the page's session: its result. Only for a call that doesn't wait on Laura.
     #[track_caller]
-    fn call(&self, method: &str, params: Value) -> Value {
+    pub fn call(&self, method: &str, params: Value) -> Value {
         self.browser
             .cdp
             .call(method, params, Some(&self.session))
