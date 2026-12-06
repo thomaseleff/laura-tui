@@ -39,6 +39,12 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
+    // Before the page's 100 events roll past its socket's first records.
+    let events = c.events();
+    assert!(
+        events.contains("ws new /ws") && events.contains("ws open"),
+        "{events}"
+    );
     assert_eq!(c.errors(), json!([]));
     c.type_text("echo client-smoke");
     c.press(ENTER);
