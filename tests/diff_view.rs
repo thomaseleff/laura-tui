@@ -1,6 +1,6 @@
 //! Feat #18: inline diff view. A real git repo in a tempdir, driven through the real
 //! seam (binary → socket → `Tab::drain`); assert on `panel.diff_view` + laid-out rows,
-//! not pixels, per CLAUDE.md.
+//! not pixels, per AGENTS.md.
 
 mod common;
 

@@ -92,5 +92,5 @@ Obey these rules when you change the scene:
 - Do each action from the keyboard, so that the keystroke box shows it. Use `user.click` or `user.drag` only for an action with no keystroke, such as a click on an HTML page or a drag of the line between two panes.
 - Each pane is `#p<id>`. To wait for a change in the web app, wait for a selector, for example `user.page.locator(f"#p{doc} .head .reloaded").wait_for(state="visible")`. Do not use `page.wait_for_function`, because the CSP of the web app blocks it.
 - In the editor view, the web app sends all keystrokes to Neovim, except `Ctrl+P` and `Ctrl+L`. Neovim draws on a canvas. To examine an edit, read the file from `agent.repo` after `:w`. Use `camera.pause` to wait for Neovim.
-- Write each `agent.say` text in the voice of `plugins/laura/skills/demo/SKILL.md`. Obey the Writing rules and the Glossary in `CLAUDE.md`.
+- Write each `agent.say` text in the voice of `plugins/laura/skills/demo/SKILL.md`. Obey the Writing rules and the Glossary in `AGENTS.md`.
 - Keep panes wide. Stack panes with `--dir v`, because the web app hides the file of a narrow pane.

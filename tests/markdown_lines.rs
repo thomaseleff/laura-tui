@@ -1,7 +1,7 @@
 //! Bug #32: markdown panel line numbers match the *source* file. A hand-wrapped paragraph
 //! collapses N source lines into one rendered row, and gutter/`highlight`/`L<n>` all key off the
 //! source line, not the rendered index. State through the real seam (binary → socket → `Tab::drain`)
-//! for the `highlight` verb; direct `Panel` for the review-payload format, per CLAUDE.md.
+//! for the `highlight` verb; direct `Panel` for the review-payload format, per AGENTS.md.
 
 mod common;
 

@@ -1291,7 +1291,7 @@ mod tests {
     }
 
     // The pane-id popup entry lives in the TUI event loop (no CLI/socket surface), so its
-    // disambiguation is checked here per CLAUDE.md's exception. This is the `1` vs `10` case.
+    // disambiguation is checked here per AGENTS.md's exception. This is the `1` vs `10` case.
     #[test]
     fn pane_id_entry_resolves_1_versus_10() {
         let ids = [0u64, 1, 2, 10];

@@ -1,7 +1,7 @@
 //! Feat #26: with no `git` on PATH, opening a file warns the agent (stderr) to
 //! install git. Own test binary + sole test, so emptying `PATH` for this process
 //! (the socket server that spawns git) races nothing. Toast is UI — assert the
-//! warning channel, not pixels, per CLAUDE.md.
+//! warning channel, not pixels, per AGENTS.md.
 
 mod common;
 
