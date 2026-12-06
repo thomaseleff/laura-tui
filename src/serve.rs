@@ -194,6 +194,12 @@ fn serve(port: u16, open: bool) -> Result<()> {
     if open {
         open_at(&url);
     }
+    accept(&listener, &server);
+    Ok(())
+}
+
+/// Serve each connection on `listener` until the Laura server stops.
+fn accept(listener: &std::net::TcpListener, server: &std::sync::Arc<Server>) {
     for stream in listener.incoming().flatten() {
         let server = server.clone();
         // A thread per connection: a socket that sends nothing can't block the rest.
@@ -201,7 +207,6 @@ fn serve(port: u16, open: bool) -> Result<()> {
             let _ = route(stream, &server);
         });
     }
-    Ok(())
 }
 
 /// Stop the Laura server on `port`, as its page's **Stop** does, and wait until it ends.
@@ -262,37 +267,44 @@ fn json_reply(stream: &mut TcpStream, v: &Value) -> Result<()> {
     )
 }
 
-/// One connection: the page and its files, or a request that needs the key.
-fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
-    let Some(mut head) = http::peek_head(&mut stream)? else {
-        return Ok(());
-    };
-    stream.read_exact(&mut head)?;
-    let head = String::from_utf8_lossy(&head).into_owned();
-    let mut words = head.split(' ');
-    let method = words.next().unwrap_or("");
-    let target = words.next().unwrap_or("/");
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    let param = |name: &str| {
-        query
+/// One request to the Laura server.
+struct Req {
+    head: String,
+    method: String,
+    path: String,
+    query: String,
+    body: Vec<u8>,
+}
+
+impl Req {
+    /// The query's `name` parameter, still percent-encoded.
+    fn param(&self, name: &str) -> Option<&str> {
+        self.query
             .split('&')
             .find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
+    }
+}
+
+/// One connection: the page and its files, or a request that needs the key.
+fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
+    let Some(req) = read_req(&mut stream)? else {
+        return Ok(());
     };
-    // Read the body before any answer: a close with unread bytes resets the connection.
-    let len = header(&head, "Content-Length").and_then(|n| n.parse::<usize>().ok());
-    let mut body = vec![0; len.unwrap_or(0).min(MAX_BODY)];
-    stream.read_exact(&mut body)?;
-    if len.is_some_and(|n| n > MAX_BODY) {
+    if header(&req.head, "Content-Length")
+        .and_then(|n| n.parse::<usize>().ok())
+        .is_some_and(|n| n > MAX_BODY)
+    {
         return text(&mut stream, "413 Content Too Large", "");
     }
-    if http::foreign_subresource(&head) {
+    if http::foreign_subresource(&req.head) {
         return text(&mut stream, "404 Not Found", "");
     }
     // The page sends the key in a header: a browser sends a cookie to every 127.0.0.1 port.
-    let authed =
-        header(&head, "X-Laura-Key").is_some_and(|k| http::same(k.as_bytes(), s.token.as_bytes()));
+    let authed = header(&req.head, "X-Laura-Key")
+        .is_some_and(|k| http::same(k.as_bytes(), s.token.as_bytes()));
     let page = "text/html; charset=utf-8";
-    match (method, path) {
+    let path = req.path.as_str();
+    match (req.method.as_str(), path) {
         // The page holds no workspace: it asks `/workspaces`, and shows how to start Laura on 401.
         ("GET", "/") => reply(&mut stream, "200 OK", page, PAGE, ""),
         ("GET", "/serve.js") => reply(&mut stream, "200 OK", "text/javascript", SCRIPT, ""),
@@ -303,49 +315,93 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
             | "/favicon.svg"
             | "/fonts/Inter.woff2"
             | "/fonts/JetBrainsMono.woff2",
-        ) => match web::ASSETS.iter().find(|(p, ..)| *p == path) {
-            Some((_, mime, body)) => reply(&mut stream, "200 OK", mime, body, ""),
-            None => text(&mut stream, "404 Not Found", ""),
-        },
+        ) => asset(&mut stream, path),
         ("GET" | "POST", "/workspaces" | "/dirs" | "/new" | "/quit") if !authed => {
             text(&mut stream, "401 Unauthorized", "")
         }
-        ("GET", "/workspaces") => {
-            let mut list = live();
-            for w in &mut list {
-                let shown = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
-                w["path"] = std::mem::replace(&mut w["root"], shown.into());
-            }
-            json_reply(&mut stream, &Value::Array(list))
-        }
-        ("GET", "/dirs") => {
-            let path = param("path").and_then(http::pct_decode).unwrap_or_default();
-            match dirs(&path) {
-                Some(v) => json_reply(&mut stream, &v),
-                None => text(&mut stream, "404 Not Found", &not_a_folder(&path)),
-            }
-        }
+        ("GET", "/workspaces") => workspaces(&mut stream),
+        ("GET", "/dirs") => list_dirs(&mut stream, &req),
         // A second check: only the Laura server's own page starts or stops a process.
-        ("POST", "/new" | "/quit") if !http::our_origin(header(&head, "Origin"), s.port) => {
+        ("POST", "/new" | "/quit") if !http::our_origin(header(&req.head, "Origin"), s.port) => {
             text(&mut stream, "403 Forbidden", "")
         }
-        ("POST", "/new") => {
-            let v: Value = serde_json::from_slice(&body).unwrap_or_default();
-            let (folder, program) = (v["folder"].as_str(), v["program"].as_str());
-            match start(&s.exe, folder.unwrap_or(""), program.unwrap_or("")) {
-                Ok(url) => json_reply(&mut stream, &json!({"url": url})),
-                Err(e) => text(&mut stream, "400 Bad Request", &e),
-            }
-        }
-        // The workspaces are separate processes: they keep running.
-        ("POST", "/quit") => {
-            text(&mut stream, "200 OK", "")?;
-            stream.flush()?;
-            let _ = stream.shutdown(std::net::Shutdown::Both);
-            std::process::exit(0);
-        }
+        ("POST", "/new") => new_workspace(&mut stream, &req, s),
+        ("POST", "/quit") => stop(stream),
         _ => text(&mut stream, "404 Not Found", ""),
     }
+}
+
+/// The request's head and body, or `None` when the socket closed with no head.
+fn read_req(stream: &mut TcpStream) -> Result<Option<Req>> {
+    let Some(mut head) = http::peek_head(stream)? else {
+        return Ok(None);
+    };
+    stream.read_exact(&mut head)?;
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let mut words = head.split(' ');
+    let method = words.next().unwrap_or("").to_string();
+    let target = words.next().unwrap_or("/");
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let (path, query) = (path.to_string(), query.to_string());
+    // Read the body before any answer: a close with unread bytes resets the connection.
+    let len = header(&head, "Content-Length").and_then(|n| n.parse::<usize>().ok());
+    let mut body = vec![0; len.unwrap_or(0).min(MAX_BODY)];
+    stream.read_exact(&mut body)?;
+    Ok(Some(Req {
+        head,
+        method,
+        path,
+        query,
+        body,
+    }))
+}
+
+/// One of the web app's files that the Laura server's page shares.
+fn asset(stream: &mut TcpStream, path: &str) -> Result<()> {
+    match web::ASSETS.iter().find(|(p, ..)| *p == path) {
+        Some((_, mime, body)) => reply(stream, "200 OK", mime, body, ""),
+        None => text(stream, "404 Not Found", ""),
+    }
+}
+
+/// The running workspaces, each with its folder as the page shows it.
+fn workspaces(stream: &mut TcpStream) -> Result<()> {
+    let mut list = live();
+    for w in &mut list {
+        let shown = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
+        w["path"] = std::mem::replace(&mut w["root"], shown.into());
+    }
+    json_reply(stream, &Value::Array(list))
+}
+
+/// The folders below the typed `path`, for the page's folder field.
+fn list_dirs(stream: &mut TcpStream, req: &Req) -> Result<()> {
+    let path = req
+        .param("path")
+        .and_then(http::pct_decode)
+        .unwrap_or_default();
+    match dirs(&path) {
+        Some(v) => json_reply(stream, &v),
+        None => text(stream, "404 Not Found", &not_a_folder(&path)),
+    }
+}
+
+/// Start a workspace in the body's `folder` with its `program`: the workspace's URL, or why not.
+fn new_workspace(stream: &mut TcpStream, req: &Req, s: &Server) -> Result<()> {
+    let v: Value = serde_json::from_slice(&req.body).unwrap_or_default();
+    let (folder, program) = (v["folder"].as_str(), v["program"].as_str());
+    match start(&s.exe, folder.unwrap_or(""), program.unwrap_or("")) {
+        Ok(url) => json_reply(stream, &json!({"url": url})),
+        Err(e) => text(stream, "400 Bad Request", &e),
+    }
+}
+
+/// Stop the Laura server. The workspaces are separate processes: they keep running.
+fn stop(mut stream: TcpStream) -> Result<()> {
+    text(&mut stream, "200 OK", "")?;
+    stream.flush()?;
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    std::process::exit(0);
 }
 
 fn not_a_folder(typed: &str) -> String {

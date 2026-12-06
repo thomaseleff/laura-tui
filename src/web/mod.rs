@@ -1143,46 +1143,55 @@ fn respond_file(stream: &mut TcpStream, mime: &str, body: &[u8], page_root: bool
     Ok(())
 }
 
+/// The websocket's handshake: a view with the token, from the web app's own origin.
+#[allow(clippy::result_large_err)] // tungstenite's handshake `Callback` fixes the signature.
+fn check_view(
+    req: &Request,
+    mut resp: Response,
+    token: &str,
+    port: u16,
+) -> Result<Response, ErrorResponse> {
+    let given = req
+        .uri()
+        .query()
+        .unwrap_or("")
+        .split('&')
+        .find_map(|kv| kv.strip_prefix("t="))
+        .unwrap_or("");
+    let origin = req.headers().get("origin").and_then(|o| o.to_str().ok());
+    let status = if !same(given.as_bytes(), token.as_bytes()) {
+        Some(StatusCode::UNAUTHORIZED)
+    } else if !our_origin(origin, port) {
+        Some(StatusCode::FORBIDDEN)
+    } else {
+        None
+    };
+    let headers = [
+        ("referrer-policy", REFERRER_POLICY),
+        ("content-security-policy", CSP),
+    ];
+    match status {
+        Some(code) => {
+            let mut err = ErrorResponse::new(None);
+            *err.status_mut() = code;
+            for (k, v) in headers {
+                err.headers_mut().insert(k, HeaderValue::from_static(v));
+            }
+            Err(err)
+        }
+        None => {
+            for (k, v) in headers {
+                resp.headers_mut().insert(k, HeaderValue::from_static(v));
+            }
+            Ok(resp)
+        }
+    }
+}
+
 /// The websocket: check the token and `Origin`, hand the view to `sync`, then shuttle frames.
 #[allow(clippy::result_large_err)] // tungstenite's handshake `Callback` fixes `check`'s signature.
 fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> Result<()> {
-    let check = |req: &Request, mut resp: Response| -> Result<Response, ErrorResponse> {
-        let given = req
-            .uri()
-            .query()
-            .unwrap_or("")
-            .split('&')
-            .find_map(|kv| kv.strip_prefix("t="))
-            .unwrap_or("");
-        let origin = req.headers().get("origin").and_then(|o| o.to_str().ok());
-        let status = if !same(given.as_bytes(), token.as_bytes()) {
-            Some(StatusCode::UNAUTHORIZED)
-        } else if !our_origin(origin, port) {
-            Some(StatusCode::FORBIDDEN)
-        } else {
-            None
-        };
-        let headers = [
-            ("referrer-policy", REFERRER_POLICY),
-            ("content-security-policy", CSP),
-        ];
-        match status {
-            Some(code) => {
-                let mut err = ErrorResponse::new(None);
-                *err.status_mut() = code;
-                for (k, v) in headers {
-                    err.headers_mut().insert(k, HeaderValue::from_static(v));
-                }
-                Err(err)
-            }
-            None => {
-                for (k, v) in headers {
-                    resp.headers_mut().insert(k, HeaderValue::from_static(v));
-                }
-                Ok(resp)
-            }
-        }
-    };
+    let check = |req: &Request, resp: Response| check_view(req, resp, token, port);
     let mut ws = tungstenite::accept_hdr(stream, check).map_err(|e| anyhow!("handshake: {e}"))?;
     // One thread polls the view both ways: tungstenite's `WebSocket` can't split its reader and
     // writer.
@@ -1192,26 +1201,24 @@ fn view_conn(stream: TcpStream, token: &str, port: u16, join: &Sender<Conn>) -> 
     if join.send((in_rx, out_tx)).is_err() {
         return Ok(());
     }
-    loop {
-        let frame = match ws.read() {
-            Ok(Message::Text(t)) => Some(Inbound::Text(t.to_string())),
-            Ok(Message::Binary(b)) => Some(Inbound::Bytes(b.to_vec())),
-            Ok(_) => None,
-            Err(e) if nothing_yet(&e) => {
-                idle(&[ws.get_ref()], IDLE);
-                None
-            }
-            Err(_) => return Ok(()),
-        };
-        if let Some(f) = frame
-            && in_tx.send(f).is_err()
-        {
-            return Ok(());
+    // `send_queue`'s `false`: `sync` dropped the view: a takeover, a full queue (the view stopped
+    // reading), or the workspace ended.
+    while read_pass(&mut ws, &in_tx) && send_queue(&mut ws, &out_rx)? {}
+    Ok(())
+}
+
+/// One polling read of the view, handed to `sync`: `false` once the view closed or `sync` dropped
+/// it.
+fn read_pass(ws: &mut tungstenite::WebSocket<TcpStream>, in_tx: &Sender<Inbound>) -> bool {
+    let frame = match ws.read() {
+        Ok(Message::Text(t)) => Inbound::Text(t.to_string()),
+        Ok(Message::Binary(b)) => Inbound::Bytes(b.to_vec()),
+        Ok(_) => return true,
+        Err(e) if nothing_yet(&e) => {
+            idle(&[ws.get_ref()], IDLE);
+            return true;
         }
-        // `false`: `sync` dropped the view: a takeover, a full queue (the view stopped reading), or the
-        // workspace ended.
-        if !send_queue(&mut ws, &out_rx)? {
-            return Ok(());
-        }
-    }
+        Err(_) => return false,
+    };
+    in_tx.send(frame).is_ok()
 }

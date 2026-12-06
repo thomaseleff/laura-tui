@@ -70,7 +70,7 @@ pub fn serve(listener: TcpListener, chrome: Arc<AtomicU16>) -> Receiver<Capture>
 }
 
 /// One connection: Chrome's `/json` list, or a CDP websocket relayed to Chrome.
-fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, mut watch: Watch) -> Result<()> {
+fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, watch: Watch) -> Result<()> {
     let Some(mut head) = peek_head(&mut stream)? else {
         return Ok(());
     };
@@ -100,37 +100,52 @@ fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, mut watch: Watch) 
         return respond(&mut stream, "503 Service Unavailable", Some(body));
     }
     if path.starts_with("/json") {
-        let Some((status, body)) = browser::http(chrome, method, target) else {
-            return respond(&mut stream, "502 Bad Gateway", None);
-        };
-        // Chrome answers `/json/activate` and `/json/close` with text.
-        let Ok(mut v) = serde_json::from_str::<Value>(&body) else {
-            return respond(&mut stream, &status, Some(("text/plain", body.as_bytes())));
-        };
-        // Chrome names its own port in the socket URLs; a page's `url` or `title` stays as is.
-        let (from, to) = (format!("127.0.0.1:{chrome}"), format!("127.0.0.1:{port}"));
-        let objects = match &mut v {
-            Value::Array(a) => a.iter_mut().collect(),
-            o => vec![o],
-        };
-        for o in objects {
-            for k in ["webSocketDebuggerUrl", "devtoolsFrontendUrl"] {
-                if let Some(Value::String(s)) = o.get_mut(k) {
-                    *s = s.replace(&from, &to);
-                }
-            }
-        }
-        let body = v.to_string();
-        return respond(
-            &mut stream,
-            &status,
-            Some(("application/json", body.as_bytes())),
-        );
+        return json(&mut stream, chrome, port, method, target);
     }
     if !ws {
         return respond(&mut stream, "404 Not Found", None);
     }
-    let up = match upstream(chrome, target, header(&text, "Origin")) {
+    upgrade(stream, head, chrome, target, &text, watch)
+}
+
+/// Chrome's answer to a `/json` request, with Chrome's port in its socket URLs changed to the
+/// proxy's `port`.
+fn json(stream: &mut TcpStream, chrome: u16, port: u16, method: &str, target: &str) -> Result<()> {
+    let Some((status, body)) = browser::http(chrome, method, target) else {
+        return respond(stream, "502 Bad Gateway", None);
+    };
+    // Chrome answers `/json/activate` and `/json/close` with text.
+    let Ok(mut v) = serde_json::from_str::<Value>(&body) else {
+        return respond(stream, &status, Some(("text/plain", body.as_bytes())));
+    };
+    // Chrome names its own port in the socket URLs; a page's `url` or `title` stays as is.
+    let (from, to) = (format!("127.0.0.1:{chrome}"), format!("127.0.0.1:{port}"));
+    let objects = match &mut v {
+        Value::Array(a) => a.iter_mut().collect(),
+        o => vec![o],
+    };
+    for o in objects {
+        for k in ["webSocketDebuggerUrl", "devtoolsFrontendUrl"] {
+            if let Some(Value::String(s)) = o.get_mut(k) {
+                *s = s.replace(&from, &to);
+            }
+        }
+    }
+    let body = v.to_string();
+    respond(stream, &status, Some(("application/json", body.as_bytes())))
+}
+
+/// The tool's websocket at `target`, relayed to Chrome's until one side closes. `head` is the
+/// request's head, still unread, its `text` read.
+fn upgrade(
+    mut stream: TcpStream,
+    mut head: Vec<u8>,
+    chrome: u16,
+    target: &str,
+    text: &str,
+    mut watch: Watch,
+) -> Result<()> {
+    let up = match upstream(chrome, target, header(text, "Origin")) {
         Ok(up) => up,
         Err(_) => {
             stream.read_exact(&mut head)?;
@@ -138,6 +153,7 @@ fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, mut watch: Watch) 
         }
     };
     let client = tungstenite::accept_with_config(stream, Some(config()))?;
+    let path = target.split('?').next().unwrap_or("/");
     // A page's own socket takes commands with no session.
     watch.own = path.strip_prefix("/devtools/page/").map(str::to_string);
     relay(client, up, &mut watch);
