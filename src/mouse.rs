@@ -521,7 +521,8 @@ mod tests {
         );
     }
 
-    /// The clipboard tests run in parallel and share one clipboard.
+    /// The clipboard tests share one clipboard. Under `cargo test` they run as threads of one
+    /// process; nextest's `clipboard` group (`.config/nextest.toml`) keeps its processes apart.
     #[cfg(target_os = "macos")]
     static CLIPBOARD: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
