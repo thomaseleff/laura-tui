@@ -55,7 +55,7 @@ An issue holds one change that one PR can close. Before you open an issue, searc
   - `## Direction`: the change you propose, if you know it. Name what is out of scope.
   - `## Done when`: each check that a PR must pass to close the issue, such as a test or a doc change.
   - The last line tells where the issue came from, for example `Found in the final review of #318 (finding 01M96AEQDPA0).`
-- **Code:** Point at code as `file` → `symbol`, not as `file:line`. The line numbers change before someone starts the issue.
+- **Code:** Point at code as `file` → `symbol`, not as `file:line`. Line numbers change when the code changes.
 - **Labels:** Add one type label and each area label that applies. `gh label list` shows each label with its meaning.
   - Type: `bug`, `enhancement`, `documentation`, `cleanup`, `test gap`, `flaky test`.
   - Area: `web app`, `tui`, `browser pane`, `file pane`, `shell`, `laura server`, `logs`, `windows`, `macos`, `motions`.
