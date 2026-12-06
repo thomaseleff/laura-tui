@@ -203,13 +203,23 @@ fn help_and_version_exit_zero() -> Result<()> {
     Ok(())
 }
 
-/// `laura --web -- <shell>` with `envs` set and `LAURA_LOG`/`LAURA_LOG_DIR` cleared first, in
-/// `home`: the process, once it printed its URL.
-fn laura_web(home: &std::path::Path, envs: &[(&str, &std::ffi::OsStr)]) -> Result<Child> {
+/// `laura --web -- <shell> <script>` with `envs` set and `LAURA_LOG`/`LAURA_LOG_DIR` cleared
+/// first, in `home`: the process, once it printed its URL. With a `script`, the shell runs it and
+/// ends.
+fn laura_web(
+    home: &std::path::Path,
+    envs: &[(&str, &std::ffi::OsStr)],
+    script: Option<&str>,
+) -> Result<Child> {
     use std::io::{BufRead, BufReader};
-    let shell = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    let (shell, run) = if cfg!(windows) {
+        ("cmd.exe", "/c")
+    } else {
+        ("/bin/sh", "-c")
+    };
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_laura"));
     cmd.args(["--web", "--port", "0", "--", shell])
+        .args(script.map(|s| [run, s]).into_iter().flatten())
         .current_dir(home)
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -270,6 +280,7 @@ fn laura_log_writes_the_log_to_a_file_and_not_to_stderr() -> Result<()> {
             ("LAURA_LOG", "debug".as_ref()),
             ("LAURA_LOG_DIR", logs.as_os_str()),
         ],
+        None,
     )?;
     let log = logs.join(format!("laura-{}.log", child.0.id()));
     let start = Instant::now();
@@ -284,7 +295,7 @@ fn laura_log_writes_the_log_to_a_file_and_not_to_stderr() -> Result<()> {
 #[test]
 fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
-    let child = laura_web(home.path(), &[])?;
+    let child = laura_web(home.path(), &[], None)?;
     assert_eq!(child.stop()?.trim(), WEB_STDERR);
     let logs = home.path().join(".laura").join("logs");
     assert!(!logs.exists(), "{logs:?}");
@@ -316,6 +327,47 @@ fn the_log_holds_no_say_text() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "only the user can read the log");
+    }
+    Ok(())
+}
+
+#[test]
+fn laura_log_holds_no_markdown_link() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    std::fs::write(
+        home.path().join("doc.md"),
+        "[docs](https://example.test/?token=SECRET-TOKEN-123)\n",
+    )?;
+    // The shell renders the file through the workspace, then marks the reply with `done`.
+    let mark = if cfg!(windows) {
+        "type nul > done"
+    } else {
+        ": > done"
+    };
+    // No quotes: cmd.exe reads Rust's escaped quotes as text.
+    let script = format!("{} open doc.md && {mark}", env!("CARGO_BIN_EXE_laura"));
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        Some(&script),
+    )?;
+    let start = Instant::now();
+    while !home.path().join("done").exists() {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "laura open didn't reply"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    child.stop()?;
+    for f in std::fs::read_dir(&logs)? {
+        let path = f?.path();
+        let log = std::fs::read_to_string(&path)?;
+        assert!(!log.contains("SECRET-TOKEN-123"), "{path:?}: {log}");
     }
     Ok(())
 }

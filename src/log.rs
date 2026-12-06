@@ -9,7 +9,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::filter_fn;
+use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// The folder of Laura's log, when `LAURA_LOG` turns the log on.
 pub fn dir() -> Option<PathBuf> {
@@ -84,12 +85,16 @@ fn start(dir: &Path) -> Result<()> {
         .create(true)
         .append(true)
         .open(path)?;
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let layer = tracing_subscriber::fmt::layer()
         .with_writer(Mutex::new(file))
         .with_ansi(false)
         .with_thread_names(true)
         .with_target(true)
+        // Only Laura's own events: a library's span can quote a file's text (tui-markdown).
+        .with_filter(filter_fn(|m| m.target().starts_with("laura")))
+        .with_filter(filter);
+    tracing_subscriber::registry()
+        .with(layer)
         .try_init()
         .map_err(|e| anyhow!(e))?;
     // Only the verb or flag: the other arguments can hold a say's text or a file's path.
