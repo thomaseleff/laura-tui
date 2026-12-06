@@ -14,6 +14,7 @@
 //! - [`serve`] — the Laura server: one address that lists the workspaces and starts new ones.
 //! - [`http`] — HTTP for the web app, the Laura server and the CDP proxy: heads, responses, tokens, origins, and the polling websockets.
 //! - [`platform`] — Laura's folders, private files, and the opener for the user's browser.
+//! - [`log`] — Laura's log, which `LAURA_LOG` turns on: the events at each socket and process boundary.
 //! - [`settings`] — the user's settings for every workspace, `~/.laura/settings.json`.
 //!
 //! Nothing here depends on the binary; the binary depends on this.
@@ -24,6 +25,7 @@ pub mod editor;
 pub mod http;
 pub mod journal;
 pub mod layout;
+pub mod log;
 pub mod panel;
 pub mod platform;
 pub mod protocol;

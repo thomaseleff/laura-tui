@@ -278,6 +278,25 @@ Each event's fields:
 
 Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` is missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
 
+## Logs
+
+Laura writes a log only when you ask for one. The log helps you find out why a workspace, the Laura server or Laura's browser did not do what you expected.
+
+1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`.
+2. Optionally, set `LAURA_LOG_DIR` to the folder for the log. Without `LAURA_LOG_DIR`, Laura writes the log in `~/.laura/logs/`.
+
+Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same.
+
+The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives). The levels that Laura writes are:
+
+| Level | What Laura writes |
+|---|---|
+| `warn` | An error that ends a connection, a process or one of Laura's threads. |
+| `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. |
+| `trace` | Each message on a socket: its kind and its size, never its content. |
+
+Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, Laura prints one line on stderr and starts without a log.
+
 ## Global
 
 ```bash

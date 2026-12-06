@@ -3,7 +3,7 @@
 mod common;
 
 use std::io::Write;
-use std::process::Output;
+use std::process::{Output, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -199,5 +199,93 @@ fn help_and_version_exit_zero() -> Result<()> {
         .assert()
         .success()
         .stdout(predicates::str::contains("laura"));
+    Ok(())
+}
+
+/// `laura --web -- <shell>` with `envs` set and `LAURA_LOG`/`LAURA_LOG_DIR` cleared first, in
+/// `home`: the process, once it printed its URL.
+fn laura_web(home: &std::path::Path, envs: &[(&str, &std::ffi::OsStr)]) -> Result<Child> {
+    use std::io::{BufRead, BufReader};
+    let shell = if cfg!(windows) { "cmd.exe" } else { "/bin/sh" };
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_laura"));
+    cmd.args(["--web", "--port", "0", "--", shell])
+        .current_dir(home)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env_remove("LAURA_TAB")
+        .env_remove("LAURA_LOG")
+        .env_remove("LAURA_LOG_DIR")
+        .envs(envs.iter().copied())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = Child(cmd.spawn()?);
+    let stdout = child.0.stdout.take().expect("stdout is piped");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let _ = BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send(line);
+    });
+    let url = rx.recv_timeout(common::DEADLINE)?;
+    assert!(url.starts_with("http://"), "{url:?}");
+    Ok(child)
+}
+
+/// Kills the workspace on drop, so a failed assertion doesn't leave it running.
+struct Child(std::process::Child);
+
+impl Child {
+    /// End the workspace: what it wrote on stderr.
+    fn stop(mut self) -> Result<String> {
+        use std::io::Read;
+        self.0.kill()?;
+        self.0.wait()?;
+        let mut err = String::new();
+        if let Some(mut e) = self.0.stderr.take() {
+            e.read_to_string(&mut err)?;
+        }
+        Ok(err)
+    }
+}
+
+impl Drop for Child {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// What `laura --web` prints on stderr with no log, from a pipe: the label of its URL.
+const WEB_STDERR: &str = "Open this URL in a web browser:";
+
+#[test]
+fn laura_log_writes_the_log_to_a_file_and_not_to_stderr() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| s.contains("Laura started")) {
+        assert!(start.elapsed() < common::DEADLINE, "no log at {log:?}");
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(child.stop()?.trim(), WEB_STDERR);
+    Ok(())
+}
+
+#[test]
+fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let child = laura_web(home.path(), &[])?;
+    assert_eq!(child.stop()?.trim(), WEB_STDERR);
+    let logs = home.path().join(".laura").join("logs");
+    assert!(!logs.exists(), "{logs:?}");
     Ok(())
 }
