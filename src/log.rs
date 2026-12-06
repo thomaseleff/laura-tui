@@ -13,7 +13,7 @@ use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::{EnvFilter, Layer, layer::SubscriberExt, util::SubscriberInitExt};
 
 /// The folder of Laura's log, when `LAURA_LOG` turns the log on.
-pub fn dir() -> Option<PathBuf> {
+pub(crate) fn dir() -> Option<PathBuf> {
     std::env::var_os("LAURA_LOG").filter(|v| !v.is_empty())?;
     let dir = std::env::var_os("LAURA_LOG_DIR").filter(|v| !v.is_empty());
     Some(dir.map_or_else(|| crate::platform::data_dir().join("logs"), PathBuf::from))
