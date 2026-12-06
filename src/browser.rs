@@ -451,32 +451,38 @@ pub struct StartError {
 }
 
 /// A fresh profile folder, and the file for Chrome's own output, for the journal when the start
-/// fails: `chrome-<Laura's pid>-<n>.log` in Laura's log folder `logs`, which outlives the profile,
-/// or else in the profile.
+/// fails: in Laura's log folder `logs` (`kept_log`), which outlives the profile, or else in the
+/// profile.
 fn new_profile(logs: Option<&Path>) -> Result<(PathBuf, PathBuf, std::fs::File)> {
-    static N: AtomicU64 = AtomicU64::new(0);
     let profile = std::env::temp_dir().join(format!("laura-browser-{}", crate::http::nonce(8)?));
     std::fs::create_dir_all(&profile)
         .with_context(|| format!("couldn't create {}", profile.display()))?;
-    let log = match logs {
-        Some(dir) => dir.join(format!(
-            "chrome-{}-{}.log",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        )),
-        None => profile.join("chrome-stderr.log"),
-    };
-    let file = log
-        .parent()
-        .map_or(Ok(()), std::fs::create_dir_all)
-        .and_then(|()| std::fs::File::create(&log));
-    match file {
+    if let Some((log, f)) = logs.and_then(kept_log) {
+        return Ok((profile, log, f));
+    }
+    let log = profile.join("chrome-stderr.log");
+    match std::fs::File::create(&log) {
         Ok(f) => Ok((profile, log, f)),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&profile);
             Err(anyhow!("couldn't create {}: {e}", log.display()))
         }
     }
+}
+
+/// `chrome-<Laura's pid>-<n>.log` in Laura's log folder `dir`, or `None` with a warning: a log
+/// Laura can't write never keeps Laura's browser from starting.
+fn kept_log(dir: &Path) -> Option<(PathBuf, std::fs::File)> {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let log = dir.join(format!("chrome-{}-{n}.log", std::process::id()));
+    std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::File::create(&log))
+        .inspect_err(|e| {
+            tracing::warn!(error = %e, path = %log.display(), "Chrome's log goes in the profile")
+        })
+        .ok()
+        .map(|f| (log, f))
 }
 
 /// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
