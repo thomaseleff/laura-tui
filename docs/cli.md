@@ -287,6 +287,8 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 
 Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder.
 
+On macOS and Linux, only the user can read the log files.
+
 The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscriber/latest/tracing_subscriber/filter/struct.EnvFilter.html#directives). The levels that Laura writes are:
 
 | Level | What Laura writes |

@@ -481,7 +481,13 @@ fn kept_log(dir: &Path) -> Option<(PathBuf, std::fs::File)> {
     let n = N.fetch_add(1, Ordering::Relaxed);
     let log = dir.join(format!("chrome-{}-{n}.log", std::process::id()));
     std::fs::create_dir_all(dir)
-        .and_then(|()| std::fs::File::create(&log))
+        .and_then(|()| {
+            crate::platform::private_file()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .open(&log)
+        })
         .inspect_err(|e| {
             tracing::warn!(error = %e, path = %log.display(), "Chrome's log goes in the profile")
         })

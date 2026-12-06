@@ -304,12 +304,19 @@ fn the_log_holds_no_say_text() -> Result<()> {
         .code(1);
     let mut files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
     assert_eq!(files.len(), 1, "{files:?}");
-    let log = std::fs::read_to_string(files.remove(0).path())?;
+    let path = files.remove(0).path();
+    let log = std::fs::read_to_string(&path)?;
     assert!(
         log.contains("Laura started") && log.contains("verb=\"say\""),
         "{log}"
     );
     assert!(!log.contains("a private say"), "{log}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "only the user can read the log");
+    }
     Ok(())
 }
 

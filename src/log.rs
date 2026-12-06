@@ -80,7 +80,7 @@ fn start(dir: &Path) -> Result<()> {
     let filter = EnvFilter::try_from_env("LAURA_LOG")?;
     std::fs::create_dir_all(dir)?;
     let path = dir.join(format!("laura-{}.log", std::process::id()));
-    let file = std::fs::File::options()
+    let file = crate::platform::private_file()
         .create(true)
         .append(true)
         .open(path)?;

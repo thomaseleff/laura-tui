@@ -117,10 +117,16 @@ fn a_failed_start_records_chromes_output() -> Result<()> {
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.starts_with("chrome-"))
         })
-        .filter_map(|p| std::fs::read_to_string(p).ok())
-        .find(|log| log.contains(":ERROR:dbus/"))
+        .filter_map(|p| std::fs::read_to_string(&p).ok().map(|log| (p, log)))
+        .find(|(_, log)| log.contains(":ERROR:dbus/"))
         .expect("Chrome's log in the log folder");
-    assert!(kept.contains("--enable-logging=stderr"), "{kept}");
+    assert!(kept.1.contains("--enable-logging=stderr"), "{}", kept.1);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&kept.0)?.permissions().mode();
+        assert_eq!(mode & 0o777, 0o600, "{}", kept.0.display());
+    }
     Ok(())
 }
 
