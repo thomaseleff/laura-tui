@@ -35,7 +35,8 @@ pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
 /// The rig's init script, run before the page's own scripts:
 /// - each error, unhandled rejection and `console.error` of the page, in `window.__errors`;
 /// - the page's last 100 events, in `window.__events` as `<ms> <type> <detail>` lines, which
-///   `Client::until` prints on a timeout: the pointer, the keys, the window's focus, the frames'
+///   `Client::until` prints on a timeout: the pointer, the keys, the window's focus, each focus
+///   move with the element that had or gets the focus (`focusin`, `focusout`), the frames'
 ///   messages, the websocket's text frames both ways, each `ResizeObserver` callback with its
 ///   targets' sizes, and each error.
 const INIT: &str = "(() => {
@@ -55,6 +56,9 @@ const INIT: &str = "(() => {
     addEventListener(type, e => log(type, el(e.target) + (e.key ? ' ' + e.key : '')), true);
   for (const type of ['blur', 'focus'])
     addEventListener(type, e => e.target === window && log(type, el(document.activeElement)));
+  // Each focus move inside the page, from what to what (#305).
+  for (const type of ['focusin', 'focusout'])
+    addEventListener(type, e => log(type, el(e.target) + ' related ' + el(e.relatedTarget)), true);
   addEventListener('message', e => e.data?.laura && log('message', e.data.laura));
   // Each observer's callback, with its targets' sizes, so an error shows which loop it ends.
   const size = t => el(t) + '.' + t.className + ' ' + t.offsetWidth + 'x' + t.offsetHeight;
