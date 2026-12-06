@@ -103,7 +103,7 @@ pub struct Client {
     browser: Browser,
     session: String,
     /// The page's session and target messages from Chrome: what went wrong on the network, which
-    /// the page can't read (#296). See `Network`.
+    /// the page can't read (#296). See `Network`. `network`, and each poll of `until`, drain it.
     net: Receiver<Value>,
     network: RefCell<Network>,
 }
@@ -320,6 +320,8 @@ impl Client {
         let t0 = Instant::now();
         loop {
             r.pump();
+            // Drain `net`, so that Chrome's frame events don't pile up while a test passes.
+            self.network();
             let last = match self.eval(js) {
                 Ok(v)
                     if !matches!(&v, Value::Null | Value::Bool(false))
