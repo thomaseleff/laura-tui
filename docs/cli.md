@@ -285,7 +285,7 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`. `LAURA_LOG=1` is the same as `LAURA_LOG=info`.
 2. Optionally, set `LAURA_LOG_DIR` to the folder for the log. Without `LAURA_LOG_DIR`, Laura writes the log in `~/.laura/logs/`.
 
-Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder.
+Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser.
 
 Laura writes only its own events, never the events of the libraries that Laura uses.
 
@@ -295,9 +295,12 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 
 | Level | What Laura writes |
 |---|---|
-| `warn` | An error that ends a connection, a process or one of Laura's threads. |
+| `warn` | An error, and what Laura did instead: a connection or a thread that ends, a file that Laura can't write or delete, a reply that doesn't come. |
+| `info` | Laura's version and the command's verb or flag, when the log starts. |
 | `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. |
 | `trace` | Each message on a socket: its kind and its size, never its content or a token. |
+
+Laura writes nothing at `error`: Laura's errors are at `warn`.
 
 When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
 
