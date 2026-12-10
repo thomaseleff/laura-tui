@@ -541,7 +541,7 @@ fn chrome_command(
     cmd.arg("--use-mock-keychain");
     if logging {
         // Warnings and up: Chrome logs each line of a page's console at INFO, with the page's URL,
-        // which can hold the web app's token.
+        // which can hold a secret, such as the web app's token in the client tests.
         cmd.args(["--enable-logging=stderr", "--v=0", "--log-level=1"]);
     }
     // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
@@ -852,7 +852,7 @@ fn route(routes: &Mutex<Routes>, v: Value) {
         id = v["id"].as_u64(),
         method = v["method"].as_str(),
         session = v["sessionId"].as_str(),
-        // A page, a worker or a service worker, with no URL, which can hold the web app's token.
+        // A page, a worker or a service worker, with no URL, which can hold a secret.
         target_type = v["params"]["targetInfo"]["type"].as_str(),
         error = v.get("error").map(|e| e["message"].to_string()),
         "from Chrome"
