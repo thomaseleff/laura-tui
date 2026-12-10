@@ -39,6 +39,11 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
+    // The URL holds the token, so Chrome's log holds the token unless Laura drops a page's console.
+    // shortcut: no reply orders Chrome's log write; a late write passes the check falsely, so the
+    // steps below run before the check reads the log.
+    c.eval("console.log('token check', location.href)")
+        .map_err(anyhow::Error::msg)?;
     // Before the page's 100 events roll past its socket's first records.
     let events = c.events();
     assert!(
