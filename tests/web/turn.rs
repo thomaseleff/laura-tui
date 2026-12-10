@@ -1,7 +1,7 @@
 //! The agent's turn from the `laura` plugin's hooks (`laura hook`): Laura holds an inline review, a
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
-//! after the prompt; the end of another tool doesn't end the prompt; the user's keystrokes in the
-//! shell move the turn on; a new session and the
+//! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
+//! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
 //! agent's exit forget the turn; a hook from another session changes nothing.
 
 use laura::tab::held_notice;
@@ -11,10 +11,29 @@ use super::*;
 /// `laura hook` with `event` from `session`; it prints nothing and exits 0.
 #[track_caller]
 fn hook(rig: &mut Rig, event: &str, session: &str) {
-    let json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
+    hook_on(rig, event, session, json!({}));
+}
+
+/// `laura hook` with `event` from `session`, about the call in `fields` (`bash`, `question`).
+#[track_caller]
+fn hook_on(rig: &mut Rig, event: &str, session: &str, fields: Value) {
+    let mut json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
+    json.as_object_mut()
+        .expect("a JSON object")
+        .extend(fields.as_object().expect("a JSON object").clone());
     let out = rig.hook(&json.to_string());
     assert!(out.status.success(), "laura hook {event} failed");
     assert!(out.stdout.is_empty(), "laura hook printed {:?}", out.stdout);
+}
+
+/// The fields of a hook about the agent's Bash call that runs `command`.
+fn bash(command: &str) -> Value {
+    json!({"tool_name": "Bash", "tool_input": {"command": command, "description": "Run it"}})
+}
+
+/// The fields of a hook about the question `id` from the MCP server `server`.
+fn question(server: &str, id: &str) -> Value {
+    json!({"mcp_server_name": server, "elicitation_id": id})
 }
 
 /// A workspace whose agent `claude` ran `ready --session <session>`, with a file pane (`1`) that
@@ -70,10 +89,11 @@ fn a_permission_prompt_holds_the_inline_review() -> Result<()> {
 #[test]
 fn a_tool_that_ends_during_a_prompt_keeps_the_hold() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-parallel")?;
-    hook(&mut rig, "PermissionRequest", &name);
-    // The agent runs tools in parallel: these hooks may end another tool than the prompt's.
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
+    // The agent runs tools in parallel: these hooks end other calls than the prompt's.
+    hook_on(&mut rig, "PostToolUse", &name, bash("ls"));
+    hook_on(&mut rig, "ElicitationResult", &name, question("other", "1"));
     hook(&mut rig, "PostToolUse", &name);
-    hook(&mut rig, "ElicitationResult", &name);
 
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["text"], held_notice("claude"), "{acted}");
@@ -83,13 +103,53 @@ fn a_tool_that_ends_during_a_prompt_keeps_the_hold() -> Result<()> {
         "Laura pasted while the agent asked"
     );
 
-    type_in(&mut ws, 0, b"\r")?;
-    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
-    hook(&mut rig, "PostToolUse", &name);
+    // The user said "Yes", and the asked call failed.
+    hook_on(&mut rig, "PostToolUseFailure", &name, bash("cargo test"));
     layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+#[test]
+fn another_hook_that_allows_the_tool_ends_the_prompt() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-allowed")?;
+    // Laura's hook runs even when another hook allows the tool, and no prompt shows.
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+#[test]
+fn allow_all_with_shift_tab_ends_the_prompt() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-shift-tab")?;
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    // `Shift+Tab` picks "Yes, allow all edits during this session": the call's end ends the prompt.
+    type_in(&mut ws, 0, b"\x1b[Z")?;
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["text"], held_notice("claude"), "{acted}");
+
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+#[test]
+fn the_answered_question_ends_the_prompt() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-question")?;
+    hook_on(&mut rig, "Elicitation", &name, question("s", "1"));
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    hook_on(&mut rig, "ElicitationResult", &name, question("s", "1"));
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
     Ok(())
 }
 

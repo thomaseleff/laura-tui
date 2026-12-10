@@ -7,6 +7,9 @@
     "PostToolUse": [
       { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
     ],
+    "PostToolUseFailure": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
+    ],
     "Elicitation": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],

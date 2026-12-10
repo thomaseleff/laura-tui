@@ -512,17 +512,33 @@ fn hook() {
     }
 }
 
-/// The hook's `hook_event_name` and `session_id`, from its JSON on stdin.
+/// The hook's `hook_event_name`, `session_id` and call, from its JSON on stdin. The call hashes
+/// the tool's name and input, or the question's server and id: `PermissionRequest` has no
+/// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
 fn hook_message() -> Result<Message> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     #[derive(serde::Deserialize)]
     struct Hook {
         hook_event_name: String,
         session_id: Option<String>,
+        tool_name: Option<String>,
+        tool_input: Option<serde_json::Value>,
+        mcp_server_name: Option<String>,
+        elicitation_id: Option<serde_json::Value>,
     }
     let hook: Hook = serde_json::from_reader(std::io::stdin())?;
+    let call = (hook.tool_name.is_some() || hook.mcp_server_name.is_some()).then(|| {
+        let mut h = DefaultHasher::new();
+        hook.tool_name.hash(&mut h);
+        hook.tool_input.map(|v| v.to_string()).hash(&mut h);
+        hook.mcp_server_name.hash(&mut h);
+        hook.elicitation_id.map(|v| v.to_string()).hash(&mut h);
+        h.finish()
+    });
     Ok(Message::Hook {
         event: hook.hook_event_name,
         session: hook.session_id,
+        call,
     })
 }
 

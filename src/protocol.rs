@@ -170,12 +170,14 @@ pub enum Message {
     /// History; the TUI shows their first line as a notice.
     Say { body: String },
     /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
-    /// `session_id`. Laura keeps the agent's turn from it, for the shell button and the hold on a
+    /// `session_id`, `call` a hash of the tool call or the question it is about. Laura keeps the agent's turn from it, for the shell button and the hold on a
     /// paste; `serve` forwards it apart from the other requests, so it never waits for the user.
     Hook {
         event: String,
         #[serde(default)]
         session: Option<String>,
+        #[serde(default)]
+        call: Option<u64>,
     },
     /// Reserved re-render nudge; not yet emitted.
     Update { path: String },

@@ -646,14 +646,14 @@ impl Tab {
 
     /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
     /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
-    pub(super) fn hook(&mut self, event: &str, session: Option<&str>) {
+    pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
         let ours = self
             .journal
             .as_ref()
             .zip(session)
             .is_some_and(|(j, s)| j.path() == session_path(s));
         if ours {
-            self.turn.hook(event);
+            self.turn.hook(event, call);
         }
     }
 

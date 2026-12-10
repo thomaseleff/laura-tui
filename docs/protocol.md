@@ -512,6 +512,8 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dd>The hook's <code>hook_event_name</code>, such as <code>PermissionRequest</code>.</dd>
 <dt><code>session</code> · string | null · <em>default: <code>null</code></em></dt>
 <dd>The hook's <code>session_id</code>.</dd>
+<dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
+<dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
 </dl>
 
 </td>
@@ -522,7 +524,8 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 {
   "type": "hook",
   "event": "PermissionRequest",
-  "session": "&lt;session id&gt;"
+  "session": "&lt;session id&gt;",
+  "call": 1234567890
 }
 </pre>
 
@@ -542,11 +545,13 @@ Laura keeps the agent's turn from the hooks, and uses the turn only for what the
 | `event` | The agent's turn |
 |---|---|
 | `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
-| `UserPromptSubmit`, `PostToolUse`, `ElicitationResult` | works |
+| `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `ElicitationResult` | works |
 | `Stop` | waits at its prompt |
 | `SessionEnd` | Laura can't tell: the agent CLI ended |
 
-While a prompt waits, `PostToolUse` and `ElicitationResult` don't change the turn: the agent can run another tool at the same time, and the hook doesn't tell which tool it ends. Only the user's answer in the shell, `Stop` or `SessionEnd` ends the prompt.
+While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
+
+Laura can't see the prompt: `Enter` between the questions of a menu, or a digit in a prompt's text field, makes the turn unknown while the prompt still shows.
 
 Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
 
