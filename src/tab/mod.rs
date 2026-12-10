@@ -771,9 +771,14 @@ impl Tab {
         self.shell_gate().map_err(ShellShut::reply_notice)?;
         self.turn_gate()?;
         let bells = self.pty.bells();
-        // A `ready` that cleared the History drops the say, and the block names none.
-        let block = match at.and_then(|at| self.history.say_at(at)) {
-            Some(md) => format!("[laura reply · re: \"{}\"]\n{text}", panel::say_quote(md)),
+        // A `ready` that cleared the History drops the say, and the block names none; a say with
+        // no text, only code, has no quote to name it by.
+        let quote = at
+            .and_then(|at| self.history.say_at(at))
+            .map(panel::say_quote)
+            .filter(|q| !q.is_empty());
+        let block = match quote {
+            Some(q) => format!("[laura reply · re: \"{q}\"]\n{text}"),
             None => format!("[laura reply]\n{text}"),
         };
         let res = paste_into_shell(&self.pty, &block);

@@ -640,6 +640,19 @@ fn a_reply_quotes_its_say_in_short() -> Result<()> {
         screen.contains(&format!("re: \"{}…\"]", "é".repeat(60))),
         "{screen}"
     );
+    // A soft break joins the paragraph's lines, as the rendered say does.
+    let screen = reply_to("Done, the tests\npass.", "d", |at| at)?;
+    assert!(
+        screen.contains("re: \"Done, the tests pass.\"]"),
+        "{screen}"
+    );
+    // A nested list starts a line of its own.
+    let screen = reply_to("- Done:\n  - tests pass", "e", |at| at)?;
+    assert!(screen.contains("re: \"Done:…\"]"), "{screen}");
+    // A say with no text, only code, names no say.
+    let screen = reply_to("```sh\ncargo test\n```", "f", |at| at)?;
+    assert!(screen.contains("[laura reply]"), "{screen}");
+    assert!(!screen.contains("re: "), "{screen}");
     // With no say at `at`, as after a `ready` that cleared the History, the block names none.
     let screen = reply_to("Run the tests?", "c", |at| at + 1)?;
     assert!(screen.contains("[laura reply]"), "{screen}");

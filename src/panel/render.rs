@@ -840,9 +840,10 @@ pub fn markdown_text(md: &str) -> String {
             Event::Text(t) | Event::Code(t) | Event::InlineMath(t) | Event::DisplayMath(t) => {
                 out.push_str(&t)
             }
-            Event::End(TagEnd::TableCell) => out.push(' '),
-            Event::SoftBreak
-            | Event::HardBreak
+            Event::End(TagEnd::TableCell) | Event::SoftBreak => out.push(' '),
+            // A nested list starts inside its parent item, before the item ends.
+            Event::Start(Tag::List(_)) if !out.is_empty() && !out.ends_with('\n') => out.push('\n'),
+            Event::HardBreak
             | Event::End(
                 TagEnd::Paragraph
                 | TagEnd::Heading(_)

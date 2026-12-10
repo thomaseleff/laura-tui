@@ -154,7 +154,7 @@ In the web app, the user can also answer your `laura say` in the Reply field und
 /yes, and add the changelog line
 ```
 
-When the say is no longer in the History, because a `laura ready` cleared the History, the first line is `[laura reply]`.
+When the say has no text to quote, because the say holds only a code block, or when the say is no longer in the History, because a `laura ready` cleared the History, the first line is `[laura reply]`.
 
 To reply in a thread on a browser pane, run `laura comment '<selector>' "…" --pane <id>` with the selector from the block. The element must be on the page that the pane shows now. [Browser panes](cli.md#browser-panes) lists the errors.
 
