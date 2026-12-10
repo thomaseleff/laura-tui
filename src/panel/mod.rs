@@ -801,22 +801,21 @@ impl Panel {
                 out.push_str(&format!("{}\n", anchor.row()));
             } else {
                 // Raw source line, not the rendered row: a table/list thread carries `| c | 3 |`, not box glyphs.
+                // In short: the agent finds the line by its number, and a minified line can be 100 KB (#332).
                 match self.source_lines.get(a) {
-                    Some(text) => out.push_str(&format!("{hdr}  {text}\n")),
+                    Some(text) => out.push_str(&format!("{hdr}  {}\n", quote(text))),
                     None => out.push_str(&format!("{hdr}\n")),
                 }
             }
             for note in t.notes() {
-                let label = match &note.author {
-                    Author::User => "user",
-                    Author::Agent(n) => n.as_str(),
-                };
+                // The agent wrote its comment and can read it whole in its journal (#332).
+                if let Author::Agent(n) = &note.author {
+                    out.push_str(&format!("      > [{n}] {}\n", quote(&note.body)));
+                    continue;
+                }
                 // Quote every line, or the agent reads a multi-line comment's tail as outside the thread (#92).
                 let mut lines = note.body.lines();
-                out.push_str(&format!(
-                    "      > [{label}] {}\n",
-                    lines.next().unwrap_or("")
-                ));
+                out.push_str(&format!("      > [user] {}\n", lines.next().unwrap_or("")));
                 for l in lines {
                     out.push_str(&format!("      > {l}\n"));
                 }
