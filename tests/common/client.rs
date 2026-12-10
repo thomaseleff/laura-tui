@@ -1,6 +1,7 @@
-//! The client tests' rig (#228): the web app's own page in a headless Chrome of the test's, so a
-//! test presses the user's keys and reads what the web app shows. The page is the workspace's only
-//! view: a second view would take the workspace over. Included with `#[path]` by `tests/client.rs`.
+//! The client tests' rig (#228): a page of Laura's in a headless Chrome of the test's, so a test
+//! presses the user's keys and reads what the page shows: the web app, which is the workspace's
+//! only view (a second view would take the workspace over), or the Laura server's page. Included
+//! with `#[path]` by `tests/client.rs` and `tests/serve.rs`.
 //!
 //! The rig's JS reads the client's top-level names: see the note at the end of `state.js`.
 
@@ -98,7 +99,7 @@ const PAINTED: &str = "layout !== null && document.getElementById('p0') !== null
 pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
   return Array.from({length: b.length}, (_, i) => b.getLine(i).translateToString(true)); })()";
 
-/// The web app's page in a headless Chrome. Drop kills Chrome and deletes its profile.
+/// A page of Laura's in a headless Chrome. Drop kills Chrome and deletes its profile.
 pub struct Client {
     browser: Browser,
     session: String,
@@ -285,7 +286,7 @@ impl Client {
             "Page.addScriptToEvaluateOnNewDocument",
             json!({"source": INIT}),
         );
-        // No wait for the reply: Laura serves the page only while the rig pumps.
+        // No wait for the reply: a workspace serves its page only while the rig pumps.
         c.browser
             .cdp
             .send("Page.navigate", json!({"url": url}), Some(&c.session));
