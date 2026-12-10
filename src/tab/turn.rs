@@ -16,7 +16,8 @@ pub(crate) enum Turn {
     #[default]
     Unknown,
     Working,
-    /// A permission prompt or a question waits in the shell.
+    /// A permission prompt or a question waits in the shell. Only the user's keystroke in the
+    /// shell, `Stop` or `SessionEnd` ends it.
     Asking,
     Idle,
 }
@@ -25,6 +26,9 @@ impl Turn {
     /// The hook `event` (its `hook_event_name`) came from the agent's session.
     pub(super) fn hook(&mut self, event: &str) {
         *self = match event {
+            // `PermissionRequest` has no `tool_use_id`, so the end of a tool that runs in parallel
+            // can't tell which prompt it answers: only the user's answer ends the prompt.
+            "PostToolUse" | "ElicitationResult" if self.asking() => return,
             "PermissionRequest" | "Elicitation" => Turn::Asking,
             "UserPromptSubmit" | "PostToolUse" | "ElicitationResult" => Turn::Working,
             "Stop" => Turn::Idle,

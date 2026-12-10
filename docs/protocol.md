@@ -546,6 +546,8 @@ Laura keeps the agent's turn from the hooks, and uses the turn only for what the
 | `Stop` | waits at its prompt |
 | `SessionEnd` | Laura can't tell: the agent CLI ended |
 
+While a prompt waits, `PostToolUse` and `ElicitationResult` don't change the turn: the agent can run another tool at the same time, and the hook doesn't tell which tool it ends. Only the user's answer in the shell, `Stop` or `SessionEnd` ends the prompt.
+
 Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
 
 - `Esc` ends the turn.

@@ -1,6 +1,7 @@
 //! The agent's turn from the `laura` plugin's hooks (`laura hook`): Laura holds an inline review, a
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
-//! after the prompt; the user's keystrokes in the shell move the turn on; a new session and the
+//! after the prompt; the end of another tool doesn't end the prompt; the user's keystrokes in the
+//! shell move the turn on; a new session and the
 //! agent's exit forget the turn; a hook from another session changes nothing.
 
 use laura::tab::held_notice;
@@ -60,6 +61,32 @@ fn a_permission_prompt_holds_the_inline_review() -> Result<()> {
     assert_eq!(rig.tab.panels[&1].thread_count(), 1, "the thread stays");
 
     hook(&mut rig, "Stop", &name);
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+#[test]
+fn a_tool_that_ends_during_a_prompt_keeps_the_hold() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-parallel")?;
+    hook(&mut rig, "PermissionRequest", &name);
+    // The agent runs tools in parallel: these hooks may end another tool than the prompt's.
+    hook(&mut rig, "PostToolUse", &name);
+    hook(&mut rig, "ElicitationResult", &name);
+
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["text"], held_notice("claude"), "{acted}");
+    rig.idle(&mut ws, 5);
+    assert!(
+        !shell_has_review(&rig),
+        "Laura pasted while the agent asked"
+    );
+
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
+    hook(&mut rig, "PostToolUse", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
