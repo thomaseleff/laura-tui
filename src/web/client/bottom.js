@@ -179,6 +179,9 @@ export function paintShellButton() {
   b.classList.toggle("ask", askSay);
   b.classList.toggle("working", working);
   $("sayc").querySelector(".reply").hidden = !html || folded || ask;
+  // `Ctrl+Enter` keeps the focus on the panes only while a hook tells the turn (`Tab::can_stay`).
+  $("sayc").querySelector(".stay").hidden = !layout.stay;
+  $("sayc").querySelector(".nostay").hidden = layout.stay;
   b.classList.toggle("open", open);
   b.classList.toggle("wait", wait);
   b.querySelector(".say").hidden = !wait;
@@ -227,17 +230,27 @@ $("reply").addEventListener("mousedown", e => draft() && (e.preventDefault(), fo
 // The hint line names the field's keystrokes while the field has them.
 $("reply").addEventListener("focus", () => paintHint());
 $("reply").addEventListener("blur", () => paintHint());
+// The field grows with its lines; its CSS caps the height.
+const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight}px`));
+$("reply").addEventListener("input", e => fitReply(e.target));
 
-// The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it. A
-// failed write keeps the text, and an empty field sends nothing. Until Laura answers a reply, a
-// second `Enter` sends nothing; a close empties `acts`, so a dropped reply doesn't lock the field.
+// The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it;
+// `stay` (`Ctrl+Enter`) keeps the focus on the panes. A failed write keeps the text, and an empty
+// field sends nothing. Until Laura answers a reply, a second `Enter` sends nothing; a close empties
+// `acts`, so a dropped reply doesn't lock the field.
 let replying = null;
-export function sendReply() {
+export function sendReply(stay) {
   const f = $("reply"), text = f.value;
   if (!text.trim() || acts.some(a => a.then === replying)) return;
-  // Text typed before Laura's answer stays.
-  replying = r => r.ok && f.value === text && (f.value = "");
-  act({ act: "reply", text }, replying);
+  replying = r => {
+    if (!r.ok) return;
+    // Text typed before Laura's answer stays.
+    if (f.value === text) (f.value = ""), fitReply(f);
+    // A sent reply ends the say, which hides the field: the focus follows Laura's.
+    f.blur();
+    followFocus(true);
+  };
+  act({ act: "reply", text, after: stay ? "stay" : "shell" }, replying);
 }
 
 // The dot pulses for a second after each of the shell's frames, while no hook tells the agent's turn.

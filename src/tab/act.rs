@@ -95,9 +95,14 @@ impl Tab {
             A::BeginComment { pane } => return self.begin_comment(pane).map(Some),
             A::Comment { pane, line, text } => self.comment(pane, line, text)?,
             A::BeginReview { pane } => self.begin_review(pane)?,
-            A::Submit { pane, body } => self.submit(pane, &body)?,
-            A::SubmitThread { pane, line, text } => self.submit_thread(pane, line, text)?,
-            A::Reply { text } => self.reply(&text)?,
+            A::Submit { pane, body, after } => self.submit(pane, &body, after)?,
+            A::SubmitThread {
+                pane,
+                line,
+                text,
+                after,
+            } => self.submit_thread(pane, line, text, after)?,
+            A::Reply { text, after } => self.reply(&text, after)?,
             A::CancelDraft => self.close_draft(),
             A::Refresh { pane } if self.panels.get(&pane).is_some_and(|p| p.browser) => {
                 match self.browsers.get(&pane) {

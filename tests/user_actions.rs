@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use laura::tab::{
-    Draft, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_THREADS,
-    Overlay,
+    After, Draft, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN,
+    NO_THREADS, Overlay,
 };
 use laura::{Rect, Tab, UserAction};
 
@@ -268,6 +268,7 @@ fn submit_writes_the_inline_review_into_the_shell() -> Result<()> {
     let submit = || UserAction::Submit {
         pane: 1,
         body: "overall".into(),
+        after: After::Shell,
     };
     let begin = || UserAction::BeginReview { pane: 1 };
     assert_eq!(tab.act(begin()), Err(NO_THREADS.into()));
@@ -299,6 +300,7 @@ fn each_inline_review_names_its_pane() -> Result<()> {
     tab.act(UserAction::Submit {
         pane: 2,
         body: String::new(),
+        after: After::Shell,
     })?;
     drain_until(&mut tab, "pane #2 in the header", |t| {
         shell_text(t).contains("[laura review · pane #2 · ")

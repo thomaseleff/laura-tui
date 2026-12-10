@@ -2485,6 +2485,130 @@ fn an_editor_pane_keeps_its_size_after_a_keyboard_step() -> Result<()> {
     Ok(())
 }
 
+/// Once a hook tells the agent's turn, `Ctrl+Enter` sends to the agent and keeps the focus on the
+/// pane: from the Reply field, where `Shift+Enter` adds a line, the comment box and the review body.
+#[test]
+fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-stay-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let hook = |r: &mut Rig, event: &str| {
+        let json = json!({"hook_event_name": event, "session_id": session});
+        assert!(r.hook(&json.to_string()).status.success());
+    };
+    let stayed = |what: &str| {
+        format!(
+            "layout.focus === 1 && !layout.drawer_open && !acts.length \
+             && {SHELL_LINES}.some(l => l.includes('{what}'))"
+        )
+    };
+    hook(&mut r, "Stop");
+    r.drive(&["say", "Run the tests?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field, with Ctrl+Enter",
+        "layout.stay && layout.said && layout.focus === 1 && !acts.length \
+         && document.querySelector('#sayc .stay').checkVisibility() \
+         && !document.querySelector('#sayc .nostay').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus and hint",
+        "document.activeElement?.id === 'reply' \
+         && document.getElementById('hint').textContent.includes('Ctrl+Entersend')",
+    );
+    let one = c.until(
+        &mut r,
+        "the field's height",
+        "document.getElementById('reply').offsetHeight",
+    );
+    c.type_text("echo stay-one");
+    c.press(SHIFT_ENTER);
+    c.type_text("echo stay-two");
+    c.until(
+        &mut r,
+        "two lines in a taller field",
+        &format!(
+            "document.getElementById('reply').value === 'echo stay-one\\necho stay-two' \
+             && document.getElementById('reply').offsetHeight > {one}"
+        ),
+    );
+    c.press(CTRL_ENTER);
+    c.until(
+        &mut r,
+        "the reply in the shell, with the pane's focus",
+        &format!(
+            "{} && document.activeElement?.id !== 'reply' \
+             && document.getElementById('reply').value === ''",
+            stayed("stay-two")
+        ),
+    );
+    hook(&mut r, "UserPromptSubmit");
+    c.until(
+        &mut r,
+        "Working…",
+        "document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')",
+    );
+
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea')",
+    );
+    c.type_text("Stay thread");
+    c.press(CTRL_ENTER);
+    c.until(
+        &mut r,
+        "the one-thread inline review in the shell, with the pane's focus",
+        &format!(
+            "!document.querySelector('.draft textarea') && {}",
+            stayed("[user] Stay thread")
+        ),
+    );
+
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea')",
+    );
+    c.type_text("Stay comment");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the comment",
+        "!layout.draft && !acts.length && !document.querySelector('.draft textarea')",
+    );
+    c.press(SHIFT_S);
+    c.until(
+        &mut r,
+        "the review body, with Ctrl+Enter",
+        "document.activeElement?.matches('.pop.review textarea') \
+         && document.getElementById('hint').textContent.includes('submit and show the shell')",
+    );
+    c.type_text("Stay body");
+    c.press(CTRL_ENTER);
+    c.until(
+        &mut r,
+        "the inline review in the shell, with the pane's focus",
+        &format!(
+            "!document.querySelector('.pop.review textarea') && {}",
+            stayed("Stay body")
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
 /// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
 /// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.

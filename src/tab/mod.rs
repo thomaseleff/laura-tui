@@ -146,6 +146,16 @@ impl From<&str> for Error {
     }
 }
 
+/// Where the focus goes after the user sends text to the agent: `Enter` moves it to the shell,
+/// `Ctrl+Enter` keeps it on the panes (`Tab::stays`).
+#[derive(Deserialize, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum After {
+    #[default]
+    Shell,
+    Stay,
+}
+
 /// What the user did. Never a protocol `Message`: the agent can't send one. The web app sends
 /// these as JSON, `{"act":"move_cursor","pane":1,"delta":-1}`.
 #[derive(Deserialize)]
@@ -202,6 +212,8 @@ pub enum UserAction {
     Submit {
         pane: PaneId,
         body: String,
+        #[serde(default)]
+        after: After,
     },
     /// `Ctrl+Enter` in the comment box: the comment, then its thread alone as an inline review
     /// (`Tab::submit_thread`). The TUI never sends it.
@@ -209,10 +221,14 @@ pub enum UserAction {
         pane: PaneId,
         line: u32,
         text: String,
+        #[serde(default)]
+        after: After,
     },
     /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
     Reply {
         text: String,
+        #[serde(default)]
+        after: After,
     },
     /// `Esc` on the draft.
     CancelDraft,
@@ -662,10 +678,21 @@ impl Tab {
         self.turn
     }
 
+    /// A send may keep the focus on the panes only while a hook tells the turn: without hooks,
+    /// the user goes to the shell to see what the paste did. The layout frame's `stay`.
+    pub(crate) fn can_stay(&self) -> bool {
+        self.turn != turn::Turn::Unknown
+    }
+
+    /// A send with `after` keeps the focus where it is (`Ctrl+Enter`, `can_stay`).
+    fn stays(&self, after: After) -> bool {
+        after == After::Stay && self.can_stay()
+    }
+
     /// `Shift+S` → `Enter`: write pane `pane`'s inline review with `body` into the shell and
-    /// journal it. A sent review closes the draft and returns focus to the shell, and an editor
-    /// pane to its editor view; a failed one keeps the threads and the draft for a retry.
-    fn submit(&mut self, pane: PaneId, body: &str) -> Result<(), Error> {
+    /// journal it. A sent review closes the draft, returns an editor pane to its editor view, and
+    /// moves the focus as `after` says; a failed one keeps the threads and the draft for a retry.
+    fn submit(&mut self, pane: PaneId, body: &str, after: After) -> Result<(), Error> {
         self.review_gate(pane)?;
         self.turn_gate()?;
         let bells = self.pty.bells();
@@ -686,7 +713,7 @@ impl Tab {
         });
         // The cause is in the journal; the notice stays fixed.
         res.map_err(|_| Error::SubmitFailed)?;
-        self.submitted(pane, bells);
+        self.submitted(pane, bells, after);
         Ok(())
     }
 
@@ -694,7 +721,13 @@ impl Tab {
     /// that line's thread alone written into the shell as an inline review; the pane keeps its
     /// other threads. A failed one keeps the comment in its thread and the draft, so a retry edits
     /// the same comment.
-    fn submit_thread(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
+    fn submit_thread(
+        &mut self,
+        pane: PaneId,
+        line: u32,
+        text: String,
+        after: After,
+    ) -> Result<(), Error> {
         if text.trim().is_empty() {
             return Err(NO_THREADS.into());
         }
@@ -719,14 +752,14 @@ impl Tab {
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         res.map_err(|_| Error::ThreadFailed)?;
-        self.submitted(pane, bells);
+        self.submitted(pane, bells, after);
         Ok(())
     }
 
     /// The Reply field under a say: `text` written into the shell as an inline review is, and
-    /// journaled. A sent reply opens the drawer on the shell, where the agent answers; an empty
-    /// one writes nothing.
-    fn reply(&mut self, text: &str) -> Result<(), Error> {
+    /// journaled. A sent reply opens the drawer on the shell, where the agent answers, unless it
+    /// stays (`after`); an empty one writes nothing.
+    fn reply(&mut self, text: &str, after: After) -> Result<(), Error> {
         if text.trim().is_empty() {
             return Ok(());
         }
@@ -739,6 +772,10 @@ impl Tab {
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         res.map_err(|_| REPLY_FAILED)?;
+        if self.stays(after) {
+            self.wait.answered(bells);
+            return Ok(());
+        }
         // Before `answered`, which ends the say that opens the drawer on the shell.
         self.focus_by_user(PTY_PANE)?;
         self.answered(bells);
@@ -746,15 +783,20 @@ impl Tab {
     }
 
     /// After pane `pane`'s sent inline review: an editor pane back to its editor view once no
-    /// thread is left, the focus to the shell, the draft closed, and the wait answered as of
-    /// `bells`.
-    fn submitted(&mut self, pane: PaneId, bells: u64) {
+    /// thread is left, the draft closed, and the wait answered as of `bells`. Unless it stays
+    /// (`after`), the focus goes to the shell and the drawer opens.
+    fn submitted(&mut self, pane: PaneId, bells: u64, after: After) {
         let left = self.panels.get(&pane).is_some_and(|p| p.thread_count() > 0);
         if let Some(e) = self.editors.get_mut(&pane).filter(|_| !left) {
             e.editor_view = true;
         }
-        self.focus = PTY_PANE;
         self.close_draft();
+        if self.stays(after) {
+            // The drawer stays as it is, also minimized over the start canvas.
+            self.wait.answered(bells);
+            return;
+        }
+        self.focus = PTY_PANE;
         self.answered(bells);
     }
 

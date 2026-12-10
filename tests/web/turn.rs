@@ -237,3 +237,63 @@ fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
     assert!(!shell_has_review(&rig));
     Ok(())
 }
+
+#[test]
+fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-stay")?;
+    let stay = |a: Value| {
+        let mut a = a;
+        a["after"] = json!("stay");
+        a
+    };
+    // No hook yet: Laura can't tell what the paste did, so `Ctrl+Enter` goes to the shell as `Enter`.
+    layout_when(&mut rig, &mut ws, "no stay", |l| l["stay"] == false);
+    let acted = rig.act(
+        &mut ws,
+        stay(json!({"act": "reply", "text": "echo unknown-reply"})),
+    );
+    assert_eq!(acted["ok"], true, "{acted}");
+    assert_eq!(rig.tab.focus, 0, "the reply moved the focus to the shell");
+    rig.shell_shows("unknown-reply");
+
+    hook(&mut rig, "Stop", &name);
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    layout_when(&mut rig, &mut ws, "stay", |l| l["stay"] == true);
+    rig.drive(&["say", "Go?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    let acted = rig.act(
+        &mut ws,
+        stay(json!({"act": "reply", "text": "echo stay-reply"})),
+    );
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("stay-reply");
+    layout_when(
+        &mut rig,
+        &mut ws,
+        "the pane's focus, the drawer closed, the say ended",
+        |l| l["focus"] == 1 && l["drawer_open"] == false && l["said"] == false,
+    );
+
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
+    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    let thread = json!({"act": "submit_thread", "pane": 1, "line": 4, "text": "now"});
+    let acted = rig.act(&mut ws, stay(thread));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    assert_eq!(rig.tab.focus, 1, "the thread kept the pane's focus");
+    assert!(rig.tab.draft().is_none(), "the comment box closed");
+
+    rig.act(&mut ws, json!({"act": "begin_review", "pane": 1}));
+    let review = json!({"act": "submit", "pane": 1, "body": "overall stays"});
+    let acted = rig.act(&mut ws, stay(review));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("overall stays");
+    assert!(rig.tab.draft().is_none(), "the review body closed");
+    layout_when(
+        &mut rig,
+        &mut ws,
+        "the pane's focus, the drawer closed",
+        |l| l["focus"] == 1 && l["drawer_open"] == false,
+    );
+    Ok(())
+}

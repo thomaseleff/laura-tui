@@ -370,6 +370,14 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             }
             return v;
         }
+        // `Ctrl+Enter` keeps the focus on the pane only while a hook tells the turn.
+        Hint::Review if tab.web && tab.can_stay() => vec![
+            ("", "Review body"),
+            ("Ctrl+Enter", "submit"),
+            ("Enter", "submit and show the shell"),
+            (newline, "new line"),
+            ("Esc", "cancel"),
+        ],
         Hint::Review => vec![
             ("", "Review body"),
             ("Enter", "submit"),
@@ -429,7 +437,19 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::BrowserUrl => vec![("", "Type a URL"), ("Enter", "go"), ("Esc", "cancel")],
         Hint::BrowserDialog => vec![("", "The page asks"), ("Enter", "OK"), ("Esc", "cancel")],
         Hint::BrowserLeave => vec![("", "The page asks"), ("Enter", "leave"), ("Esc", "stay")],
-        Hint::Reply => vec![("Enter", "submit"), ("Esc", "fold the say")],
+        // Beside the say's card the hint line keeps the first pairs that fit, and the field's
+        // label already names the send keys.
+        Hint::Reply if tab.can_stay() => vec![
+            ("Ctrl+Enter", "send"),
+            ("Esc", "fold the say"),
+            ("Enter", "send and show the shell"),
+            (newline, "new line"),
+        ],
+        Hint::Reply => vec![
+            ("Enter", "send"),
+            ("Esc", "fold the say"),
+            (newline, "new line"),
+        ],
         Hint::Pane if !pty => [
             vec![("↑ ↓", "move")],
             when(tab.agent || tab.web, vec![("c", "comment")]),

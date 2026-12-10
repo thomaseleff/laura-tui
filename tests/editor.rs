@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use assert_cmd::Command;
 use laura::protocol::PTY_PANE;
-use laura::tab::{NO_SHELL, REPLY_NO_SHELL, SHELL_EXITED};
+use laura::tab::{After, NO_SHELL, REPLY_NO_SHELL, SHELL_EXITED};
 use laura::{Rect, Tab, UserAction};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`, and a real `nvim` keeps its
@@ -559,11 +559,13 @@ fn the_shell_exit_waits_for_unsaved_edits() -> Result<()> {
     let submit = UserAction::Submit {
         pane: 2,
         body: String::new(),
+        after: After::Shell,
     };
     assert_eq!(tab.act(submit), Err(NO_SHELL.into()));
     assert_eq!(tab.panels[&2].thread_count(), 1);
     let reply = UserAction::Reply {
         text: "too late".into(),
+        after: After::Shell,
     };
     assert_eq!(tab.act(reply), Err(REPLY_NO_SHELL.into()));
     std::fs::remove_file(dirty(2))?;
@@ -687,6 +689,7 @@ fn submit_in_the_file_view_returns_to_neovim() -> Result<()> {
     let submit = UserAction::Submit {
         pane: 1,
         body: String::new(),
+        after: After::Shell,
     };
     assert_eq!(tab.act(submit), Ok(None));
     assert_eq!(tab.focus, 0);
@@ -717,6 +720,7 @@ fn ctrl_enter_keeps_the_file_view_while_threads_remain() -> Result<()> {
         pane: 1,
         line,
         text: "and this".into(),
+        after: After::Shell,
     };
     assert_eq!(tab.act(thread(2)), Ok(None));
     assert!(!tab.editors[&1].editor_view);
@@ -810,6 +814,7 @@ fn threads_are_pushed_to_neovim() -> Result<()> {
     let submit = UserAction::Submit {
         pane: 1,
         body: String::new(),
+        after: After::Shell,
     };
     assert_eq!(tab.act(submit), Ok(None));
     let comment = pushed(&tab, &["check this"]).unwrap();

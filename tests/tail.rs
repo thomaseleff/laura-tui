@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use assert_cmd::Command;
-use laura::tab::UserAction;
+use laura::tab::{After, UserAction};
 use laura::{PaneId, Rect, Tab};
 
 /// Journal into `target/tmp/.laura`, not the real `~/.laura`, and drop an enclosing Laura's spool dir.
@@ -369,6 +369,7 @@ fn a_submit_ends_the_freeze_on_a_paused_pane() -> Result<()> {
     tab.act(UserAction::Submit {
         pane: id,
         body: String::new(),
+        after: After::Shell,
     })
     .map_err(anyhow::Error::msg)?;
     tab.drain(Rect::new(0, 0, 120, 40));
