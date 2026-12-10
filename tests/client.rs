@@ -2609,6 +2609,35 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     Ok(())
 }
 
+/// In a narrow window, the Reply field's keystrokes move under the field, so the field keeps the
+/// width to type in.
+#[test]
+fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-narrow-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.resize(400, 800);
+    r.drive(&["say", "Run the tests?"]);
+    c.until(
+        &mut r,
+        "a Reply field wider than 100px, with its keystrokes inside the field's row",
+        "layout.stay && layout.said \
+         && document.querySelector('#sayc .stay').checkVisibility() \
+         && document.getElementById('reply').getBoundingClientRect().width > 100 \
+         && document.querySelector('#sayc .reply .keys').getBoundingClientRect().right \
+            <= document.querySelector('#sayc .reply').getBoundingClientRect().right",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
 /// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
 /// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.
