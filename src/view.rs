@@ -573,9 +573,12 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         ("Esc", "Cancel"),
     ];
     if web {
-        typing.insert(
-            2,
-            ("Ctrl+Enter", "Add the comment and submit its thread now"),
+        typing.splice(
+            2..2,
+            [
+                ("Ctrl+Enter", "Add the comment and submit its thread now"),
+                ("Ctrl+Enter", "Submit the review body and stay on the pane"),
+            ],
         );
     } else {
         // The browser's text box moves and deletes on its own.
@@ -656,6 +659,15 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 "On a focused line: move the line 5%, or give the size back to Laura",
             ),
         );
+        groups.push((
+            "In the Reply field under a say",
+            vec![
+                ("Ctrl+Enter", "Send and stay on the pane"),
+                ("Enter", "Send and show the shell"),
+                ("Shift+Enter", "New line"),
+                ("Esc", "Fold the say"),
+            ],
+        ));
         groups.push((
             "Comment mode on an HTML page",
             vec![
