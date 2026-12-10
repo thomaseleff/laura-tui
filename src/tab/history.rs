@@ -188,9 +188,10 @@ impl History {
         })
     }
 
-    /// The say whose row has the time `at`, which the web app sends with a reply.
+    /// The say whose row has the time `at`, which the web app sends with a reply. Two says in one
+    /// millisecond share `at`: the newest wins, as the web app's `latestSay` picks it.
     pub(super) fn say_at(&self, at: u64) -> Option<&str> {
-        self.rows.iter().find_map(|r| match &r.entry {
+        self.rows.iter().rev().find_map(|r| match &r.entry {
             Entry::Say { body, .. } if r.at == at => Some(body.as_str()),
             _ => None,
         })
