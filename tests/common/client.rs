@@ -197,8 +197,8 @@ impl Network {
 
 impl Drop for Client {
     /// A failed test prints the page's load, its network's problems (`Network`), the page's errors
-    /// and last events (see `INIT`), also for a plain `assert!`. Each read returns a value on an
-    /// error, so the drop doesn't panic again.
+    /// and last events (see `INIT`), and on Windows the host's TCP connections (`tcp`), also for a
+    /// plain `assert!`. Each read returns a value on an error, so the drop doesn't panic again.
     fn drop(&mut self) {
         if std::thread::panicking() {
             eprintln!(
@@ -209,7 +209,32 @@ impl Drop for Client {
                 self.errors(),
                 self.events()
             );
+            #[cfg(windows)]
+            eprintln!("the host's TCP connections on 127.0.0.1:\n{}", tcp());
         }
+    }
+}
+
+/// The host's TCP connections on 127.0.0.1, counted by state and owning process: #296's
+/// `net::ERR_NO_BUFFER_SPACE` points at a host that ran out of sockets. The error's text when
+/// PowerShell fails.
+#[cfg(windows)]
+fn tcp() -> String {
+    const SCRIPT: &str = "Get-NetTCPConnection \
+        | Where-Object { $_.LocalAddress -eq '127.0.0.1' -or $_.RemoteAddress -eq '127.0.0.1' } \
+        | Group-Object State, OwningProcess | Sort-Object Count -Descending \
+        | Format-Table Count, Name, @{n='Process'; e={(Get-Process -Id $_.Group[0].OwningProcess -ErrorAction SilentlyContinue).ProcessName}} -AutoSize \
+        | Out-String -Width 200";
+    match std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", SCRIPT])
+        .output()
+    {
+        Ok(o) => format!(
+            "{}{}",
+            String::from_utf8_lossy(&o.stdout),
+            String::from_utf8_lossy(&o.stderr)
+        ),
+        Err(e) => format!("PowerShell didn't run: {e}"),
     }
 }
 

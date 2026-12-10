@@ -852,6 +852,8 @@ fn route(routes: &Mutex<Routes>, v: Value) {
         id = v["id"].as_u64(),
         method = v["method"].as_str(),
         session = v["sessionId"].as_str(),
+        // A page, a worker or a service worker, with no URL, which can hold the web app's token.
+        target_type = v["params"]["targetInfo"]["type"].as_str(),
         error = v.get("error").map(|e| e["message"].to_string()),
         "from Chrome"
     );
