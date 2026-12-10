@@ -39,7 +39,7 @@ fn send_and_recv(args: &[&str]) -> Result<Message> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let seq = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!("laura-test-{}-{seq}.sock", std::process::id());
-    let (rx, _) = laura::protocol::serve(&name)?;
+    let (rx, _, _) = laura::protocol::serve(&name)?;
     let n = name.clone();
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let h = thread::spawn(move || {
@@ -474,5 +474,66 @@ fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
         left.contains(&"laura-2.log".into()) && left.contains(&"notes.log".into()),
         "{left:?}"
     );
+    Ok(())
+}
+
+/// Claude Code reads a `PermissionRequest` hook's output and exit code as an answer, so `laura
+/// hook` prints nothing and exits 0 outside a workspace, on a workspace that is gone, and on input
+/// it can't read.
+#[test]
+fn laura_hook_prints_nothing_and_exits_zero() -> Result<()> {
+    let event = r#"{"hook_event_name":"PermissionRequest","session_id":"s"}"#;
+    for (tab, stdin) in [
+        (None, event),
+        (None, "not json"),
+        (Some("laura-test-gone.sock"), event),
+        (Some("laura-test-gone.sock"), "not json"),
+    ] {
+        let mut cmd = Command::cargo_bin("laura")?;
+        cmd.arg("hook").env_remove("LAURA_TAB").write_stdin(stdin);
+        if let Some(tab) = tab {
+            cmd.env("LAURA_TAB", tab);
+        }
+        cmd.assert().success().stdout("");
+    }
+    Ok(())
+}
+
+/// An installed `laura` older than `laura hook` exits 2, which Claude Code reads as "deny" on a
+/// permission prompt and as "block" on `Stop`: each of the plugin's hooks exits 0 anyway.
+#[cfg(unix)]
+#[test]
+fn the_plugins_hooks_exit_zero_with_an_old_laura() -> Result<()> {
+    let hooks = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/plugins/laura/hooks/hooks.json"
+    ))?;
+    let hooks: serde_json::Value = serde_json::from_str(&hooks)?;
+    let commands: Vec<&str> = hooks["hooks"]
+        .as_object()
+        .expect("hooks.json has a hooks object")
+        .values()
+        .flat_map(|groups| groups.as_array().expect("each event lists its groups"))
+        .flat_map(|group| {
+            group["hooks"]
+                .as_array()
+                .expect("each group lists its hooks")
+        })
+        .map(|hook| hook["command"].as_str().expect("each hook is a command"))
+        .collect();
+    assert!(!commands.is_empty());
+
+    let bin = tempfile::tempdir()?;
+    common::write_script(&bin.path().join("laura"), "#!/bin/sh\nexit 2\n");
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH")?);
+    for command in commands {
+        let out = std::process::Command::new("sh")
+            .args(["-c", command])
+            .env("PATH", &path)
+            .stdin(Stdio::null())
+            .output()?;
+        assert!(out.status.success(), "{command}: {:?}", out.status);
+        assert!(out.stdout.is_empty(), "{command}: {:?}", out.stdout);
+    }
     Ok(())
 }

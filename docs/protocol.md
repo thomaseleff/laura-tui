@@ -499,6 +499,67 @@ Say something to the user. Laura journals the text as a `say` event, and the web
 
 A blank `body` returns the error `laura say needs a body`.
 
+### `hook`
+
+Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which sends this message. Laura answers `hook` at once, also while the user types a comment or a review body, because Claude Code waits for the hook to exit.
+
+<table class="proto">
+<tr>
+<td valign="top">
+
+<dl>
+<dt><code>event</code> · string · <strong>required</strong></dt>
+<dd>The hook's <code>hook_event_name</code>, such as <code>PermissionRequest</code>.</dd>
+<dt><code>session</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>The hook's <code>session_id</code>.</dd>
+<dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
+<dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
+</dl>
+
+</td>
+<td valign="top">
+
+<strong>Request</strong>
+<pre>
+{
+  "type": "hook",
+  "event": "PermissionRequest",
+  "session": "&lt;session id&gt;",
+  "call": 1234567890
+}
+</pre>
+
+<strong>Response</strong> · <code>ok</code>
+<pre>
+{
+  "type": "ok"
+}
+</pre>
+
+</td>
+</tr>
+</table>
+
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only when `session` matches the `session` of the latest [`ready`](#ready), so a `claude` that the agent runs in the shell doesn't change the turn. Laura journals no event for a `hook`.
+
+| `event` | The agent's turn |
+|---|---|
+| `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
+| `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `ElicitationResult` | works |
+| `Stop` | waits at its prompt |
+| `SessionEnd` | Laura can't tell: the agent CLI ended |
+
+While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
+
+Laura can't see the prompt: `Enter` between the questions of a menu, or a digit in a prompt's text field, makes the turn unknown while the prompt still shows.
+
+Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
+
+- `Esc` ends the turn.
+- `Enter`, a digit or `Ctrl+C` at a prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
+
+A `ready` with a new `session` also makes the turn unknown until the next hook.
+
 ### `update`
 
 Reserved for asking a file pane to reload. The `laura` CLI doesn't send `update` yet, and Laura answers it with `ok`.

@@ -219,6 +219,8 @@ enum Cmd {
         #[arg(long, default_value_t = 50)]
         ratio: u16,
     },
+    /// Report a Claude Code hook to the workspace (the laura plugin's hooks run it).
+    Hook,
 }
 
 /// A file pane's line (all digits), else a browser pane's CSS selector: no selector is all digits.
@@ -377,6 +379,10 @@ fn main() -> Result<()> {
             dir,
             ratio,
         }) => tail(title, follow, split, dir, ratio),
+        Some(Cmd::Hook) => {
+            hook();
+            Ok(())
+        }
         None if cli.tui => {
             let mut terminal = ratatui::init();
             abort_unguarded();
@@ -491,6 +497,49 @@ fn say_body(body: Option<String>) -> Result<String> {
         None => String::new(),
     };
     Ok(body.trim_end_matches(['\r', '\n']).to_string())
+}
+
+/// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
+/// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
+/// the exit code as an answer to the prompt.
+fn hook() {
+    let Ok(tab) = std::env::var("LAURA_TAB") else {
+        tracing::debug!("a hook outside a workspace");
+        return;
+    };
+    if let Err(e) = hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
+        tracing::warn!(error = %e, "the hook didn't reach the workspace");
+    }
+}
+
+/// The hook's `hook_event_name`, `session_id` and call, from its JSON on stdin. The call hashes
+/// the tool's name and input, or the question's server and id: `PermissionRequest` has no
+/// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
+fn hook_message() -> Result<Message> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    #[derive(serde::Deserialize)]
+    struct Hook {
+        hook_event_name: String,
+        session_id: Option<String>,
+        tool_name: Option<String>,
+        tool_input: Option<serde_json::Value>,
+        mcp_server_name: Option<String>,
+        elicitation_id: Option<serde_json::Value>,
+    }
+    let hook: Hook = serde_json::from_reader(std::io::stdin())?;
+    let call = (hook.tool_name.is_some() || hook.mcp_server_name.is_some()).then(|| {
+        let mut h = DefaultHasher::new();
+        hook.tool_name.hash(&mut h);
+        hook.tool_input.map(|v| v.to_string()).hash(&mut h);
+        hook.mcp_server_name.hash(&mut h);
+        hook.elicitation_id.map(|v| v.to_string()).hash(&mut h);
+        h.finish()
+    });
+    Ok(Message::Hook {
+        event: hook.hook_event_name,
+        session: hook.session_id,
+        call,
+    })
 }
 
 /// Send one request to the current workspace's socket ($LAURA_TAB) and print its response. Never touches ratatui.

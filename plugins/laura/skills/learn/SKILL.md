@@ -15,7 +15,7 @@ In a lesson, you **navigate**. Your partner is the driver and produces and edits
 All arguments are positional and optional: a **style** (`socratic` / `montessori` / `direct` / `gradual`), a **difficulty** (`beginner` / `intermediate` / `advanced` / `expert`), then the **prompt**. For example: `learn two-sum`, `learn socratic recursion`, `learn direct beginner 101 crash course on Rust`. Infer any omitted argument. An explicit argument always wins.
 
 **Rules**
-- **Run `laura ready --session "$YOUR_SESSION_ID" --agent <name>`** at the start. The lesson requires `laura ready`, so `retro` can measure this session. Use your *own* conversation id for `--session`, so the journal matches this chat 1:1. If `laura ready` fails, tell your partner you're not running in a Laura workspace and stop.
+- **Run `laura ready --session ${CLAUDE_SESSION_ID} --agent <name>`** at the start. The lesson requires `laura ready`, so `retro` can measure this session. Claude Code fills in `${CLAUDE_SESSION_ID}` with this chat's session id, so the journal matches this chat 1:1; in another agent CLI, pass your own conversation id. If `laura ready` fails, tell your partner you're not running in a Laura workspace and stop.
 - **Your partner sets the pace.** After each step, wait for `Next`. If your partner asks a question, answer it, stay on the step, and continue on `Next`.
 - **Journal what you noticed** as you go (see below).
 - **Let Laura tile.** With no split flags, Laura splits the newest pane and alternates the orientation (a dwindle), so you don't need to pass `--split`.

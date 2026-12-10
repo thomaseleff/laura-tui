@@ -1,5 +1,5 @@
-//! One workspace: a PTY, its panels, the split tree, the input modes, the wait, the History, and the
-//! socket that ties them together.
+//! One workspace: a PTY, its panels, the split tree, the input modes, the wait, the agent's turn,
+//! the History, and the socket that ties them together.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::browser::{self, Browser, Page};
 use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, is_runtime_temp};
+use crate::journal::{Event, Journal, is_runtime_temp, session_path};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
 use crate::panel::{Panel, bracketed_paste};
 use crate::platform::runtime_dir;
@@ -33,6 +33,7 @@ mod history;
 mod links;
 mod mode;
 mod report;
+mod turn;
 mod wait;
 pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, PAGE_NOT_READY};
 use mode::DrawerView;
@@ -431,6 +432,8 @@ pub struct Tab {
     pub title: Option<String>,
     /// Whether the agent waits for the user (`wait.rs`).
     wait: wait::Wait,
+    /// The agent's turn, from the agent CLI's hooks (`turn.rs`).
+    turn: turn::Turn,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -482,6 +485,8 @@ pub struct Tab {
     seq: u64,
     next_pane: PaneId,
     rx: Receiver<(Message, Reply)>,
+    /// `laura hook`'s requests, which `drain` takes before the hold.
+    hooks: Receiver<(Message, Reply)>,
     /// The socket's listener thread, which `Drop` joins.
     listener: Option<JoinHandle<()>>,
     pty_size: (u16, u16),
@@ -503,7 +508,7 @@ impl Tab {
             process_nonce(),
             n
         );
-        let (rx, listener) = protocol::serve(&socket)?;
+        let (rx, hooks, listener) = protocol::serve(&socket)?;
         cmd.env("LAURA_TAB", &socket);
         cmd.env("LAURA_RUNTIME", runtime_dir());
         let pty = PtyTab::spawn(cmd, rows, cols)?;
@@ -518,6 +523,7 @@ impl Tab {
             journal: None,
             title: None,
             wait: wait::Wait::default(),
+            turn: turn::Turn::default(),
             history: history::History::default(),
             shell_size: None,
             docked: false,
@@ -541,6 +547,7 @@ impl Tab {
             seq: n,
             next_pane: 1,
             rx,
+            hooks,
             listener: Some(listener),
             pty_size: (rows, cols),
             area: Rect::default(),
@@ -628,11 +635,39 @@ impl Tab {
         Ok(())
     }
 
+    /// The agent asks in the shell: a paste would answer its permission prompt or question, so
+    /// Laura holds it, and the caller keeps the user's text.
+    fn turn_gate(&self) -> Result<(), String> {
+        if self.turn.asking() {
+            return Err(held_notice(&self.shell_name()));
+        }
+        Ok(())
+    }
+
+    /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
+    /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
+    pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
+        let ours = self
+            .journal
+            .as_ref()
+            .zip(session)
+            .is_some_and(|(j, s)| j.path() == session_path(s));
+        if ours {
+            self.turn.hook(event, call);
+        }
+    }
+
+    /// The agent's turn (`turn.rs`), for the web app's shell button.
+    pub(crate) fn turn(&self) -> turn::Turn {
+        self.turn
+    }
+
     /// `Shift+S` → `Enter`: write pane `pane`'s inline review with `body` into the shell and
     /// journal it. A sent review closes the draft and returns focus to the shell, and an editor
     /// pane to its editor view; a failed one keeps the threads and the draft for a retry.
     fn submit(&mut self, pane: PaneId, body: &str) -> Result<(), Error> {
         self.review_gate(pane)?;
+        self.turn_gate()?;
         let bells = self.pty.bells();
         let pty = &self.pty;
         let p = self
@@ -665,6 +700,7 @@ impl Tab {
         }
         self.file_view(pane)?;
         self.shell_gate().map_err(ShellShut::review_notice)?;
+        self.turn_gate()?;
         let bells = self.pty.bells();
         let pty = &self.pty;
         let p = self.panels.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
@@ -695,6 +731,7 @@ impl Tab {
             return Ok(());
         }
         self.shell_gate().map_err(ShellShut::reply_notice)?;
+        self.turn_gate()?;
         let bells = self.pty.bells();
         let res = paste_into_shell(&self.pty, text);
         self.log_event(Event::Reply {
@@ -992,8 +1029,10 @@ impl Tab {
         }
         // Before the hold: a frame or an exited browser doesn't wait for the user's draft.
         let browsed = self.poll_browsers();
+        // Before the hold: Claude Code waits for `laura hook` to exit.
+        let hooked = self.take_hooks(area);
         if self.held() {
-            return browsed;
+            return browsed || hooked;
         }
         let started = self.poll_start(area);
         // An exited Neovim closes its pane, unless it holds threads: then it stays a file pane.
@@ -1003,7 +1042,7 @@ impl Tab {
             .filter(|(_, e)| e.pty.has_exited())
             .map(|(id, _)| *id)
             .collect();
-        let mut changed = browsed || started || !exited.is_empty();
+        let mut changed = browsed || hooked || started || !exited.is_empty();
         for id in exited {
             self.editors.remove(&id);
             if self.panels.get(&id).is_some_and(|p| p.thread_count() == 0) {
@@ -1048,6 +1087,16 @@ impl Tab {
             }
         }
         changed
+    }
+
+    /// Apply and answer each `laura hook` that waits on the socket; true if one came.
+    fn take_hooks(&mut self, area: Rect) -> bool {
+        let mut took = false;
+        while let Ok((msg, reply)) = self.hooks.try_recv() {
+            reply.send(&self.apply(msg, area));
+            took = true;
+        }
+        took
     }
 
     /// Close a pane (default: the focused panel). Shared by the `close` verb and the `x` key, so
@@ -1199,6 +1248,11 @@ impl Drop for Tab {
 /// as one message. An inline review writes this way.
 fn paste_into_shell(pty: &PtyTab, text: &str) -> std::io::Result<()> {
     pty.write(&bracketed_paste(text, true))
+}
+
+/// `Shift+S`, `Ctrl+Enter` or a reply while the agent asks in the shell.
+pub fn held_notice(agent: &str) -> String {
+    format!("⚠ {agent} is waiting for you in the shell. Answer it there, then send again.")
 }
 
 /// The unsaved-edits refusal, shared by a pane's close and the workspace's quit.

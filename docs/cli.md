@@ -130,9 +130,15 @@ some-cmd | laura tail   Spool piped stdin to an internal file and show it in a t
                         read it.
       --title <t>       Pane title (also names the spool file).
       --follow          Autoscroll to the newest line as output arrives.
+laura hook              Report a Claude Code hook to the workspace. The `laura` plugin's hooks
+                        run `laura hook`; the agent and the user don't. Reads the hook's JSON on
+                        stdin and sends its `hook_event_name`, its `session_id` and a hash of
+                        the tool call or question that the hook is about. Prints nothing
+                        and exits 0, also outside a workspace and on any error. The plugin's
+                        hooks also exit 0 when the installed `laura` has no `hook` command.
 ```
 
-Commands work only inside Laura. Laura sets `$LAURA_TAB` in each shell, and each command uses `$LAURA_TAB` to find its workspace. Outside Laura, commands exit 1 with `not inside a Laura workspace (LAURA_TAB unset)`. The exception is `laura journal`, which reads local files and works anywhere.
+Commands work only inside Laura. Laura sets `$LAURA_TAB` in each shell, and each command uses `$LAURA_TAB` to find its workspace. Outside Laura, commands exit 1 with `not inside a Laura workspace (LAURA_TAB unset)`. The exceptions are `laura journal`, which reads local files and works anywhere, and `laura hook`, which exits 0 outside Laura.
 
 `laura layout` and `laura open --dry-run` both print a JSON report with one entry per pane, its rect and overflow:
 

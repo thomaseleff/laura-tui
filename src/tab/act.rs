@@ -171,6 +171,7 @@ impl Tab {
         self.write_keys(pane, bytes)?;
         if pane == PTY_PANE && !only_hover(bytes) {
             self.answered(bells);
+            self.turn.key(bytes);
         }
         Ok(())
     }

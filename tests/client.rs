@@ -2451,3 +2451,64 @@ fn an_editor_pane_keeps_its_size_after_a_keyboard_step() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
+/// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
+/// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.
+#[test]
+fn the_shell_button_shows_the_agents_turn() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-turn-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let hook = |r: &mut Rig, event: &str| {
+        let json = json!({"hook_event_name": event, "session_id": session});
+        assert!(r.hook(&json.to_string()).status.success());
+    };
+    const WORKING: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
+         && document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')";
+
+    hook(&mut r, "UserPromptSubmit");
+    c.until(
+        &mut r,
+        "Working…",
+        &format!("layout.turn === 'working' && {WORKING}"),
+    );
+
+    // `Esc` in the shell ends the turn: no hook comes after it.
+    c.focus(&mut r, 0);
+    c.press(ESCAPE);
+    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
+    c.focus(&mut r, 1);
+    c.until(
+        &mut r,
+        "the shell button without Working…",
+        &format!(
+            "layout.focus === 1 && !layout.drawer_open && !acts.length \
+             && document.getElementById('sbtn').checkVisibility() && !({WORKING})"
+        ),
+    );
+
+    r.drive(&["say", "Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card with its Reply field",
+        "document.getElementById('sbtn').classList.contains('long') \
+         && document.getElementById('reply').checkVisibility()",
+    );
+    hook(&mut r, "PermissionRequest");
+    c.until(
+        &mut r,
+        "the card's Waiting for you, with no Reply field",
+        "layout.turn === 'asking' && document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .wt').checkVisibility() \
+         && document.querySelector('#sbtn .wt').textContent === 'Waiting for you' \
+         && document.querySelector('#sbtn .gt').checkVisibility() \
+         && !document.querySelector('#sayc .reply').checkVisibility()",
+    );
+    Ok(())
+}

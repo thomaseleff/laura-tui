@@ -12,6 +12,7 @@ use crate::panel::Panel;
 use crate::protocol::{Dir, Message, PTY_PANE, PaneId, Response, Side};
 
 use super::report::{build_report, fit_rows, overflow_warning};
+use super::turn::Turn;
 use super::{DOCK, Error, Tab, normalized, remove_if_temp};
 
 /// `laura say` with no text.
@@ -456,6 +457,14 @@ impl Tab {
             } => self.ready(session, agent, title, area),
             Message::Feedback { sentiment, body } => self.feedback(sentiment, body),
             Message::Say { body } => self.say(body),
+            Message::Hook {
+                event,
+                session,
+                call,
+            } => {
+                self.hook(&event, session.as_deref(), call);
+                Response::Ok
+            }
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
         }
     }
@@ -794,6 +803,9 @@ impl Tab {
             .as_ref()
             .is_some_and(|j| j.path() != journal.path());
         self.history.ready(title.clone(), new_session);
+        if new_session {
+            self.turn = Turn::default();
+        }
         let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()
             .ok()

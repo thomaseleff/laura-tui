@@ -768,7 +768,7 @@ kbd {
 /* One row of the bottom line's height, so a long say's card grows upward out of it. */
 #status:has(#sbtn:not([hidden])) { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: 100%; }
 #status:has(#sbtn:not([hidden])) #sbar { justify-self: end; max-width: 100%; }
-/* The shell button: the drawer's handle. The dot pulses while the shell prints. */
+/* The shell button: the drawer's handle. The dot pulses while the agent works, or, with no hooks, while the shell prints. */
 .sbtn {
   display: inline-flex; align-items: center; gap: 8px; min-height: 30px; box-sizing: border-box; padding: 2px 10px 2px 16px; cursor: pointer;
   font: 12.5px var(--sans); color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
@@ -778,11 +778,19 @@ kbd {
 .sbtn:not(:has(kbd:not([hidden]))) { padding-right: 16px; }
 .sbtn b { font-weight: 600; }
 .sbtn .dot { background: var(--faint); }
-.sbtn.busy .dot { background: var(--acc); animation: pulse 1.2s infinite; }
+.sbtn:is(.busy, .working) .dot { background: var(--acc); animation: pulse 1.2s infinite; }
 .sbtn.open { border-color: var(--acc-line); background: var(--acc-soft); }
 .sbtn.wait { border-color: var(--warn-line); background: var(--warn-soft); }
 .sbtn.wait .dot { background: var(--warn); }
 .sbtn .say { color: var(--warn); }
+.sbtn .who { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
+.sbtn .go { display: inline-flex; align-items: center; gap: 6px; }
+/* While the agent works and nothing else shows: its dots flash one after another. */
+.sbtn .wk { color: var(--mute); }
+.sbtn .wk i { font-style: normal; animation: wkdot 1.2s infinite; }
+.sbtn .wk i:nth-child(2) { animation-delay: .2s; }
+.sbtn .wk i:nth-child(3) { animation-delay: .4s; }
+@keyframes wkdot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
 /* With the drawer closed, the agent's latest say. A short one stays on the bottom line. */
 .sbtn .said { max-width: min(46vw, 620px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .sbtn .said > * { margin: 0; font: inherit; }
@@ -796,6 +804,12 @@ kbd {
 .sbtn:not(.long) .said :is(p, li, dt, dd, th, td, pre, blockquote, h1, h2, h3, h4, h5, h6)::before { content: " "; }
 .sbtn .said code { font: 12px var(--mono); }
 .sbtn.says .dot { background: var(--acc); }
+/* A say that stays while the agent asks in the shell: the top line says so in the waiting color,
+   and names where the user answers. Folded, the button keeps only the keystroke. */
+.sbtn.ask .dot { background: var(--warn); }
+.sbtn .wt, .sbtn .go .gt { color: var(--warn); font-weight: 500; white-space: nowrap; }
+.sbtn:not(.long) .gt { display: none; }
+.sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
 /* The say's card: the shell button alone on the bottom line, a frame around it while a long say
    shows. A wrapper, not the button, so the card can hold more than a button may. */
 .sayc { display: contents; }
@@ -811,8 +825,8 @@ kbd {
   padding: 9px 10px 12px 14px; border: 0; border-radius: 14px; background: none; box-shadow: none; text-align: left;
 }
 .sbtn.long .dot { grid-area: dot; }
-.sbtn.long b { grid-area: who; }
-.sbtn.long kbd { grid-area: kbd; }
+.sbtn.long .who { grid-area: who; }
+.sbtn.long .go { grid-area: kbd; }
 .sbtn.long .said {
   grid-area: said; max-width: none; max-height: 40vh; overflow: auto; padding-left: 14px; white-space: normal;
   display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
@@ -833,7 +847,7 @@ kbd {
 .head > img.logo { width: 16px; height: 16px; flex: none; }
 .head.hist > .ic, .head:not(.hist) > img.logo { display: none; }
 @keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sbtn.busy .dot { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
 /* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
