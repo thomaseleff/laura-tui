@@ -151,12 +151,16 @@ const fold = on => {
 // The shell button, while the drawer is in use: the shell's name, and `open` while the drawer is.
 // With the drawer closed, and only while Laura's `said` holds, the agent's latest say: it grows
 // upward as a card, with the Reply field, until the user folds it to one line. While the shell
-// waits with no say since the user last wrote to the shell, `Waiting for you` in its place.
+// waits with no say since the user last wrote to the shell, `Waiting for you` in its place. The
+// agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and, with nothing else to show,
+// `Working…`; while it asks, `Waiting for permission`, and a say's card hides its Reply field,
+// which keeps its text, so the user answers in the shell.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s?.drawer;
   if (!layout || b.hidden) return;
-  const open = layout.drawer_open, t = `${open ? "Hide" : "Show"} the drawer  Ctrl+\``;
+  const open = layout.drawer_open, ask = layout.turn === "asking" && !open;
+  const t = `${ask ? "Go to the shell" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
@@ -168,15 +172,24 @@ export function paintShellButton() {
     said.dataset.html = html ?? "";
   }
   said.hidden = !html;
+  const askSay = ask && !!html, wait = layout.unsaid || (ask && !html);
+  const waits = ask ? "Waiting for permission" : "Waiting for you";
+  const working = layout.turn === "working", wk = working && !open && !wait && !html;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
-  $("sayc").querySelector(".reply").hidden = !html || folded;
+  b.classList.toggle("ask", askSay);
+  b.classList.toggle("working", working);
+  $("sayc").querySelector(".reply").hidden = !html || folded || ask;
   b.classList.toggle("open", open);
-  b.classList.toggle("wait", layout.unsaid);
-  b.querySelector(".say").hidden = !layout.unsaid;
+  b.classList.toggle("wait", wait);
+  b.querySelector(".say").textContent = waits;
+  b.querySelector(".say").hidden = !wait;
+  b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !askSay;
+  b.querySelector(".wk").hidden = !wk;
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  b.setAttribute("aria-label", layout.unsaid ? `${t} · Waiting for you` : html ? `${t} · ${said.textContent}` : t);
+  const state = wait ? waits : askSay ? `Waiting for permission · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
+  b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 
 $("sbtn").addEventListener("mousedown", e => e.preventDefault());
@@ -229,8 +242,9 @@ export function sendReply() {
   act({ act: "reply", text }, replying);
 }
 
-// The dot pulses for a second after each of the shell's frames.
+// The dot pulses for a second after each of the shell's frames, while no hook tells the agent's turn.
 export function shellBusy() {
+  if (layout && layout.turn !== "unknown") return;
   const b = $("sbtn");
   b.classList.add("busy");
   clearTimeout(b.busyTimer);

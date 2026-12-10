@@ -46,7 +46,7 @@ cargo install laura-tui --locked   # or build from source, with Rust (stable)
 /plugin install laura@laura-tui
 ```
 
-The `laura` plugin also adds hooks to Claude Code. The hooks tell Laura only the state of the agent's turn: working, waiting at its prompt, or asking for a permission. Laura holds your inline review while a permission prompt waits, so the inline review never answers the prompt. Laura never answers a prompt.
+The `laura` plugin also adds hooks to Claude Code. The hooks tell Laura only the state of the agent's turn: working, waiting at its prompt, or asking for a permission. Laura shows the turn on the shell button, and holds your inline review while a permission prompt waits, so the inline review never answers the prompt. Laura never answers a prompt.
 
 **3. Start Laura** in your project's folder, with your agent and the interactive demo:
 
