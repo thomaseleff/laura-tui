@@ -216,6 +216,18 @@ impl Client {
     /// `r`'s web app in a new headless Chrome at 1280×800, once the client paints its layout.
     #[track_caller]
     pub fn open(r: &mut Rig, chrome: &Path) -> Client {
+        let url = r.web.url().to_string();
+        let c = Client::launch(chrome, &url, || {
+            r.pump();
+        });
+        c.until(r, "the layout", PAINTED);
+        c
+    }
+
+    /// A new headless Chrome at 1280×800 that loads `url`; `pump` runs while Chrome starts, since
+    /// a page that Laura serves loads only while the test pumps.
+    #[track_caller]
+    pub fn launch(chrome: &Path, url: &str, mut pump: impl FnMut()) -> Client {
         // Chrome can route a fast press and its release to different processes when an HTML
         // page's sandboxed frame runs in its own; the user's own browser runs the web app, and
         // Laura relies only on `postMessage` across the frame.
@@ -232,7 +244,7 @@ impl Client {
                 t0.elapsed() < Duration::from_secs(75),
                 "Chrome didn't start"
             );
-            r.pump();
+            pump();
         };
         let cdp = &browser.cdp;
         let target = cdp
@@ -274,12 +286,9 @@ impl Client {
             json!({"source": INIT}),
         );
         // No wait for the reply: Laura serves the page only while the rig pumps.
-        c.browser.cdp.send(
-            "Page.navigate",
-            json!({"url": r.web.url()}),
-            Some(&c.session),
-        );
-        c.until(r, "the layout", PAINTED);
+        c.browser
+            .cdp
+            .send("Page.navigate", json!({"url": url}), Some(&c.session));
         c
     }
 
@@ -317,9 +326,17 @@ impl Client {
     /// `what` and `js`'s last value or error.
     #[track_caller]
     pub fn until(&self, r: &mut Rig, what: &str, js: &str) -> Value {
+        self.wait(what, js, || {
+            r.pump();
+        })
+    }
+
+    /// `until` with `pump` in place of the rig's pump.
+    #[track_caller]
+    pub fn wait(&self, what: &str, js: &str, mut pump: impl FnMut()) -> Value {
         let t0 = Instant::now();
         loop {
-            r.pump();
+            pump();
             // Drain `net`, so that Chrome's frame events don't pile up while a test passes.
             self.network();
             let last = match self.eval(js) {
