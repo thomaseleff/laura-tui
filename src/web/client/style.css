@@ -804,7 +804,7 @@ kbd {
 .sbtn:not(.long) .said :is(p, li, dt, dd, th, td, pre, blockquote, h1, h2, h3, h4, h5, h6)::before { content: " "; }
 .sbtn .said code { font: 12px var(--mono); }
 .sbtn.says .dot { background: var(--acc); }
-/* A say that stays while the agent waits for permission: the top line says so in the waiting color,
+/* A say that stays while the agent asks in the shell: the top line says so in the waiting color,
    and names where the user answers. Folded, the button keeps only the keystroke. */
 .sbtn.ask .dot { background: var(--warn); }
 .sbtn .wt, .sbtn .go .gt { color: var(--warn); font-weight: 500; white-space: nowrap; }

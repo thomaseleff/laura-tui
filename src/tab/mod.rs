@@ -1252,7 +1252,7 @@ fn paste_into_shell(pty: &PtyTab, text: &str) -> std::io::Result<()> {
 
 /// `Shift+S`, `Ctrl+Enter` or a reply while the agent asks in the shell.
 pub fn held_notice(agent: &str) -> String {
-    format!("⚠ {agent} is waiting for permission in the shell. Answer it there, then send again.")
+    format!("⚠ {agent} is waiting for you in the shell. Answer it there, then send again.")
 }
 
 /// The unsaved-edits refusal, shared by a pane's close and the workspace's quit.

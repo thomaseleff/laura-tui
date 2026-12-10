@@ -59,8 +59,8 @@ The shell button in the middle of the bottom line shows the shell's name. While 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
 - While the agent works, the dot pulses. While the drawer is closed and no say shows, the shell button reads `<agent> Working…`.
-- While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for permission` in amber.
-- While a permission prompt waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for permission` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
+- While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
+- While a permission prompt or a question waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
 - While the agent waits at its prompt, the dot rests.
 - After you answer a prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints.
 
@@ -298,7 +298,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ Laura did not submit your reply.` | Press `Enter` in the Reply field again. |
 | `⚠ The shell stopped, so Laura cannot submit your reply.` | Start Laura again. |
 | `` ⚠ The agent must run `laura ready` before you can reply. `` | Ask the agent to run `laura ready`. |
-| `⚠ <agent> is waiting for permission in the shell. Answer it there, then send again.` | Laura kept your inline review, comment or reply, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |
+| `⚠ <agent> is waiting for you in the shell. Answer it there, then send again.` | Laura kept your inline review, comment or reply, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |
 | `⚠ A pane can't get any smaller.` | Make the window larger, or close a pane, then [resize the panes](#resize-panes) again. |
 | `⚠ Laura's size doesn't fit in this window. Make the window larger, then double-click the line again.` | Make the window larger, then double-click the line again. |
 | `⚠ A pane closed while you moved the line.` | [Resize the panes](#resize-panes) again. |

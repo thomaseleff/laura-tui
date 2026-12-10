@@ -2454,7 +2454,7 @@ fn an_editor_pane_keeps_its_size_after_a_keyboard_step() -> Result<()> {
 
 /// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
 /// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
-/// reads `Waiting for permission` and hides its Reply field, so the user answers in the shell.
+/// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.
 #[test]
 fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2503,9 +2503,10 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     hook(&mut r, "PermissionRequest");
     c.until(
         &mut r,
-        "the card's Waiting for permission, with no Reply field",
+        "the card's Waiting for you, with no Reply field",
         "layout.turn === 'asking' && document.getElementById('sbtn').classList.contains('long') \
          && document.querySelector('#sbtn .wt').checkVisibility() \
+         && document.querySelector('#sbtn .wt').textContent === 'Waiting for you' \
          && document.querySelector('#sbtn .gt').checkVisibility() \
          && !document.querySelector('#sayc .reply').checkVisibility()",
     );

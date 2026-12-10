@@ -153,7 +153,7 @@ const fold = on => {
 // upward as a card, with the Reply field, until the user folds it to one line. While the shell
 // waits with no say since the user last wrote to the shell, `Waiting for you` in its place. The
 // agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and, with nothing else to show,
-// `Working…`; while it asks, `Waiting for permission`, and a say's card hides its Reply field,
+// `Working…`; while it asks, `Waiting for you` too, and a say's card hides its Reply field,
 // which keeps its text, so the user answers in the shell.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
@@ -173,7 +173,6 @@ export function paintShellButton() {
   }
   said.hidden = !html;
   const askSay = ask && !!html, wait = layout.unsaid || (ask && !html);
-  const waits = ask ? "Waiting for permission" : "Waiting for you";
   const working = layout.turn === "working", wk = working && !open && !wait && !html;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
@@ -182,13 +181,12 @@ export function paintShellButton() {
   $("sayc").querySelector(".reply").hidden = !html || folded || ask;
   b.classList.toggle("open", open);
   b.classList.toggle("wait", wait);
-  b.querySelector(".say").textContent = waits;
   b.querySelector(".say").hidden = !wait;
   b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !askSay;
   b.querySelector(".wk").hidden = !wk;
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  const state = wait ? waits : askSay ? `Waiting for permission · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
+  const state = wait ? "Waiting for you" : askSay ? `Waiting for you · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
   b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 
