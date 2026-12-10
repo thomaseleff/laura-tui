@@ -10,7 +10,9 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Turn {
-    /// No hook from the agent's session yet: an agent CLI without hooks, or before `laura ready`.
+    /// Laura can't tell the turn: no hook from the agent's session yet (an agent CLI without hooks,
+    /// or before `laura ready`), the agent CLI ended, or a keystroke that may or may not end the
+    /// turn. The next hook tells the turn again.
     #[default]
     Unknown,
     Working,
@@ -26,17 +28,21 @@ impl Turn {
             "PermissionRequest" | "Elicitation" => Turn::Asking,
             "UserPromptSubmit" | "PostToolUse" | "ElicitationResult" => Turn::Working,
             "Stop" => Turn::Idle,
+            "SessionEnd" => Turn::Unknown,
             _ => return,
         };
     }
 
     /// The user typed `bytes` into the shell. No hook fires after `Esc` or "No" at a prompt, or
-    /// after `Esc` during a turn, so the keystroke moves the turn on.
+    /// after `Esc` or `Ctrl+C` during a turn, so the keystroke moves the turn on.
     pub(super) fn key(&mut self, bytes: &[u8]) {
         *self = match (*self, bytes) {
             (Turn::Working | Turn::Asking, b"\x1b") => Turn::Idle,
-            // `Enter` or a digit picks a menu's answer.
-            (Turn::Asking, [b'\r' | b'0'..=b'9']) => Turn::Working,
+            // `Enter` or a digit picks a menu's answer: a "Yes" brings `PostToolUse`, a "No" brings
+            // no hook. `Ctrl+C` may end the turn or only clear the input.
+            (Turn::Asking, [b'\r' | b'0'..=b'9']) | (Turn::Working | Turn::Asking, b"\x03") => {
+                Turn::Unknown
+            }
             _ => return,
         };
     }

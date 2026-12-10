@@ -10,6 +10,7 @@
     "Elicitation": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }]
+    "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }]
   }
 }

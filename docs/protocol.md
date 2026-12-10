@@ -544,8 +544,14 @@ Laura keeps the agent's turn from the hooks, and uses the turn only for what the
 | `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
 | `UserPromptSubmit`, `PostToolUse`, `ElicitationResult` | works |
 | `Stop` | waits at its prompt |
+| `SessionEnd` | Laura can't tell: the agent CLI ended |
 
-Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn: `Esc` ends the turn, and `Enter` or a digit at a prompt sets the turn back to work.
+Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
+
+- `Esc` ends the turn.
+- `Enter`, a digit or `Ctrl+C` at a prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
+
+A `ready` with a new `session` also makes the turn unknown until the next hook.
 
 ### `update`
 

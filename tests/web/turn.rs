@@ -1,7 +1,7 @@
 //! The agent's turn from the `laura` plugin's hooks (`laura hook`): Laura holds an inline review, a
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
-//! after the prompt; the user's keystrokes in the shell move the turn on; a hook from another
-//! session changes nothing.
+//! after the prompt; the user's keystrokes in the shell move the turn on; a new session and the
+//! agent's exit forget the turn; a hook from another session changes nothing.
 
 use laura::tab::held_notice;
 
@@ -71,9 +71,22 @@ fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-keys")?;
     hook(&mut rig, "PermissionRequest", &name);
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
-    // `Enter` or a digit answers the prompt: the agent works again.
+    // `Enter` or a digit answers the prompt: "Yes" brings a hook, "No" doesn't.
     type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
+    hook(&mut rig, "PostToolUse", &name);
     layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    // `Ctrl+C` may end the turn or only clear the input.
+    type_in(&mut ws, 0, b"\x03")?;
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+    let note = json!({"act": "comment", "pane": 1, "line": 3, "text": "again"});
+    assert_eq!(rig.act(&mut ws, note)["ok"], true);
 
     hook(&mut rig, "PermissionRequest", &name);
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
@@ -83,6 +96,22 @@ fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+#[test]
+fn a_new_session_or_the_agents_exit_forgets_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-forget")?;
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    let next = session("turn-forget-next");
+    rig.drive(&["ready", "--session", &next, "--agent", "claude"]);
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
+
+    hook(&mut rig, "UserPromptSubmit", &next);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    hook(&mut rig, "SessionEnd", &next);
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
     Ok(())
 }
 

@@ -62,6 +62,7 @@ In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent'
 - While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for permission` in amber.
 - While a permission prompt waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for permission` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
 - While the agent waits at its prompt, the dot rests.
+- After you answer a prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints.
 
 Without the hooks, the dot pulses while the shell prints, and the shell button never reads `Working…`.
 
