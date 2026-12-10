@@ -68,7 +68,7 @@ Without the hooks, the dot pulses while the shell prints, and the shell button n
 
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
-- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat and opens the drawer on the shell, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
+- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and opens the drawer on the shell, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
 - To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
 - To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
 - In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.

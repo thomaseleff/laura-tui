@@ -1416,6 +1416,38 @@ pub fn bracketed_paste(text: &str, submit: bool) -> Vec<u8> {
     format!("\x1b[200~{text}\x1b[201~{}", if submit { "\r" } else { "" }).into_bytes()
 }
 
+/// The quote rule (#328, #332): the first line with text, cut at the last word that fits in 60
+/// characters. `…` marks any text that Laura drops: the line's tail or the lines after it. A line
+/// with no space to cut at (a minified line) is cut at 60 characters; a line keeps its indent.
+pub(crate) fn quote(text: &str) -> String {
+    const MAX: usize = 60;
+    let mut lines = text.lines().skip_while(|l| l.trim().is_empty());
+    let line = lines.next().unwrap_or_default().trim_end();
+    let more = lines.any(|l| !l.trim().is_empty());
+    if line.chars().count() <= MAX {
+        return if more {
+            format!("{line}…")
+        } else {
+            line.into()
+        };
+    }
+    // 61 characters: a space right after the 60th still ends a word that fits.
+    let head: String = line.chars().take(MAX + 1).collect();
+    let cut = head
+        .rfind(char::is_whitespace)
+        .map(|i| head[..i].trim_end())
+        .filter(|h| !h.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| head.chars().take(MAX).collect());
+    format!("{cut}…")
+}
+
+/// A say's quote: its markdown as plain text, through the quote rule. `pub`: the TUI's say toast
+/// shows it, as the reply's block names it.
+pub fn say_quote(md: &str) -> String {
+    quote(&render::markdown_text(md))
+}
+
 /// A file's `(mtime, len)` change signature, or `None` if it can't be stat'd.
 fn stat_sig(path: &str) -> Option<(SystemTime, u64)> {
     let m = std::fs::metadata(path).ok()?;

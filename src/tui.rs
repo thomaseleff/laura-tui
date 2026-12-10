@@ -339,11 +339,11 @@ impl Tui {
             self.notice(text, secs);
         }
         // The TUI has no History: each new say shows in the toast, over this frame's other notice. The
-        // toast is one row, so it shows the say's first line of text.
-        let say = self.tab.latest_say().map(|(n, body)| {
-            let line = body.lines().find(|l| !l.trim().is_empty());
-            (n, line.unwrap_or_default().to_string())
-        });
+        // toast is one row, so it shows the say's quote, as a reply names it.
+        let say = self
+            .tab
+            .latest_say()
+            .map(|(n, body)| (n, laura::panel::say_quote(body)));
         if let Some((n, body)) = say
             && n != self.said
         {

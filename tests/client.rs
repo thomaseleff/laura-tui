@@ -1765,7 +1765,8 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
 }
 
 /// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
-/// writes the reply into the shell and opens the drawer on it, and a folded say hides the field.
+/// writes the reply into the shell under a block that names the say (#328) and opens the drawer on
+/// it, and a folded say hides the field.
 #[test]
 fn the_reply_field_answers_a_say() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1800,7 +1801,8 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         &format!(
             "layout.drawer_open && layout.focus === 0 && layout.drawer_view === 'shell' && !acts.length \
              && document.getElementById('reply').value === '' \
-             && {SHELL_LINES}.some(l => l.includes('x yes'))"
+             && {SHELL_LINES}.some(l => l.includes('x yes')) \
+             && {SHELL_LINES}.some(l => l.includes('[laura reply · re: \"Run the tests?\"]'))"
         ),
     );
     assert!(r.tab.panels.contains_key(&1), "the pane stays open");

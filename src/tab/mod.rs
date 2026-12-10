@@ -21,7 +21,7 @@ use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
 use crate::journal::{Event, Journal, is_runtime_temp, session_path};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
-use crate::panel::{Panel, bracketed_paste};
+use crate::panel::{self, Panel, bracketed_paste};
 use crate::platform::runtime_dir;
 use crate::protocol::{self, Dir, Message, PTY_PANE, PaneId, Reply, Response};
 use crate::pty::PtyTab;
@@ -227,6 +227,9 @@ pub enum UserAction {
     /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
     Reply {
         text: String,
+        /// The `at` of the say's History row that the reply answers.
+        #[serde(default)]
+        at: Option<u64>,
         #[serde(default)]
         after: After,
     },
@@ -756,17 +759,24 @@ impl Tab {
         Ok(())
     }
 
-    /// The Reply field under a say: `text` written into the shell as an inline review is, and
-    /// journaled. A sent reply opens the drawer on the shell, where the agent answers, unless it
-    /// stays (`after`); an empty one writes nothing.
-    fn reply(&mut self, text: &str, after: After) -> Result<(), Error> {
+    /// The Reply field under a say: `text` written into the shell as an inline review is, under a
+    /// `[laura reply]` block that quotes the say at `at`, and journaled. The block names the say,
+    /// and keeps a reply that starts with `/` or `!` from running a command at the agent's prompt
+    /// (#328). A sent reply opens the drawer on the shell, where the agent answers, unless it stays
+    /// (`after`); an empty one writes nothing.
+    fn reply(&mut self, text: &str, at: Option<u64>, after: After) -> Result<(), Error> {
         if text.trim().is_empty() {
             return Ok(());
         }
         self.shell_gate().map_err(ShellShut::reply_notice)?;
         self.turn_gate()?;
         let bells = self.pty.bells();
-        let res = paste_into_shell(&self.pty, text);
+        // A `ready` that cleared the History drops the say, and the block names none.
+        let block = match at.and_then(|at| self.history.say_at(at)) {
+            Some(md) => format!("[laura reply · re: \"{}\"]\n{text}", panel::say_quote(md)),
+            None => format!("[laura reply]\n{text}"),
+        };
+        let res = paste_into_shell(&self.pty, &block);
         self.log_event(Event::Reply {
             body: text.into(),
             error: res.as_ref().err().map(|e| e.to_string()),

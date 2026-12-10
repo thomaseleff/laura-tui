@@ -188,6 +188,14 @@ impl History {
         })
     }
 
+    /// The say whose row has the time `at`, which the web app sends with a reply.
+    pub(super) fn say_at(&self, at: u64) -> Option<&str> {
+        self.rows.iter().find_map(|r| match &r.entry {
+            Entry::Say { body, .. } if r.at == at => Some(body.as_str()),
+            _ => None,
+        })
+    }
+
     /// Row `row`'s command and path, if a click shows it again. The rows shift only when a
     /// `ready` adds or clears them, so the index with the row's time `at` names the row the user saw.
     fn replayable(&self, row: usize, at: u64) -> Option<(Event, String)> {
