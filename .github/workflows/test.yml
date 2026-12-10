@@ -47,7 +47,8 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then
             # The GitHub release, not Chocolatey, whose outages passed this step without `nvim`.
             curl -sSfL --retry 5 -o "$RUNNER_TEMP/nvim.zip" https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-win64.zip
-            unzip -q "$RUNNER_TEMP/nvim.zip" -d "$RUNNER_TEMP"
+            # Windows' own tar (bsdtar) reads zip; the image's Git Bash has no `unzip`, and its GNU tar can't.
+            /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP/nvim.zip" -C "$RUNNER_TEMP"
             "$RUNNER_TEMP/nvim-win64/bin/nvim.exe" --version
             echo "$RUNNER_TEMP/nvim-win64/bin" >> "$GITHUB_PATH"
           elif [ "$RUNNER_OS" = macOS ]; then
