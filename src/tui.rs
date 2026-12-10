@@ -26,7 +26,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use laura::editor::Nvim;
 use laura::layout::workspace_fits;
 use laura::protocol::PTY_PANE;
-use laura::tab::{Draft, Mode, Overlay, SHELL_EXITED};
+use laura::tab::{After, Draft, Mode, Overlay, SHELL_EXITED};
 use laura::view::{self, Hint};
 use laura::{PaneId, Panel, PtyTab, Tab, UserAction};
 
@@ -539,7 +539,11 @@ impl Tui {
             Some(&Draft::Comment { pane, line, .. }) => {
                 self.tab.act(UserAction::Comment { pane, line, text })
             }
-            Some(&Draft::Review { pane }) => self.tab.act(UserAction::Submit { pane, body: text }),
+            Some(&Draft::Review { pane }) => self.tab.act(UserAction::Submit {
+                pane,
+                body: text,
+                after: After::Shell,
+            }),
             None => return,
         };
         match res {

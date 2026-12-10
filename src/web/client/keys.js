@@ -101,8 +101,8 @@ function quitKey(e) {
 }
 
 function draftKey(e, ctrl, k) {
-  // Enter confirms, and Ctrl+Enter submits a comment's thread now; Shift+Enter falls through as a
-  // newline. Ctrl+R/L/P/Q and Tab would reach the browser.
+  // Enter confirms; Ctrl+Enter submits a comment's thread now, or the review body, and stays on the
+  // pane; Shift+Enter falls through as a newline. Ctrl+R/L/P/Q and Tab would reach the browser.
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return take(e), confirmDraft(ctrl);
   if (e.key === "Escape") return take(e), closeDraft();
   if ((ctrl && "rlpq".includes(k)) || e.key === "Tab") return take(e);
@@ -126,10 +126,11 @@ function urlKey(e, ctrl, k, url) {
 // Ctrl+P, Ctrl+Q, Ctrl+` and Ctrl+. go on to Laura from a field that keeps the other keystrokes.
 const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquote" || e.code === "Period");
 
-// The Reply field under the say: Enter submits the reply, Esc folds the say and gives the
-// keystrokes back. True when the field keeps the keystroke.
+// The Reply field under the say: Enter sends the reply, Ctrl+Enter sends it and stays on the panes,
+// Shift+Enter falls through as a newline, Esc folds the say and gives the keystrokes back. True when
+// the field keeps the keystroke.
 function replyKey(e, ctrl, k) {
-  if (e.key === "Enter" && !e.isComposing) return take(e), sendReply(), true;
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return take(e), sendReply(ctrl), true;
   // The blur first: `followFocus` leaves the focus alone while the field has it.
   if (e.key === "Escape") return take(e), $("reply").blur(), foldSay(), followFocus(true), true;
   if (ctrl && "rl".includes(k)) return take(e), true;

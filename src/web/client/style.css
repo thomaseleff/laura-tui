@@ -477,6 +477,7 @@ kbd {
 /* A say reads as a short file pane: its paragraphs sit half a line apart. */
 .te.hr .body { grid-column: 4 / -1; min-width: 0; font: 14px/1.5 var(--sans); overflow-wrap: anywhere; }
 .te.hr .body > * { margin: 0; }
+.te.hr.reply .body { white-space: pre-wrap; }
 .te.hr .body > * + * { margin-top: .5lh; }
 .te.hr .body :is(h1, h2, h3) { font-size: 1.1em; padding: 0; border: 0; }
 .te a.path { color: var(--acc); cursor: pointer; text-decoration: underline; }
@@ -834,12 +835,18 @@ kbd {
 .sbtn.long .said > * { display: block; }
 /* The open say's Reply field, under the say. */
 .sayc .reply {
-  display: flex; align-items: center; gap: 8px; margin: -4px 10px 12px 28px; padding: 4px 6px 4px 10px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 10px 12px 28px; padding: 4px 6px 4px 10px;
   border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: text;
 }
 .sayc .reply[hidden] { display: none; }
 .sayc .reply:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-.sayc .reply input { flex: 1; min-width: 0; border: 0; outline: none; font: 13px var(--sans); color: var(--fg); background: none; }
+/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines. */
+.sayc .reply textarea {
+  flex: 1 1 12em; min-width: 0; max-height: 12em; padding: 0; border: 0; outline: none; resize: none; overflow: auto;
+  font: 13px/1.5 var(--sans); color: var(--fg); background: none;
+}
+/* In a narrow card, the keystrokes move under the field, so the field keeps its width. */
+.sayc .reply .keys { color: var(--mute); font-size: 12px; }
 .sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

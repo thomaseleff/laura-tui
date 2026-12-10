@@ -88,6 +88,8 @@ pub(super) fn layout_json(
            "drawer_view": if tab.drawer_shows_shell() { "shell" } else { "history" },
            "drawer_open": tab.drawer_open(),
            "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(),
+           // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
+           "stay": tab.can_stay(),
            "agent": tab.agent, "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
     .to_string()
 }

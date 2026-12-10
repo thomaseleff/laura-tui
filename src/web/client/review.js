@@ -341,7 +341,8 @@ export function followDraft() {
 }
 
 // `Enter`: add or save the comment, or submit the inline review; `now` (`Ctrl+Enter`): add the
-// comment and submit its thread at once. Laura closes the draft; a failure keeps the draft for a retry.
+// comment and submit its thread at once, or submit the inline review, and stay on the pane. Laura
+// closes the draft; a failure keeps the draft for a retry.
 export function confirmDraft(now = false) {
   const d = draft(), box = ui.box;
   if (!d || box.busy) return;
@@ -349,8 +350,9 @@ export function confirmDraft(now = false) {
   box.failed = false;
   paintPop(d.pane);
   paintStatus();
-  const a = d.kind !== "comment" ? { act: "submit", pane: d.pane, body: box.text }
-    : { act: now ? "submit_thread" : "comment", pane: d.pane, line: d.line, text: box.text };
+  const a = d.kind !== "comment" ? { act: "submit", pane: d.pane, body: box.text, after: now ? "stay" : "shell" }
+    : now ? { act: "submit_thread", pane: d.pane, line: d.line, text: box.text, after: "stay" }
+    : { act: "comment", pane: d.pane, line: d.line, text: box.text };
   act(a,
     r => {
       if (r.ok) {

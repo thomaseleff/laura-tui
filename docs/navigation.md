@@ -69,6 +69,8 @@ Without the hooks, the dot pulses while the shell prints, and the shell button n
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
 - To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat and opens the drawer on the shell, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
+- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
+- To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
 - In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
 - When you click anywhere but the say's card, or type outside the Reply field, Laura folds the say to one line, cut with `…`. A folded say has no Reply field.
 - To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the say's card, type, or press `Esc`. While the drawer is minimized and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
@@ -79,8 +81,8 @@ To open the drawer, do one of these:
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
 - Type, or press `Esc` or `Ctrl+.`, while the drawer is minimized.
-- Submit an inline review. Laura opens the drawer, so you see the agent read the inline review.
-- Reply to a say in the shell button's Reply field.
+- Submit an inline review with `Enter`. Laura opens the drawer, so you see the agent read the inline review.
+- Reply to a say in the shell button's Reply field with `Enter`.
 
 To close the drawer, press ``Ctrl+` `` or click the shell button again. Laura focuses the pane that you used last. A click on a pane also closes the drawer and focuses that pane.
 
@@ -249,8 +251,8 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 
 | Keystroke | What Laura does |
 |---|---|
-| `Enter` | Adds the comment, saves the edit, or submits the review body. |
-| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. |
+| `Enter` | Adds the comment, saves the edit, or submits the review body. After Laura submits the inline review, Laura focuses the shell and opens the drawer. |
+| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. In the review body, submits the inline review. Laura keeps the focus on the pane, so you keep looking at the pane while the agent reads the inline review. Without the `laura` plugin's hooks, Laura focuses the shell and opens the drawer, as for `Enter`. |
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 
@@ -295,7 +297,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ An editor pane does not show the diff view.` | Ask the agent to show the diff in a file pane. |
 | `⚠ Laura did not submit the inline review, but kept its threads and review body.` | Click **Retry submit** or press `Enter`. |
 | `⚠ Laura did not submit the thread, but kept your comment.` | Press `Ctrl+Enter` again, or press `Esc` to keep the comment unsubmitted. |
-| `⚠ Laura did not submit your reply.` | Press `Enter` in the Reply field again. |
+| `⚠ Laura did not submit your reply.` | Press `Enter` or `Ctrl+Enter` in the Reply field again. |
 | `⚠ The shell stopped, so Laura cannot submit your reply.` | Start Laura again. |
 | `` ⚠ The agent must run `laura ready` before you can reply. `` | Ask the agent to run `laura ready`. |
 | `⚠ <agent> is waiting for you in the shell. Answer it there, then send again.` | Laura kept your inline review, comment or reply, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |

@@ -618,6 +618,47 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
 }
 
 #[test]
+fn the_help_names_ctrl_enter_for_each_send() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let strings = rig.until(&mut ws, "strings", |f| f.is("strings")).json();
+    let keys = |name: &str| -> Vec<(String, String)> {
+        strings["help"]
+            .as_array()
+            .and_then(|gs| gs.iter().find(|g| g[0] == name))
+            .and_then(|g| g[1].as_array())
+            .unwrap_or_else(|| panic!("a help group {name:?}"))
+            .iter()
+            .map(|k| {
+                (
+                    k[0].as_str().unwrap_or("").into(),
+                    k[1].as_str().unwrap_or("").into(),
+                )
+            })
+            .collect()
+    };
+    let typing = keys("Typing a comment or review body");
+    assert!(
+        typing
+            .iter()
+            .any(|(k, d)| k == "Ctrl+Enter" && d.contains("review body"))
+    );
+    let reply = keys("In the Reply field under a say");
+    let reply_keys: Vec<&str> = reply.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(reply_keys, ["Ctrl+Enter", "Enter", "Shift+Enter", "Esc"]);
+    // The stay holds only with the hooks; without them Ctrl+Enter shows the shell.
+    let stays: Vec<&String> = typing
+        .iter()
+        .chain(&reply)
+        .filter(|(k, d)| k == "Ctrl+Enter" && d.contains("stay on the pane"))
+        .map(|(_, d)| d)
+        .collect();
+    assert_eq!(stays.len(), 2, "{stays:?}");
+    assert!(stays.iter().all(|d| d.contains("hooks")), "{stays:?}");
+    Ok(())
+}
+
+#[test]
 fn markdown_html_is_sanitized() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
