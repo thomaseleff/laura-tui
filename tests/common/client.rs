@@ -43,7 +43,7 @@ pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
 ///   move with the element that had or gets the focus (`focusin`, `focusout`), the frames'
 ///   messages, the websocket's construction (its path), `open`, `error` and `close` (with the
 ///   code), its text frames both ways, each `ResizeObserver` callback with its
-///   targets' sizes, and each error.
+///   targets' sizes, each `console.log`, `info` and `warn` line, and each error.
 const INIT: &str = "(() => {
   const errors = window.__errors = [], error = console.error;
   addEventListener('error', e => errors.push(String(e.message)));
@@ -54,6 +54,12 @@ const INIT: &str = "(() => {
     events.push(Math.round(performance.now()) + ' ' + type + ' ' + detail);
     if (events.length > 100) events.shift();
   };
+  // Laura's browser writes no page's console line to Chrome's log (#296). No query: the page's
+  // own holds the token.
+  for (const level of ['log', 'info', 'warn']) {
+    const f = console[level];
+    console[level] = (...a) => (log('console.' + level, a.join(' ').replaceAll(location.search, '')), f(...a));
+  }
   const el = t => t instanceof Element
     ? t.tagName.toLowerCase() + (t.id ? '#' + t.id : '') + ' in ' + (t.closest('.pane')?.id ?? '-')
     : String(t);

@@ -44,12 +44,22 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     // steps below run before the check reads the log.
     c.eval("console.log('token check', location.href)")
         .map_err(anyhow::Error::msg)?;
+    let token = r
+        .web
+        .url()
+        .split("t=")
+        .nth(1)
+        .expect("the URL holds a token")
+        .to_string();
     // Before the page's 100 events roll past its socket's first records.
     let events = c.events();
     assert!(
-        events.contains("ws new /ws") && events.contains("ws open"),
+        events.contains("ws new /ws")
+            && events.contains("ws open")
+            && events.contains("console.log token check"),
         "{events}"
     );
+    assert!(!events.contains(&token), "the page's events hold the token");
     assert_eq!(c.errors(), json!([]));
     c.type_text("echo client-smoke");
     c.press(ENTER);
@@ -69,12 +79,6 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     }
     assert_eq!(c.errors(), json!([]));
     // CI keeps Chrome's log, so the log holds no line with the page's URL and its token.
-    let token = r
-        .web
-        .url()
-        .split("t=")
-        .nth(1)
-        .expect("the URL holds a token");
     let mut logs = 0;
     for entry in std::fs::read_dir(common::log_dir())? {
         let path = entry?.path();
@@ -84,7 +88,7 @@ fn the_web_app_loads_and_paints() -> Result<()> {
         {
             logs += 1;
             let log = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
-            assert!(!log.contains(token), "{} holds the token", path.display());
+            assert!(!log.contains(&token), "{} holds the token", path.display());
         }
     }
     assert!(
