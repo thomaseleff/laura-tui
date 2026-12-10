@@ -2,14 +2,14 @@
   "description": "Report the agent's turn to the Laura workspace, for the shell button and the hold on a paste while a permission prompt waits. Laura never answers a prompt.",
   "hooks": {
     "PermissionRequest": [
-      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook" }] }
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
     ],
     "PostToolUse": [
-      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook" }] }
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
     ],
-    "Elicitation": [{ "hooks": [{ "type": "command", "command": "laura hook" }] }],
-    "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook" }] }],
-    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook" }] }],
-    "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook" }] }]
+    "Elicitation": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }]
   }
 }

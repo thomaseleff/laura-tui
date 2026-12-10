@@ -498,3 +498,42 @@ fn laura_hook_prints_nothing_and_exits_zero() -> Result<()> {
     }
     Ok(())
 }
+
+/// An installed `laura` older than `laura hook` exits 2, which Claude Code reads as "deny" on a
+/// permission prompt and as "block" on `Stop`: each of the plugin's hooks exits 0 anyway.
+#[cfg(unix)]
+#[test]
+fn the_plugins_hooks_exit_zero_with_an_old_laura() -> Result<()> {
+    let hooks = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/plugins/laura/hooks/hooks.json"
+    ))?;
+    let hooks: serde_json::Value = serde_json::from_str(&hooks)?;
+    let commands: Vec<&str> = hooks["hooks"]
+        .as_object()
+        .expect("hooks.json has a hooks object")
+        .values()
+        .flat_map(|groups| groups.as_array().expect("each event lists its groups"))
+        .flat_map(|group| {
+            group["hooks"]
+                .as_array()
+                .expect("each group lists its hooks")
+        })
+        .map(|hook| hook["command"].as_str().expect("each hook is a command"))
+        .collect();
+    assert!(!commands.is_empty());
+
+    let bin = tempfile::tempdir()?;
+    common::write_script(&bin.path().join("laura"), "#!/bin/sh\nexit 2\n");
+    let path = format!("{}:{}", bin.path().display(), std::env::var("PATH")?);
+    for command in commands {
+        let out = std::process::Command::new("sh")
+            .args(["-c", command])
+            .env("PATH", &path)
+            .stdin(Stdio::null())
+            .output()?;
+        assert!(out.status.success(), "{command}: {:?}", out.status);
+        assert!(out.stdout.is_empty(), "{command}: {:?}", out.stdout);
+    }
+    Ok(())
+}
