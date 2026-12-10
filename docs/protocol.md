@@ -499,6 +499,54 @@ Say something to the user. Laura journals the text as a `say` event, and the web
 
 A blank `body` returns the error `laura say needs a body`.
 
+### `hook`
+
+Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which sends this message. Laura answers `hook` at once, also while the user types a comment or a review body, because Claude Code waits for the hook to exit.
+
+<table class="proto">
+<tr>
+<td valign="top">
+
+<dl>
+<dt><code>event</code> · string · <strong>required</strong></dt>
+<dd>The hook's <code>hook_event_name</code>, such as <code>PermissionRequest</code>.</dd>
+<dt><code>session</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>The hook's <code>session_id</code>.</dd>
+</dl>
+
+</td>
+<td valign="top">
+
+<strong>Request</strong>
+<pre>
+{
+  "type": "hook",
+  "event": "PermissionRequest",
+  "session": "&lt;session id&gt;"
+}
+</pre>
+
+<strong>Response</strong> · <code>ok</code>
+<pre>
+{
+  "type": "ok"
+}
+</pre>
+
+</td>
+</tr>
+</table>
+
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only when `session` matches the `session` of the latest [`ready`](#ready), so a `claude` that the agent runs in the shell doesn't change the turn. Laura journals no event for a `hook`.
+
+| `event` | The agent's turn |
+|---|---|
+| `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
+| `UserPromptSubmit`, `PostToolUse`, `ElicitationResult` | works |
+| `Stop` | waits at its prompt |
+
+Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn: `Esc` ends the turn, and `Enter` or a digit at a prompt sets the turn back to work.
+
 ### `update`
 
 Reserved for asking a file pane to reload. The `laura` CLI doesn't send `update` yet, and Laura answers it with `ok`.

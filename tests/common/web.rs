@@ -322,19 +322,31 @@ impl Rig {
 
     /// Start `laura <args>` against the workspace without pumping; its output once it exits.
     pub fn start(&self, args: &[&str]) -> mpsc::Receiver<Output> {
+        self.start_with(args, None)
+    }
+
+    /// `start`, with `stdin` piped in.
+    fn start_with(&self, args: &[&str], stdin: Option<String>) -> mpsc::Receiver<Output> {
         let name = self.tab.socket.clone();
         let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
-            let out = Command::cargo_bin("laura")
-                .unwrap()
-                .args(&a)
-                .env("LAURA_TAB", &name)
-                .output()
-                .unwrap();
-            let _ = tx.send(out);
+            let mut cmd = Command::cargo_bin("laura").unwrap();
+            cmd.args(&a).env("LAURA_TAB", &name);
+            if let Some(stdin) = stdin {
+                cmd.write_stdin(stdin);
+            }
+            let _ = tx.send(cmd.output().unwrap());
         });
         rx
+    }
+
+    /// `laura hook` with the hook's `json` on stdin, as the `laura` plugin's hooks run it, pumping
+    /// until it exits.
+    #[track_caller]
+    pub fn hook(&mut self, json: &str) -> Output {
+        let rx = self.start_with(&["hook"], Some(json.into()));
+        self.wait(&rx)
     }
 
     /// Pump until the client behind `rx` exits; fail after [`crate::common::DEADLINE`].

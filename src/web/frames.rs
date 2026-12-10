@@ -87,7 +87,7 @@ pub(super) fn layout_json(
            "shell": {"cols": cols, "rows": rows},
            "drawer_view": if tab.drawer_shows_shell() { "shell" } else { "history" },
            "drawer_open": tab.drawer_open(),
-           "said": tab.said(), "unsaid": tab.unsaid(),
+           "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(),
            "agent": tab.agent, "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
     .to_string()
 }

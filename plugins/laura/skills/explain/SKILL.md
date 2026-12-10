@@ -13,7 +13,7 @@ Run a guided walkthrough: open the relevant files in panes, step through them on
 In a walkthrough, you **drive**. You open files, highlight lines and explain, while your partner navigates, reviewing and reacting as you go.
 
 **Rules**
-- **Run `laura ready --session "$YOUR_SESSION_ID" --agent <name>`** at the start. Use your *own* conversation id for `--session`, so the journal matches this chat 1:1. If `laura ready` fails, tell your partner you're not running in a Laura workspace and stop.
+- **Run `laura ready --session ${CLAUDE_SESSION_ID} --agent <name>`** at the start. Claude Code fills in `${CLAUDE_SESSION_ID}` with this chat's session id, so the journal matches this chat 1:1; in another agent CLI, pass your own conversation id. If `laura ready` fails, tell your partner you're not running in a Laura workspace and stop.
 - **After each step, wait for `Next`.** If your partner asks a question mid-step, answer it, stay on the step, and continue on `Next`.
 - **End with `laura close --all`.**
 - **Keep your says in view.** Pass `--no-focus` to `laura open`, so your partner keeps reading what you say. In the web app, Laura closes the drawer when a pane takes the focus.

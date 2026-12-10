@@ -288,6 +288,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ Laura did not submit your reply.` | Press `Enter` in the Reply field again. |
 | `⚠ The shell stopped, so Laura cannot submit your reply.` | Start Laura again. |
 | `` ⚠ The agent must run `laura ready` before you can reply. `` | Ask the agent to run `laura ready`. |
+| `⚠ <agent> is waiting for permission in the shell. Answer it there, then send again.` | Laura kept your inline review, comment or reply, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |
 | `⚠ A pane can't get any smaller.` | Make the window larger, or close a pane, then [resize the panes](#resize-panes) again. |
 | `⚠ Laura's size doesn't fit in this window. Make the window larger, then double-click the line again.` | Make the window larger, then double-click the line again. |
 | `⚠ A pane closed while you moved the line.` | [Resize the panes](#resize-panes) again. |

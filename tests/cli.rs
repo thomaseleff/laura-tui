@@ -39,7 +39,7 @@ fn send_and_recv(args: &[&str]) -> Result<Message> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let seq = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!("laura-test-{}-{seq}.sock", std::process::id());
-    let (rx, _) = laura::protocol::serve(&name)?;
+    let (rx, _, _) = laura::protocol::serve(&name)?;
     let n = name.clone();
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let h = thread::spawn(move || {
@@ -474,5 +474,27 @@ fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
         left.contains(&"laura-2.log".into()) && left.contains(&"notes.log".into()),
         "{left:?}"
     );
+    Ok(())
+}
+
+/// Claude Code reads a `PermissionRequest` hook's output and exit code as an answer, so `laura
+/// hook` prints nothing and exits 0 outside a workspace, on a workspace that is gone, and on input
+/// it can't read.
+#[test]
+fn laura_hook_prints_nothing_and_exits_zero() -> Result<()> {
+    let event = r#"{"hook_event_name":"PermissionRequest","session_id":"s"}"#;
+    for (tab, stdin) in [
+        (None, event),
+        (None, "not json"),
+        (Some("laura-test-gone.sock"), event),
+        (Some("laura-test-gone.sock"), "not json"),
+    ] {
+        let mut cmd = Command::cargo_bin("laura")?;
+        cmd.arg("hook").env_remove("LAURA_TAB").write_stdin(stdin);
+        if let Some(tab) = tab {
+            cmd.env("LAURA_TAB", tab);
+        }
+        cmd.assert().success().stdout("");
+    }
     Ok(())
 }

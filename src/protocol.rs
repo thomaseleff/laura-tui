@@ -169,6 +169,14 @@ pub enum Message {
     /// The agent's words to the user, in markdown. Laura journals them and shows them in the
     /// History; the TUI shows their first line as a notice.
     Say { body: String },
+    /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
+    /// `session_id`. Laura keeps the agent's turn from it, for the shell button and the hold on a
+    /// paste; `serve` forwards it apart from the other requests, so it never waits for the user.
+    Hook {
+        event: String,
+        #[serde(default)]
+        session: Option<String>,
+    },
     /// Reserved re-render nudge; not yet emitted.
     Update { path: String },
 }
@@ -347,24 +355,29 @@ fn read_request(conn: Stream) -> Option<(Message, Reply)> {
 /// The requests that `serve` forwards to the run loop.
 pub type Requests = Receiver<(Message, Reply)>;
 
-/// Server: bind `tab` synchronously (bind errors surface here), then accept on a background thread, forwarding each `(Message, Reply)` on the returned channel. One request per connection; the run loop holds the reply and answers.
-/// The thread's handle comes back too: the thread ends, and drops the listener, once a request finds the channel closed.
-pub fn serve(tab: &str) -> Result<(Requests, JoinHandle<()>)> {
+/// Server: bind `tab` synchronously (bind errors surface here), then accept on a background thread, forwarding each `(Message, Reply)` on the returned channels: a `hook` on the second, every other request on the first. One request per connection; the run loop holds the reply and answers.
+/// The thread's handle comes back too: the thread ends, and drops the listener, once a request finds its channel closed.
+pub fn serve(tab: &str) -> Result<(Requests, Requests, JoinHandle<()>)> {
     let name = tab.to_ns_name::<GenericNamespaced>()?;
     let listener = ListenerOptions::new().name(name).create_sync()?;
     let (tx, rx) = mpsc::channel();
+    let (hook_tx, hook_rx) = mpsc::channel();
 
     let thread = crate::log::spawn("tab-socket", move || {
         for conn in listener.incoming().filter_map(crate::log::accepted) {
             let Some(req) = read_request(conn) else {
                 continue;
             };
-            if tx.send(req).is_err() {
+            let sent = match req {
+                hook @ (Message::Hook { .. }, _) => hook_tx.send(hook).map_err(|_| ()),
+                req => tx.send(req).map_err(|_| ()),
+            };
+            if sent.is_err() {
                 tracing::debug!("the workspace ended: the socket stops");
                 return;
             }
         }
     });
 
-    Ok((rx, thread))
+    Ok((rx, hook_rx, thread))
 }

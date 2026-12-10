@@ -456,6 +456,10 @@ impl Tab {
             } => self.ready(session, agent, title, area),
             Message::Feedback { sentiment, body } => self.feedback(sentiment, body),
             Message::Say { body } => self.say(body),
+            Message::Hook { event, session } => {
+                self.hook(&event, session.as_deref());
+                Response::Ok
+            }
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
         }
     }

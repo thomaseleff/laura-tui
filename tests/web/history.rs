@@ -38,27 +38,9 @@ fn held(v: &Value) -> Vec<Value> {
     })
 }
 
-/// A session name no other test in this binary journals to.
-fn session(name: &str) -> String {
-    format!("{name}-{}", std::process::id())
-}
-
 /// The `wait` events in the test home's journal of `session`.
 fn waits(session: &str) -> Vec<Value> {
     events(session, "wait")
-}
-
-/// The events of type `kind` in the test home's journal of `session`.
-fn events(session: &str, kind: &str) -> Vec<Value> {
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .join(".laura/sessions")
-        .join(format!("{session}.ndjson"));
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|e| e["type"] == kind)
-        .collect()
 }
 
 /// Each row's kind, or its verb for a command.

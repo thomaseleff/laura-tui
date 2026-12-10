@@ -219,6 +219,8 @@ enum Cmd {
         #[arg(long, default_value_t = 50)]
         ratio: u16,
     },
+    /// Report a Claude Code hook to the workspace (the laura plugin's hooks run it).
+    Hook,
 }
 
 /// A file pane's line (all digits), else a browser pane's CSS selector: no selector is all digits.
@@ -377,6 +379,10 @@ fn main() -> Result<()> {
             dir,
             ratio,
         }) => tail(title, follow, split, dir, ratio),
+        Some(Cmd::Hook) => {
+            hook();
+            Ok(())
+        }
         None if cli.tui => {
             let mut terminal = ratatui::init();
             abort_unguarded();
@@ -491,6 +497,33 @@ fn say_body(body: Option<String>) -> Result<String> {
         None => String::new(),
     };
     Ok(body.trim_end_matches(['\r', '\n']).to_string())
+}
+
+/// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
+/// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
+/// the exit code as an answer to the prompt.
+fn hook() {
+    let Ok(tab) = std::env::var("LAURA_TAB") else {
+        tracing::debug!("a hook outside a workspace");
+        return;
+    };
+    if let Err(e) = hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
+        tracing::warn!(error = %e, "the hook didn't reach the workspace");
+    }
+}
+
+/// The hook's `hook_event_name` and `session_id`, from its JSON on stdin.
+fn hook_message() -> Result<Message> {
+    #[derive(serde::Deserialize)]
+    struct Hook {
+        hook_event_name: String,
+        session_id: Option<String>,
+    }
+    let hook: Hook = serde_json::from_reader(std::io::stdin())?;
+    Ok(Message::Hook {
+        event: hook.hook_event_name,
+        session: hook.session_id,
+    })
 }
 
 /// Send one request to the current workspace's socket ($LAURA_TAB) and print its response. Never touches ratatui.
