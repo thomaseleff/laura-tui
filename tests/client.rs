@@ -63,6 +63,30 @@ fn the_web_app_loads_and_paints() -> Result<()> {
         assert!(text.to_string().contains(&format!("line {n}")), "{text}");
     }
     assert_eq!(c.errors(), json!([]));
+    // CI keeps Chrome's log, so the log holds no line with the page's URL and its token.
+    let token = r
+        .web
+        .url()
+        .split("t=")
+        .nth(1)
+        .expect("the URL holds a token");
+    let mut logs = 0;
+    for entry in std::fs::read_dir(common::log_dir())? {
+        let path = entry?.path();
+        if path
+            .file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with("chrome-"))
+        {
+            logs += 1;
+            let log = String::from_utf8_lossy(&std::fs::read(&path)?).into_owned();
+            assert!(!log.contains(token), "{} holds the token", path.display());
+        }
+    }
+    assert!(
+        logs > 0,
+        "Chrome wrote no log in {}",
+        common::log_dir().display()
+    );
     Ok(())
 }
 

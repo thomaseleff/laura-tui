@@ -291,7 +291,7 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 1. Set `LAURA_LOG` to a filter before you start Laura, for example `LAURA_LOG=debug laura`. `LAURA_LOG=1` is the same as `LAURA_LOG=info`.
 2. Optionally, set `LAURA_LOG_DIR` to the folder for the log. Without `LAURA_LOG_DIR`, Laura writes the log in `~/.laura/logs/`.
 
-Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser.
+Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser. The browser's log holds the browser's own warnings and errors, and no line of a page's console.
 
 Laura writes only its own events, never the events of the libraries that Laura uses.
 
