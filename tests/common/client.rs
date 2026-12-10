@@ -203,29 +203,32 @@ impl Network {
 
 impl Drop for Client {
     /// A failed test prints the page's load, its network's problems (`Network`), the page's errors
-    /// and last events (see `INIT`), and on Windows the host's TCP connections (`tcp`), also for a
-    /// plain `assert!`. Each read returns a value on an error, so the drop doesn't panic again.
+    /// and last events (see `INIT`), and on Windows the host's TCP connections (`sockets`), also
+    /// for a plain `assert!`. Each read returns a value on an error, so the drop doesn't panic
+    /// again.
     fn drop(&mut self) {
         if std::thread::panicking() {
             eprintln!(
                 "the page's load: {}\nthe page's network: {}\nthe page's errors: {}\n\
-                 the page's last events:\n{}",
+                 the page's last events:\n{}{}",
                 self.load(),
                 self.network(),
                 self.errors(),
-                self.events()
+                self.events(),
+                sockets()
             );
-            #[cfg(windows)]
-            eprintln!("the host's TCP connections on 127.0.0.1:\n{}", tcp());
         }
     }
 }
 
-/// The host's TCP connections on 127.0.0.1, counted by state and owning process: #296's
-/// `net::ERR_NO_BUFFER_SPACE` points at a host that ran out of sockets. The error's text when
-/// PowerShell fails.
-#[cfg(windows)]
-fn tcp() -> String {
+/// On Windows, the host's TCP connections on 127.0.0.1, counted by state and owning process:
+/// #296's `net::ERR_NO_BUFFER_SPACE` points at a host that ran out of sockets. The error's text
+/// when PowerShell fails; nothing on another OS. `Client`'s drop and each "Chrome didn't start"
+/// in `Client::launch` print it.
+fn sockets() -> String {
+    if !cfg!(windows) {
+        return String::new();
+    }
     const SCRIPT: &str = "Get-NetTCPConnection \
         | Where-Object { $_.LocalAddress -eq '127.0.0.1' -or $_.RemoteAddress -eq '127.0.0.1' } \
         | Group-Object State, OwningProcess | Sort-Object Count -Descending \
@@ -236,11 +239,11 @@ fn tcp() -> String {
         .output()
     {
         Ok(o) => format!(
-            "{}{}",
+            "\nthe host's TCP connections on 127.0.0.1:\n{}{}",
             String::from_utf8_lossy(&o.stdout),
             String::from_utf8_lossy(&o.stderr)
         ),
-        Err(e) => format!("PowerShell didn't run: {e}"),
+        Err(e) => format!("\nthe host's TCP connections on 127.0.0.1: PowerShell didn't run: {e}"),
     }
 }
 
@@ -268,13 +271,19 @@ impl Client {
         let browser = loop {
             if let Some(res) = start.poll() {
                 break res.unwrap_or_else(|e| {
-                    panic!("Chrome didn't start: {:#}\n{}", e.reason, e.output)
+                    panic!(
+                        "Chrome didn't start: {:#}\n{}{}",
+                        e.reason,
+                        e.output,
+                        sockets()
+                    )
                 });
             }
             // Past Laura's own 60 s limit, so a failed start reports its cause and Chrome's output.
             assert!(
                 t0.elapsed() < Duration::from_secs(75),
-                "Chrome didn't start"
+                "Chrome didn't start{}",
+                sockets()
             );
             pump();
         };
