@@ -828,8 +828,8 @@ pub(crate) fn markdown_html(md: &str) -> String {
 }
 
 /// A say's markdown as plain text, one line for each block, for a quote: a code block and raw HTML
-/// drop out, and a link keeps only its text.
-pub(crate) fn markdown_text(md: &str) -> String {
+/// drop out, and a link keeps only its text. `pub`: the TUI's say toast shows its first line.
+pub fn markdown_text(md: &str) -> String {
     let mut out = String::new();
     let mut skip = 0;
     for ev in Parser::new_ext(md, md_opts()) {

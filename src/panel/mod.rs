@@ -1441,9 +1441,8 @@ pub(crate) fn quote(text: &str) -> String {
     format!("{cut}…")
 }
 
-/// A say's quote: its markdown as plain text, through the quote rule. `pub`: the TUI's say toast
-/// shows it, as the reply's block names it.
-pub fn say_quote(md: &str) -> String {
+/// A say's quote: its markdown as plain text, through the quote rule, as a reply's block names it.
+pub(crate) fn say_quote(md: &str) -> String {
     quote(&render::markdown_text(md))
 }
 
