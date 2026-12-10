@@ -620,41 +620,45 @@ fn a_reply_that_starts_with_a_slash_starts_with_the_block() -> Result<()> {
 fn a_reply_quotes_its_say_in_short() -> Result<()> {
     let screen = reply_to(
         "**Done.** See [the CLI](docs/cli.md#commands)",
-        "ok",
+        "answer ok",
         |at| at,
     )?;
     assert!(screen.contains("re: \"Done. See the CLI\"]"), "{screen}");
-    let screen = reply_to("```sh\ncargo test\n```\nShall I run it?", "yes", |at| at)?;
+    let screen = reply_to(
+        "```sh\ncargo test\n```\nShall I run it?",
+        "answer yes",
+        |at| at,
+    )?;
     assert!(screen.contains("re: \"Shall I run it?\"]"), "{screen}");
     // A cut in a word ends at the word before it, and `…` marks what Laura drops.
     let screen = reply_to(
         &format!("{}décembres et la suite", "mot ".repeat(13)),
-        "a",
+        "answer a",
         |at| at,
     )?;
     let quote = format!("re: \"{}…\"]", "mot ".repeat(13).trim_end());
     assert!(screen.contains(&quote), "{screen}");
     // A line with no space is cut at 60 characters, not inside a character's bytes.
-    let screen = reply_to(&"é".repeat(70), "b", |at| at)?;
+    let screen = reply_to(&"é".repeat(70), "answer b", |at| at)?;
     assert!(
         screen.contains(&format!("re: \"{}…\"]", "é".repeat(60))),
         "{screen}"
     );
     // A soft break joins the paragraph's lines, as the rendered say does.
-    let screen = reply_to("Done, the tests\npass.", "d", |at| at)?;
+    let screen = reply_to("Done, the tests\npass.", "answer d", |at| at)?;
     assert!(
         screen.contains("re: \"Done, the tests pass.\"]"),
         "{screen}"
     );
     // A nested list starts a line of its own.
-    let screen = reply_to("- Done:\n  - tests pass", "e", |at| at)?;
+    let screen = reply_to("- Done:\n  - tests pass", "answer e", |at| at)?;
     assert!(screen.contains("re: \"Done:…\"]"), "{screen}");
     // A say with no text, only code, names no say.
-    let screen = reply_to("```sh\ncargo test\n```", "f", |at| at)?;
+    let screen = reply_to("```sh\ncargo test\n```", "answer f", |at| at)?;
     assert!(screen.contains("[laura reply]"), "{screen}");
     assert!(!screen.contains("re: "), "{screen}");
     // With no say at `at`, as after a `ready` that cleared the History, the block names none.
-    let screen = reply_to("Run the tests?", "c", |at| at + 1)?;
+    let screen = reply_to("Run the tests?", "answer c", |at| at + 1)?;
     assert!(screen.contains("[laura reply]"), "{screen}");
     assert!(!screen.contains("re: "), "{screen}");
     Ok(())

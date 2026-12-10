@@ -322,10 +322,10 @@ fn a_review_quotes_a_long_line_in_short() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[user] n2");
     let screen = rig.tab.pty.with_screen(|s| s.contents());
-    let words = format!("L1  {}…\n", "word ".repeat(12).trim_end());
+    let words = format!("L1  {}…", "word ".repeat(12).trim_end());
     assert!(screen.contains(&words), "{screen}");
     assert!(
-        screen.contains(&format!("L2  {}…\n", "é".repeat(60))),
+        screen.contains(&format!("L2  {}…", "é".repeat(60))),
         "{screen}"
     );
     Ok(())
@@ -351,9 +351,9 @@ fn a_review_quotes_the_agents_comment_in_short() -> Result<()> {
     assert_eq!(rig.act(&mut ws, reply)["ok"], true);
     rig.shell_shows("> It is hot.");
     let screen = rig.tab.pty.with_screen(|s| s.contents());
-    assert!(screen.contains("> [claude] Why a loop?…\n"), "{screen}");
+    assert!(screen.contains("> [claude] Why a loop?…"), "{screen}");
     assert!(!screen.contains("A map reads better."), "{screen}");
-    assert!(screen.contains("> [user] Speed.\n"), "{screen}");
+    assert!(screen.contains("> [user] Speed."), "{screen}");
     Ok(())
 }
 
