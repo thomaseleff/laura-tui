@@ -497,7 +497,7 @@ fn kept_log(dir: &Path) -> Option<(PathBuf, std::fs::File)> {
 
 /// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
 /// `disabled` features off beside Laura's own, and its output to `stderr`. With `logging`, Chrome
-/// writes its own log there too.
+/// writes its own warnings and errors there too.
 fn chrome_command(
     path: &Path,
     disabled: &[&str],
@@ -540,7 +540,9 @@ fn chrome_command(
     #[cfg(target_os = "macos")]
     cmd.arg("--use-mock-keychain");
     if logging {
-        cmd.args(["--enable-logging=stderr", "--v=0"]);
+        // Warnings and up: Chrome logs each line of a page's console at INFO, with the page's URL,
+        // which can hold a secret, such as the web app's token in the client tests.
+        cmd.args(["--enable-logging=stderr", "--v=0", "--log-level=1"]);
     }
     // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
     #[cfg(unix)]
@@ -850,6 +852,8 @@ fn route(routes: &Mutex<Routes>, v: Value) {
         id = v["id"].as_u64(),
         method = v["method"].as_str(),
         session = v["sessionId"].as_str(),
+        // A page, a worker or a service worker, with no URL, which can hold a secret.
+        target_type = v["params"]["targetInfo"]["type"].as_str(),
         error = v.get("error").map(|e| e["message"].to_string()),
         "from Chrome"
     );
