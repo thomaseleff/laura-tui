@@ -166,7 +166,7 @@ Laura makes a new key each time the Laura server starts. After the Laura server 
 
 1. Type the folder in **Folder**, or select **Browse…** and pick the folder. `~` is the home folder. The field starts at the last folder that you started a workspace in.
 2. Select the program: **Shell**, or **Command** with a command such as `claude`.
-3. Select **Start workspace**. The browser opens the new workspace in the same tab.
+3. Select **Start workspace**, or press `Enter` in **Folder** or **Command**. The browser opens the new workspace in the same tab.
 
 In the folder browser:
 

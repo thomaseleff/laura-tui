@@ -1,6 +1,7 @@
-//! The client tests' rig (#228): the web app's own page in a headless Chrome of the test's, so a
-//! test presses the user's keys and reads what the web app shows. The page is the workspace's only
-//! view: a second view would take the workspace over. Included with `#[path]` by `tests/client.rs`.
+//! The client tests' rig (#228): a page of Laura's in a headless Chrome of the test's, so a test
+//! presses the user's keys and reads what the page shows: the web app, which is the workspace's
+//! only view (a second view would take the workspace over), or the Laura server's page. Included
+//! with `#[path]` by `tests/client.rs` and `tests/serve.rs`.
 //!
 //! The rig's JS reads the client's top-level names: see the note at the end of `state.js`.
 
@@ -98,7 +99,7 @@ const PAINTED: &str = "layout !== null && document.getElementById('p0') !== null
 pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
   return Array.from({length: b.length}, (_, i) => b.getLine(i).translateToString(true)); })()";
 
-/// The web app's page in a headless Chrome. Drop kills Chrome and deletes its profile.
+/// A page of Laura's in a headless Chrome. Drop kills Chrome and deletes its profile.
 pub struct Client {
     browser: Browser,
     session: String,
@@ -216,6 +217,18 @@ impl Client {
     /// `r`'s web app in a new headless Chrome at 1280×800, once the client paints its layout.
     #[track_caller]
     pub fn open(r: &mut Rig, chrome: &Path) -> Client {
+        let url = r.web.url().to_string();
+        let c = Client::launch(chrome, &url, || {
+            r.pump();
+        });
+        c.until(r, "the layout", PAINTED);
+        c
+    }
+
+    /// A new headless Chrome at 1280×800 that loads `url`; `pump` runs while Chrome starts, since
+    /// a page that Laura serves loads only while the test pumps.
+    #[track_caller]
+    pub fn launch(chrome: &Path, url: &str, mut pump: impl FnMut()) -> Client {
         // Chrome can route a fast press and its release to different processes when an HTML
         // page's sandboxed frame runs in its own; the user's own browser runs the web app, and
         // Laura relies only on `postMessage` across the frame.
@@ -232,7 +245,7 @@ impl Client {
                 t0.elapsed() < Duration::from_secs(75),
                 "Chrome didn't start"
             );
-            r.pump();
+            pump();
         };
         let cdp = &browser.cdp;
         let target = cdp
@@ -273,13 +286,10 @@ impl Client {
             "Page.addScriptToEvaluateOnNewDocument",
             json!({"source": INIT}),
         );
-        // No wait for the reply: Laura serves the page only while the rig pumps.
-        c.browser.cdp.send(
-            "Page.navigate",
-            json!({"url": r.web.url()}),
-            Some(&c.session),
-        );
-        c.until(r, "the layout", PAINTED);
+        // No wait for the reply: a workspace serves its page only while the rig pumps.
+        c.browser
+            .cdp
+            .send("Page.navigate", json!({"url": url}), Some(&c.session));
         c
     }
 
@@ -317,9 +327,17 @@ impl Client {
     /// `what` and `js`'s last value or error.
     #[track_caller]
     pub fn until(&self, r: &mut Rig, what: &str, js: &str) -> Value {
+        self.wait(what, js, || {
+            r.pump();
+        })
+    }
+
+    /// `until` with `pump` in place of the rig's pump.
+    #[track_caller]
+    pub fn wait(&self, what: &str, js: &str, mut pump: impl FnMut()) -> Value {
         let t0 = Instant::now();
         loop {
-            r.pump();
+            pump();
             // Drain `net`, so that Chrome's frame events don't pile up while a test passes.
             self.network();
             let last = match self.eval(js) {

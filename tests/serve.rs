@@ -1,7 +1,15 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart.
+//! home folder, so the tests' workspaces and Laura servers stay apart. One test drives the page
+//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace`), in nextest's `chrome`
+//! group.
 
+#[path = "common/browser.rs"]
+#[allow(dead_code)] // each browser test crate uses part of the browser rig
+mod browser_rig;
+#[path = "common/client.rs"]
+#[allow(dead_code)] // this crate drives only the Laura server's page
+mod client_rig;
 mod common;
 #[path = "common/web.rs"]
 #[allow(dead_code)] // each test crate uses part of the rig
@@ -263,6 +271,50 @@ fn a_workspace_shows_in_the_list_until_it_ends() -> Result<()> {
     // A workspace that ends with no time to delete its record: the row goes too.
     drop(ws);
     until("the row goes", || Ok(s.record(&url)?.is_none()))
+}
+
+/// #323: `Enter` in Folder submits the start form, as a click on Start workspace does.
+#[test]
+fn enter_in_the_folder_field_starts_the_workspace() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
+    // The Laura server serves the page on its own threads: the test has nothing to pump.
+    let c = client_rig::Client::launch(&chrome, &url, || {});
+    c.wait(
+        "the start form",
+        "!document.getElementById('signed').hidden",
+        || {},
+    );
+    c.eval(
+        "{ document.querySelector('[name=prog][value=cmd]').click(); \
+         const cmd = document.getElementById('cmd'); cmd.focus(); cmd.select() }",
+    )
+    .map_err(anyhow::Error::msg)?;
+    c.type_text(PROGRAM);
+    c.eval("{ const f = document.getElementById('folder'); f.focus(); f.select() }")
+        .map_err(anyhow::Error::msg)?;
+    c.type_text(&dir.path().to_string_lossy());
+    c.press(client_rig::ENTER);
+
+    let root = dir.path().canonicalize()?;
+    let mut started = None;
+    until("the new workspace's row", || {
+        started = s.workspaces()?.into_iter().find(|w| {
+            w["path"]
+                .as_str()
+                .and_then(|p| Path::new(p).canonicalize().ok())
+                .is_some_and(|p| p == root)
+        });
+        Ok(started.is_some())
+    })?;
+    let row = started.expect("the row");
+    let _stop = Stop(row["pid"].as_u64().expect("a pid"));
+    assert_eq!(row["program"], PROGRAM, "{row}");
+    Ok(())
 }
 
 /// #190: a workspace that crashed between the write of its record and the rename leaves a

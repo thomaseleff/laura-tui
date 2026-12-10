@@ -138,7 +138,9 @@ const radios = [...document.querySelectorAll("[name=prog]")];
 const program = () => (radios[0].checked ? "" : $("cmd").value.trim());
 radios.forEach(r => r.onchange = () => { $("cmd").disabled = radios[0].checked; });
 
-$("go").onclick = async () => {
+// A click on Start workspace and `Enter` in Folder or Command both submit the form.
+$("start").onsubmit = async e => {
+  e.preventDefault();
   const folder = $("folder").value.trim();
   $("err").hidden = true;
   $("go").disabled = true;
