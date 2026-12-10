@@ -637,16 +637,24 @@ fn the_help_names_ctrl_enter_for_each_send() -> Result<()> {
             })
             .collect()
     };
+    let typing = keys("Typing a comment or review body");
     assert!(
-        keys("Typing a comment or review body")
+        typing
             .iter()
             .any(|(k, d)| k == "Ctrl+Enter" && d.contains("review body"))
     );
-    let reply: Vec<String> = keys("In the Reply field under a say")
-        .into_iter()
-        .map(|(k, _)| k)
+    let reply = keys("In the Reply field under a say");
+    let reply_keys: Vec<&str> = reply.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(reply_keys, ["Ctrl+Enter", "Enter", "Shift+Enter", "Esc"]);
+    // The stay holds only with the hooks; without them Ctrl+Enter shows the shell.
+    let stays: Vec<&String> = typing
+        .iter()
+        .chain(&reply)
+        .filter(|(k, d)| k == "Ctrl+Enter" && d.contains("stay on the pane"))
+        .map(|(_, d)| d)
         .collect();
-    assert_eq!(reply, ["Ctrl+Enter", "Enter", "Shift+Enter", "Esc"]);
+    assert_eq!(stays.len(), 2, "{stays:?}");
+    assert!(stays.iter().all(|d| d.contains("hooks")), "{stays:?}");
     Ok(())
 }
 

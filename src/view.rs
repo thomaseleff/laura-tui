@@ -577,7 +577,10 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
             2..2,
             [
                 ("Ctrl+Enter", "Add the comment and submit its thread now"),
-                ("Ctrl+Enter", "Submit the review body and stay on the pane"),
+                (
+                    "Ctrl+Enter",
+                    "Submit the review body and stay on the pane, with the laura plugin's hooks",
+                ),
             ],
         );
     } else {
@@ -662,7 +665,10 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         groups.push((
             "In the Reply field under a say",
             vec![
-                ("Ctrl+Enter", "Send and stay on the pane"),
+                (
+                    "Ctrl+Enter",
+                    "Send and stay on the pane, with the laura plugin's hooks",
+                ),
                 ("Enter", "Send and show the shell"),
                 ("Shift+Enter", "New line"),
                 ("Esc", "Fold the say"),
