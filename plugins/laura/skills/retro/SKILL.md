@@ -11,7 +11,7 @@ argument-hint: [filter]
 Read and summarize the feedback and inline reviews in the journals. Laura writes one NDJSON journal per session. Query the journals with `laura journal`, which works inside or outside a Laura workspace.
 
 **Rules**
-- **Run `laura ready --session ${CLAUDE_SESSION_ID} --agent <name>`** at the start. If `laura ready` fails, you're outside a Laura workspace. Carry on, because `laura journal` works outside a workspace too.
+- **Run `laura ready --session ${CLAUDE_SESSION_ID} --agent <name>`** at the start. Claude Code fills in `${CLAUDE_SESSION_ID}` with this chat's session id; in another agent CLI, pass your own conversation id. If `laura ready` fails, you're outside a Laura workspace. Carry on, because `laura journal` works outside a workspace too.
 - **Read only.** Never edit the journals.
 - **Summarize in the chat**: a sentiment count, the recurring negative feedback, and anything worth opening as an issue (https://github.com/thomaseleff/laura-tui/issues).
 - **See the `laura` skill** for the full CLI or run `laura --help`.
