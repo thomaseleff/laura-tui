@@ -244,8 +244,9 @@ export function sendReply(stay) {
   if (!text.trim() || acts.some(a => a.then === replying)) return;
   replying = r => {
     if (!r.ok) return;
-    // Text typed before Laura's answer stays.
-    if (f.value === text) (f.value = ""), fitReply(f);
+    // Text typed before Laura's answer stays. The CSS height, not `fitReply`: a fold before the answer
+    // hides the field, where `scrollHeight` reads 0.
+    if (f.value === text) (f.value = ""), (f.style.height = "");
     // A sent reply ends the say, which hides the field: the focus follows Laura's.
     f.blur();
     followFocus(true);

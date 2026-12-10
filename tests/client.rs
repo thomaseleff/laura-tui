@@ -2638,6 +2638,72 @@ fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
     Ok(())
 }
 
+/// A click that folds the say before Laura answers a two-line reply leaves the Reply field one line
+/// tall for the next say, not 0px: a hidden field measures no height.
+#[test]
+fn a_reply_as_the_say_folds_leaves_the_field_one_line_tall() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-fold-reply-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    r.drive(&["say", "Run the tests?"]);
+    let xy = |v: &Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    // The Reply field, and a point on the file pane outside the say's card.
+    let at = c.until(
+        &mut r,
+        "the Reply field and the file pane",
+        "layout.stay && layout.said && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (([f, p]) => { const x = p.x + p.width / 2, y = p.y + p.height / 2; \
+               return !document.elementFromPoint(x, y)?.closest('#sayc') \
+                 && [[f.x + 20, f.y + f.height / 2], [x, y]]; \
+             })(['reply', 'p1'].map(id => document.getElementById(id).getBoundingClientRect()))",
+    );
+    let (field, pane) = (xy(&at[0]), xy(&at[1]));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.type_text("echo fold-one");
+    c.press(SHIFT_ENTER);
+    c.type_text("echo fold-two");
+    c.until(
+        &mut r,
+        "two lines",
+        "document.getElementById('reply').value === 'echo fold-one\\necho fold-two'",
+    );
+    // No wait between: the click folds the say before Laura answers the reply.
+    c.press(CTRL_ENTER);
+    c.click(pane.0, pane.1);
+    c.until(
+        &mut r,
+        "the reply in the shell, with an empty field",
+        &format!(
+            "!acts.length && document.getElementById('reply').value === '' \
+             && {SHELL_LINES}.some(l => l.includes('fold-two'))"
+        ),
+    );
+    assert!(r.hook(&json.to_string()).status.success());
+    r.drive(&["say", "And the docs?"]);
+    c.until(
+        &mut r,
+        "the next say's field, one line tall",
+        "document.getElementById('reply').checkVisibility() \
+         && document.getElementById('reply').offsetHeight > 0 \
+         && document.getElementById('reply').style.height === ''",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
 /// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
 /// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.
