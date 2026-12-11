@@ -2174,6 +2174,35 @@ fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
     Ok(())
 }
 
+/// #325: beside the start canvas, the docked shell holds the focus, and the shell button hides: it
+/// has no pane to go back to. The agent's pane takes the canvas's place, and the button shows again.
+#[test]
+fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.until(&mut r, "the start canvas", "layout.canvas");
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell over the canvas, with no shell button",
+        "layout.canvas && layout.focus === 0 && !acts.length \
+         && !layout.panes.find(p => p.id === 0).drawer \
+         && !document.getElementById('sbtn').checkVisibility()",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    c.until(
+        &mut r,
+        "the shell button beside the agent's pane",
+        "!layout.canvas && document.getElementById('sbtn').checkVisibility()",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
 /// README card takes half of the height, and the two lists share the rest.
 #[test]

@@ -92,7 +92,7 @@ A screen reader names the grip **Drawer height**. When the grip has the focus, `
 
 To show the shell as a pane, click **Show the shell as a pane** in the drawer's pane header. Laura puts the shell on the left, at 40% of the width. The shell stays a pane when you open and close panes. Over the start canvas, the start canvas takes the right of the workspace, and the agent's next pane takes the place of the start canvas. To put the shell back in the drawer, click **Show the shell in a drawer** in the shell's pane header.
 
-While the shell is a pane, the shell button stays on the bottom line. While another pane has the focus, the shell button shows the agent's latest say, as it does while the drawer is closed. Press ``Ctrl+` `` or click the shell button to focus the shell. Press ``Ctrl+` `` or click the shell button again to focus the pane that you used last.
+While the shell is a pane, the shell button stays on the bottom line. While another pane has the focus, the shell button shows the agent's latest say, as it does while the drawer is closed. Press ``Ctrl+` `` or click the shell button to focus the shell. Press ``Ctrl+` `` or click the shell button again to focus the pane that you used last. While the shell is a pane beside the start canvas, the shell has the focus, and Laura doesn't show the shell button.
 
 When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell doesn't fit as a pane. Close a pane or make the window larger.` and keeps the shell in the drawer.
 

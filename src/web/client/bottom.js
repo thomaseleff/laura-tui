@@ -154,10 +154,11 @@ const fold = on => {
 // to one line. While the shell waits with no say since the user last wrote to the shell, `Waiting
 // for you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
 // with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
-// hides its Reply field, which keeps its text, so the user answers in the shell.
+// hides its Reply field, which keeps its text, so the user answers in the shell. Beside the start
+// canvas, the docked shell holds the focus, so the button has nothing to show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
-  b.hidden = !s;
+  b.hidden = !s || (!s.drawer && !!layout?.canvas);
   if (!layout || b.hidden) return;
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
   const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
