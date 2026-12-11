@@ -756,7 +756,7 @@ kbd {
 /* The buttons wrap as one group, so on a narrow card the hint, not the main button, takes its own line;
    on a card too narrow for both, the main button goes under Cancel. */
 .fa .fbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-/* The comment box names `Ctrl+Enter`, left of its buttons. */
+/* The comment box names `Ctrl+Enter` before its buttons. */
 .fa .fhint { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
 .fa .btn.pri kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
 .pop {
