@@ -108,6 +108,14 @@ Do these steps only when a test fails at random: the test failed and then passed
 
 **Manual runs.** `tmp/` is gitignored scratch for manual checks. Build a binary to run by hand with `CARGO_TARGET_DIR=tmp/target cargo build`, so a Laura running from `target/` doesn't lock the build.
 
+**Tools.** These tools are installed for checks by hand:
+
+- **The build:** start a workspace that runs the branch with `PATH="$PWD/tmp/target/debug:$PATH" tmp/target/debug/laura --port 0`. With the build first on `PATH`, each `laura` command in that workspace's shell runs the build too.
+- **tmux:** run a program in a terminal that you type into and read: `tmux new -d -s live '<cmd>'`, `tmux send-keys -t live '<keys>' Enter`, `tmux capture-pane -p -t live`.
+- **uv:** run a Python tool with `uvx`, never with `python`, `pip` or a venv. `uvx zensical==0.1.1 serve` serves the docs site at `http://localhost:8000`, at the version that `.github/workflows/docs.yml` pins.
+- **chrome-devtools (MCP):** click, type, read the console and take a screenshot on a browser pane's page. Wait for the shell's prompt before you type into a shell, or the shell drops the first keystrokes.
+- **nvim:** run editor panes, with `LAURA_EXPERIMENTAL_EDITOR=1` set before Laura starts.
+
 ## Implementation requirements
 
 Implementation should always be comprehensive of code, tests, docs and skills, and should leave the code it touches up to the Coding rules.
