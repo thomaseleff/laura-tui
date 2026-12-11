@@ -1311,6 +1311,93 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     Ok(())
 }
 
+/// The comment box shows `verb`, with its `Ctrl+Enter` hint and its buttons inside the card, and
+/// the hint clear of the buttons.
+#[track_caller]
+fn box_row_fits(c: &Client, r: &mut Rig, verb: &str) {
+    c.until(
+        r,
+        &format!("the {verb} box"),
+        &format!(
+            "document.activeElement?.matches('.draft textarea') \
+             && document.querySelector('.draft .btn.pri')?.textContent.startsWith('{verb}')"
+        ),
+    );
+    let fit = c.eval(
+            "(() => { const d = document.querySelector('.draft'), \
+               card = d.closest('.card').getBoundingClientRect(), \
+               h = d.querySelector('.fhint').getBoundingClientRect(), \
+               clear = b => h.right <= b.left || b.right <= h.left || h.bottom <= b.top || b.bottom <= h.top, \
+               inside = e => e.left >= card.left && e.right <= card.right, \
+               btns = [...d.querySelectorAll('.fa .btn')].map(b => b.getBoundingClientRect()); \
+             return inside(h) && btns.every(inside) && btns.every(clear); })()",
+    );
+    assert_eq!(fit, Ok(json!(true)), "the {verb} box's row fits");
+}
+
+/// The panes' layout reaches the page's `--cols`.
+const AT_COLS: &str = "Math.max(...layout.panes.map(p => p.x + p.w)) \
+                       === +document.documentElement.style.getPropertyValue('--cols')";
+
+/// #352: on an HTML page the comment box is narrow, and its `Ctrl+Enter` hint takes its own line
+/// above the buttons, for a comment, a reply and an edit. In a pane too narrow for both buttons on
+/// one line, the main button takes its own line under Cancel.
+#[test]
+fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let page = dir.path().join("page.html");
+    std::fs::write(&page, "<p>one</p>\n")?;
+    assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
+    c.until(
+        &mut r,
+        "the page loaded, at the page's size",
+        &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
+    );
+    c.focus(&mut r, 1);
+
+    c.press(C);
+    box_row_fits(&c, &mut r, "Comment");
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+
+    // The page's least width holds one pane at about 380 px, so a second pane halves it.
+    let other = dir.path().join("other.txt");
+    std::fs::write(&other, "two\n")?;
+    r.drive(&["open", "--no-focus", &other.to_string_lossy()]);
+    c.resize(520, 800);
+    c.until(
+        &mut r,
+        "the narrow layout",
+        &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
+    );
+    c.press(C);
+    box_row_fits(&c, &mut r, "Comment");
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+    c.resize(1280, 800);
+    c.until(&mut r, "the wide layout", AT_COLS);
+
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.press(C);
+    box_row_fits(&c, &mut r, "Reply");
+    c.type_text("Mine");
+    c.press(ENTER);
+    c.until(&mut r, "the reply", "!layout.draft && !acts.length");
+
+    c.press(C);
+    box_row_fits(&c, &mut r, "Save");
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     let Some((path, _one)) = chrome() else {

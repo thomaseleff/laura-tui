@@ -66,8 +66,8 @@ function makeDraftCard(reply) {
   const at = chip(d.anchor?.[0], d.line, 40);
   c.innerHTML = `<div class="ch"><span class="anc">${at}</span>${lbl ? `<span class="lbl">${esc(lbl)}</span>` : ""}</div>`
     + `<textarea spellcheck="false" placeholder="${edit ? "Edit your comment" : `${verb} on ${at}`}"></textarea>`
-    + `<div class="fa"><span class="fhint"><kbd>Ctrl+Enter</kbd> submit now</span><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
-    + `<button class="btn pri" data-act="save">${edit ? "Save" : verb} <kbd>Enter</kbd></button></div>`;
+    + `<div class="fa"><span class="fhint"><kbd>Ctrl+Enter</kbd> submit now</span><span class="fbtns"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
+    + `<button class="btn pri" data-act="save">${edit ? "Save" : verb} <kbd>Enter</kbd></button></span></div>`;
   c.querySelector("textarea").value = ui.box.text;
   wireDraft(c);
   c.addEventListener("click", e => {
