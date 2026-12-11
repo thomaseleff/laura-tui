@@ -748,6 +748,68 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
     Ok(())
 }
 
+/// #327: a markdown pane's text starts past a margin that grows with the pane, and a line's length
+/// has a cap. The thread's card starts and ends with the text, and the cursor and the highlight
+/// still cover the gutter and the text.
+#[test]
+fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let a = dir.path().join("a.md");
+    let words = "A paragraph long enough to wrap in a wide pane. ".repeat(12);
+    std::fs::write(&a, format!("# A\n\n{words}\n\n{words}\n"))?;
+    assert_eq!(r.drive(&["open", &a.to_string_lossy()]), "1");
+    r.drive(&["ready"]);
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    r.drive(&["highlight", "5", "--pane", "1"]);
+    // The text's left edge past the gutter, and the card's and the bands' edges against the text's.
+    let measure = "(() => { \
+        const blk = document.querySelector('#p1 .blk[data-line=\"3\"]'), md = blk.querySelector('.md'); \
+        const s = getComputedStyle(md), m = md.getBoundingClientRect(); \
+        const g = blk.querySelector('.g').getBoundingClientRect(); \
+        const left = m.left + parseFloat(s.paddingLeft), right = m.right - parseFloat(s.paddingRight); \
+        const card = document.querySelector('#p1 .inl .card').getBoundingClientRect(); \
+        const covers = sel => (b => b.left <= g.left + 1 && b.right >= right - 1) \
+            (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
+        return { gap: left - g.right, width: right - left, \
+            card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
+            cur: covers('.cur'), hl: covers('.hl') }; })()";
+    let at_size = |r: &mut Rig, what: &str| {
+        c.until(
+            r,
+            what,
+            "(p => p?.x + p?.w === +document.documentElement.style.getPropertyValue('--cols') \
+               && !acts.length && document.querySelector('#p1 .inl .card') \
+               && document.querySelector('#p1 .blk.cur') && document.querySelector('#p1 .blk.hl') \
+             )(layout.panes.find(p => p.id === 1))",
+        );
+        c.eval(measure).expect("the text column's measures")
+    };
+    c.resize(1600, 900);
+    let wide = at_size(&mut r, "the card, the cursor and the highlight, at 1600 px");
+    c.resize(600, 900);
+    let narrow = at_size(&mut r, "the card, the cursor and the highlight, at 600 px");
+    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    assert!(
+        num(&wide, "gap") > num(&narrow, "gap") + 4.0,
+        "the margin grows: {wide} {narrow}"
+    );
+    assert!(num(&wide, "width") <= 830.5, "a line has a cap: {wide}");
+    for m in [&wide, &narrow] {
+        assert_eq!(
+            (&m["card"], &m["cur"], &m["hl"]),
+            (&json!(true), &json!(true), &json!(true)),
+            "the card starts and ends with the text, the bands cover it: {m}"
+        );
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// A click on the shell button while it shows a say opens the drawer on the shell, where the user
 /// answers, though the drawer last showed the History.
 #[test]
