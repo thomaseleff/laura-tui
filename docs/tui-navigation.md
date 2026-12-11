@@ -1,6 +1,6 @@
 # Navigating the TUI
 
-Laura started as a TUI workspace, and the TUI is still supported. To show the workspace in the terminal, run `laura --tui`. The TUI uses the keystrokes in [Navigating the workspace](navigation.md). This page lists what is different.
+To show the workspace in the terminal, run `laura --tui`. In the TUI, Laura uses the keystrokes in [Navigating the workspace](navigation.md). Read this page for what is different. To learn why Laura has a TUI, see [Where Laura started](about.md#where-laura-started).
 
 In the TUI, `laura open <url>` returns `browser panes need the web app: start Laura without --tui`. See [Browser panes](cli.md#browser-panes).
 

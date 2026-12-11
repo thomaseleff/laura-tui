@@ -83,7 +83,7 @@ async def setup(agent):
         except OSError:
             raise RuntimeError("port 8766 is in use; stop the program on it and record again") from None
     # Another workspace runs before the demo, so that the Laura server's page lists it.
-    return await agent.workspace("hello-web", "greeting page")
+    return await agent.workspace("hello-web", "Greeting page")
 
 
 async def scene(user, agent, camera, other):
@@ -105,8 +105,9 @@ async def scene(user, agent, camera, other):
 
     # What Laura is
     await agent.say(
-        "Laura is a workspace that gives your agent an API over the UI, so your agent can tile panes "
-        "while you pair-program.\n\n"
+        "Laura is a pair-programming operating system for you and your coding agent. Laura runs as an "
+        "app in your browser or your terminal. Your agent opens your code, diffs and running app beside "
+        "the chat, and you review them where they are.\n\n"
         "Each pane shows a file or the output of a running command, and you can work with your agent in every pane.\n\n"
         "In this demo, I'll walk you through the inline review loop, show how your agent lays out different "
         "workspaces, and show how to record feedback.\n\n"

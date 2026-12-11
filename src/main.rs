@@ -24,8 +24,9 @@ use ratatui::crossterm::execute;
 
 use laura::protocol::{self, Dir, Message, PaneId, Response, Side};
 
-/// Laura is a workspace that gives your coding agent an API over the UI: panes for showing files
-/// and receiving inline reviews, in a web browser or the terminal.
+/// Laura is a pair-programming operating system that runs as an app in your browser or your
+/// terminal, for you and your coding agent. Your agent opens your code, diffs and running app
+/// beside the chat, and you review them where they are.
 ///
 /// Agents: install the skill — `claude plugin marketplace add thomaseleff/laura-tui`.
 ///
@@ -165,7 +166,7 @@ enum Cmd {
         /// Attribute journal events to this agent name, and name the shell after it.
         #[arg(long)]
         agent: Option<String>,
-        /// Label the session in a few words, such as "flat elevation profile".
+        /// Label the session in a few words in sentence case, such as "Flat elevation profile".
         #[arg(long)]
         title: Option<String>,
     },

@@ -86,9 +86,9 @@ fn each_command_gets_a_row() -> Result<()> {
         c["rows"][0]["kind"] == "ready"
     });
     assert_ne!(h["rows"][0]["replay"], true, "{h}");
-    rig.drive(&["ready", "--session", &name, "--title", "flat profile"]);
+    rig.drive(&["ready", "--session", &name, "--title", "Flat profile"]);
     let h = history_when(&mut rig, &mut ws, "the session label", |c| {
-        c["rows"][0]["title"] == "flat profile" && count(c) == 1
+        c["rows"][0]["title"] == "Flat profile" && count(c) == 1
     });
     assert_eq!(h["from"], 0, "a new label sends the whole History: {h}");
 

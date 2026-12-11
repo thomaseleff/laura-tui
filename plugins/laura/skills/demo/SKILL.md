@@ -53,7 +53,7 @@ _In the web app, your partner now sees the start canvas above the drawer, with t
 
 **Say:**
 
-> **Laura** is a workspace that gives your agent an **API over the UI**, so your agent can tile panes while you pair-program.
+> **Laura** is a pair-programming operating system for you and your coding agent. Laura runs as an app in your browser or your terminal. Your agent opens your code, diffs and running app beside the chat, and you review them where they are.
 >
 > Each pane shows a file or the output of a running command, and you can work with your agent in every pane, next to the chat.
 >
@@ -465,7 +465,7 @@ _Run this beat only if `laura ready` printed `web_app` as `true`: the TUI has no
 >
 > **Suggested prompts**
 >
-> - `Label this session "greeting page"`
+> - `Label this session "Greeting page"`
 >
 > Send `Next` to learn how to record feedback.
 

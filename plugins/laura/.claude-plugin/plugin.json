@@ -1,6 +1,6 @@
 {
     "name": "laura",
-    "description": "Laura is a workspace that gives your agent an **API over the UI**, so your agent can tile panes while you pair-program.",
+    "description": "Laura is a pair-programming operating system that runs as an app in your browser or your terminal, for you and your coding agent.",
     "version": "0.22.1",
     "repository": "https://github.com/thomaseleff/laura-tui",
     "license": "MIT"

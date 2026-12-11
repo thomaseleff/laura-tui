@@ -103,7 +103,7 @@ laura ready             Mark the workspace as hosting an agent (enables commenti
                         the experimental features on, and the layout (JSON).
       --session <id>    Name the journal session (default: laura-<pid>-<n>).
       --agent <name>    Attribute journal events to this agent name, and name the shell after it.
-      --title <text>    Label the session in a few words: the session label.
+      --title <text>    Label the session in a few words, in sentence case: the session label.
 laura feedback          Append a feedback signal (layout/render quality, a missing tool) to the journal.
       --positive        Positive signal.        (one of --positive/--negative is required)
       --negative        Negative signal.
