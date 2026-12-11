@@ -1,8 +1,8 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart. One test drives the page
-//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace`), in nextest's `chrome`
-//! group.
+//! home folder, so the tests' workspaces and Laura servers stay apart. Three tests drive the page
+//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the two that show a
+//! workspace in a frame), in nextest's `chrome` group.
 
 #[path = "common/browser.rs"]
 #[allow(dead_code)] // each browser test crate uses part of the browser rig
@@ -318,6 +318,90 @@ fn enter_in_the_folder_field_starts_the_workspace() -> Result<()> {
     let row = started.expect("the row");
     let _stop = Stop(row["pid"].as_u64().expect("a pid"));
     assert_eq!(row["program"], PROGRAM, "{row}");
+    Ok(())
+}
+
+/// The Laura server's page in Chrome, once it lists `n` workspaces.
+fn page_with(s: &Server, chrome: &Path, n: usize) -> client_rig::Client {
+    let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
+    let c = client_rig::Client::launch(chrome, &url, || {});
+    let rows = format!("document.querySelectorAll('#rows .sv-open').length === {n}");
+    c.wait("the list", &rows, || {});
+    c
+}
+
+/// Click **Open** in the row of the workspace in `dir`.
+fn open_row(c: &client_rig::Client, dir: &Path) {
+    let name = dir.file_name().expect("a name").to_string_lossy();
+    let js = format!(
+        "[...document.querySelectorAll('#rows li')].find(li => li.textContent.includes({name:?}))\
+         .querySelector('.sv-open .btn').click()"
+    );
+    c.eval(&js).expect("the row");
+}
+
+/// Wait until `js` is true in the frame of the workspace at `url`.
+fn in_frame(c: &client_rig::Client, url: &str, what: &str, js: &str) -> Result<()> {
+    until(what, || Ok(c.eval_in_frame(url, js) == Ok(json!(true))))
+}
+
+/// The framed web app that paints its shell.
+const PAINTED: &str = "document.getElementById('p0') !== null \
+    && document.getElementById('wlabel').textContent !== ''";
+
+/// #354: **Open** shows the workspace in a frame on the page, with no Laura logo in its top bar.
+#[test]
+fn open_shows_the_workspace_in_a_frame_on_the_page() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    let brand = "!document.getElementById('brand').checkVisibility()";
+    assert_eq!(c.eval_in_frame(&url, brand), Ok(json!(true)));
+    let stage = "!document.getElementById('stage').hidden";
+    assert_eq!(c.eval(stage), Ok(json!(true)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #354: a pick in the pane selector of a framed workspace shows the other workspace on the page,
+/// and the first workspace's frame stays.
+#[test]
+fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let (dir_a, dir_b) = (temp()?, temp()?);
+    let (_a, url_a) = s.workspace(dir_a.path())?;
+    let (_b, url_b) = s.workspace(dir_b.path())?;
+    until("both rows", || Ok(s.workspaces()?.len() == 2))?;
+    let c = page_with(&s, &chrome, 2);
+    open_row(&c, dir_a.path());
+    in_frame(&c, &url_a, "the framed shell", PAINTED)?;
+    c.press(client_rig::CTRL_P);
+    let open = "!document.getElementById('popup').hidden";
+    in_frame(&c, &url_a, "the pane selector", open)?;
+    let name = dir_b.path().file_name().expect("a name").to_string_lossy();
+    c.type_text(&name);
+    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_b:?}");
+    in_frame(&c, &url_a, "the other workspace's row", &row)?;
+    c.press(client_rig::ENTER);
+    let shown = format!(
+        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
+            const on = fs.filter(f => !f.classList.contains('off')).map(f => f.src);
+            return on.length === 1 && on[0].startsWith({url_b:?})
+                && fs.some(f => f.src.startsWith({url_a:?})); }})()"
+    );
+    c.wait("the other workspace's frame", &shown, || {});
+    in_frame(&c, &url_b, "the other framed shell", PAINTED)?;
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 

@@ -454,6 +454,46 @@ impl Client {
         Ok(v["result"]["value"].clone())
     }
 
+    /// `eval` in the page's child frame whose URL starts with `prefix`, in a world of its own: `js`
+    /// reads the frame's DOM, not its page's names. A frame on another port of 127.0.0.1 is the same
+    /// site, so it runs in the page's process and the page's session reaches it.
+    #[allow(dead_code)] // only `tests/serve.rs` shows a workspace in a frame
+    pub fn eval_in_frame(&self, prefix: &str, js: &str) -> Result<Value, String> {
+        let cdp = &self.browser.cdp;
+        let tree = cdp
+            .call("Page.getFrameTree", json!({}), Some(&self.session))
+            .map_err(|e| e.to_string())?;
+        let children = tree["frameTree"]["childFrames"].as_array().cloned();
+        let frame = children
+            .unwrap_or_default()
+            .into_iter()
+            .find(|f| {
+                f["frame"]["url"]
+                    .as_str()
+                    .is_some_and(|u| u.starts_with(prefix))
+            })
+            .ok_or_else(|| format!("no frame at {prefix}"))?;
+        let world = cdp
+            .call(
+                "Page.createIsolatedWorld",
+                json!({"frameId": frame["frame"]["id"]}),
+                Some(&self.session),
+            )
+            .map_err(|e| e.to_string())?;
+        let v = cdp
+            .call(
+                "Runtime.evaluate",
+                json!({"expression": js, "returnByValue": true,
+                       "contextId": world["executionContextId"]}),
+                Some(&self.session),
+            )
+            .map_err(|e| e.to_string())?;
+        match v.get("exceptionDetails") {
+            Some(x) => Err(x["text"].as_str().unwrap_or("an exception").into()),
+            None => Ok(v["result"]["value"].clone()),
+        }
+    }
+
     /// Pump `r` until `js` is truthy, and return its value; fail after `common::DEADLINE` with
     /// `what` and `js`'s last value or error.
     #[track_caller]

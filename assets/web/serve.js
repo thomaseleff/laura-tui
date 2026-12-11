@@ -43,8 +43,52 @@ async function load() {
   if (text === sent) return;
   sent = text;
   list = JSON.parse(text);
+  // Only a workspace that left the list: a workspace that started after this list was read is not
+  // in it yet.
+  for (const [url, f] of frames) {
+    if (known?.has(url) && !list.some(r => r.url === url)) (f.remove(), frames.delete(url));
+  }
+  if (![...frames.values()].some(f => !f.classList.contains("off"))) $("stage").hidden = true;
   paintList();
 }
+
+// Each workspace that the page showed, in its own frame. A hidden frame stays live, so the user
+// comes back to the workspace as they left it.
+const frames = new Map();
+
+function showWorkspace(url) {
+  let f = frames.get(url);
+  if (!f) {
+    f = el("iframe");
+    const src = new URL(url);
+    src.searchParams.set("framed", "1");
+    f.src = src.href;
+    f.allow = "clipboard-read; clipboard-write";
+    frames.set(url, f);
+    $("stage").append(f);
+  }
+  for (const g of frames.values()) g.classList.toggle("off", g !== f);
+  $("stage").hidden = false;
+  f.focus();
+}
+
+function showList() {
+  for (const f of frames.values()) f.classList.add("off");
+  $("stage").hidden = true;
+  load();
+}
+
+// A move in a framed workspace: another workspace, or this page's own URL for the list.
+addEventListener("message", e => {
+  const ours = [...frames.values()].some(f => f.contentWindow === e.source);
+  let url = null;
+  try {
+    url = new URL(e.data?.open);
+  } catch {}
+  if (!ours || url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
+  if (url.origin === location.origin) showList();
+  else showWorkspace(e.data.open);
+});
 
 function paintList() {
   const rows = list.map(r => {
@@ -54,7 +98,7 @@ function paintList() {
     const open = el("span", "sv-open");
     const here = el("button", "btn", "Open"), tab = el("button", "btn", "↗");
     tab.ariaLabel = tab.dataset.tip = "Open in a new tab";
-    here.onclick = () => location.assign(r.url);
+    here.onclick = () => showWorkspace(r.url);
     tab.onclick = () => window.open(r.url, "_blank", "noopener");
     open.append(here, tab);
     li.append(el("span", r.waiting ? "sv-dot w" : "sv-dot"), names);
@@ -151,13 +195,13 @@ $("start").onsubmit = async e => {
   } catch {
     res = null;
   }
+  $("go").disabled = false;
+  $("go").textContent = "Start workspace";
   if (res?.ok) {
     store.set("laura-folder", folder);
     store.set("laura-program", program() || "shell");
-    return location.assign((await res.json()).url);
+    return showWorkspace((await res.json()).url);
   }
-  $("go").disabled = false;
-  $("go").textContent = "Start workspace";
   if (!res || res.status === 401) return load();
   // The headline, then Laura's error (paths, program output) behind Show the error.
   const [head, ...rest] = (await res.text()).split("\n");
