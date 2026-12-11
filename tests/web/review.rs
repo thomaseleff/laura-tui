@@ -304,6 +304,78 @@ fn submit_thread_submits_one_thread_at_once() -> Result<()> {
     Ok(())
 }
 
+/// #332: a thread's header quotes its source line in at most 60 characters: cut at the last word
+/// that fits, or, with no space, at 60 characters, not inside a character's bytes.
+#[test]
+fn a_review_quotes_a_long_line_in_short() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let body = format!("{}\n{}\n", "word ".repeat(2000), "é".repeat(100));
+    let (_dir, path) = file("min.js", &body)?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    for line in [1, 2] {
+        let note = json!({"act": "comment", "pane": 1, "line": line, "text": format!("n{line}")});
+        assert_eq!(rig.act(&mut ws, note)["ok"], true);
+    }
+    let acted = rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[user] n2");
+    let screen = rig.tab.pty.with_screen(|s| s.contents());
+    let words = format!("L1  {}…", "word ".repeat(12).trim_end());
+    assert!(screen.contains(&words), "{screen}");
+    assert!(
+        screen.contains(&format!("L2  {}…", "é".repeat(60))),
+        "{screen}"
+    );
+    Ok(())
+}
+
+/// #332: an ESC in a quoted line can't end the paste early, so the rest of the block doesn't reach
+/// the prompt as keystrokes. The shell echoes an ESC as `^[`: only Laura's own end marker shows.
+#[test]
+fn a_review_quote_cannot_end_the_paste() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("esc.txt", "a\x1b[201~b\n")?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    let note = json!({"act": "comment", "pane": 1, "line": 1, "text": "n1"});
+    assert_eq!(rig.act(&mut ws, note)["ok"], true);
+    let acted = rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[user] n1");
+    let screen = rig.tab.pty.with_screen(|s| s.contents());
+    assert!(screen.matches("^[[201~").count() < 2, "{screen}");
+    Ok(())
+}
+
+/// #332: the agent's own comment comes back as its first line, with `…` for the lines that Laura
+/// drops; the user's comment comes back whole.
+#[test]
+fn a_review_quotes_the_agents_comment_in_short() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready", "--agent", "claude"]);
+    rig.drive(&[
+        "comment",
+        "--pane",
+        "1",
+        "2",
+        "Why a loop?\nA map reads better.\nSee L4.",
+    ]);
+    let reply = json!({"act": "submit_thread", "pane": 1, "line": 2, "text": "Speed.\nIt is hot."});
+    assert_eq!(rig.act(&mut ws, reply)["ok"], true);
+    rig.shell_shows("> It is hot.");
+    let screen = rig.tab.pty.with_screen(|s| s.contents());
+    assert!(screen.contains("> [claude] Why a loop?…"), "{screen}");
+    assert!(!screen.contains("A map reads better."), "{screen}");
+    assert!(screen.contains("> [user] Speed."), "{screen}");
+    Ok(())
+}
+
 /// On a frozen pane, the one thread's block warns the agent that the file changed.
 #[test]
 fn submit_thread_on_a_frozen_pane_names_the_change() -> Result<()> {

@@ -339,14 +339,14 @@ impl Tui {
             self.notice(text, secs);
         }
         // The TUI has no History: each new say shows in the toast, over this frame's other notice. The
-        // toast is one row, so it shows the say's first line of text.
-        let say = self.tab.latest_say().map(|(n, body)| {
-            let line = body.lines().find(|l| !l.trim().is_empty());
-            (n, line.unwrap_or_default().to_string())
-        });
-        if let Some((n, body)) = say
-            && n != self.said
-        {
+        // toast is one row, so it shows the say's first line of plain text, whole: the terminal's
+        // width clips it. A say with only a code block shows its first raw line.
+        let say = self.tab.latest_say().filter(|(n, _)| *n != self.said);
+        if let Some((n, md)) = say {
+            let text = laura::panel::render::markdown_text(md);
+            let line = text.lines().map(str::trim).find(|l| !l.is_empty());
+            let line = line.or_else(|| md.lines().find(|l| !l.trim().is_empty()));
+            let body = line.unwrap_or_default().to_string();
             self.said = n;
             self.notice(body, 10);
         }

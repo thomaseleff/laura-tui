@@ -801,22 +801,21 @@ impl Panel {
                 out.push_str(&format!("{}\n", anchor.row()));
             } else {
                 // Raw source line, not the rendered row: a table/list thread carries `| c | 3 |`, not box glyphs.
+                // In short: the agent finds the line by its number, and a minified line can be 100 KB (#332).
                 match self.source_lines.get(a) {
-                    Some(text) => out.push_str(&format!("{hdr}  {text}\n")),
+                    Some(text) => out.push_str(&format!("{hdr}  {}\n", quote(text))),
                     None => out.push_str(&format!("{hdr}\n")),
                 }
             }
             for note in t.notes() {
-                let label = match &note.author {
-                    Author::User => "user",
-                    Author::Agent(n) => n.as_str(),
-                };
+                // The agent wrote its comment and can read it whole in its journal (#332).
+                if let Author::Agent(n) = &note.author {
+                    out.push_str(&format!("      > [{n}] {}\n", quote(&note.body)));
+                    continue;
+                }
                 // Quote every line, or the agent reads a multi-line comment's tail as outside the thread (#92).
                 let mut lines = note.body.lines();
-                out.push_str(&format!(
-                    "      > [{label}] {}\n",
-                    lines.next().unwrap_or("")
-                ));
+                out.push_str(&format!("      > [user] {}\n", lines.next().unwrap_or("")));
                 for l in lines {
                     out.push_str(&format!("      > {l}\n"));
                 }
@@ -1413,7 +1412,40 @@ fn coalesce_spans(row: Vec<(char, Style)>) -> Vec<Span<'static>> {
 ///
 /// ponytail: paste-honoring only holds against a real REPL; a bare shell ignores the markers.
 pub fn bracketed_paste(text: &str, submit: bool) -> Vec<u8> {
+    // A raw `ESC[201~` in the text would end the paste early: the rest reaches the prompt as keys.
+    let text = text.replace('\x1b', "");
     format!("\x1b[200~{text}\x1b[201~{}", if submit { "\r" } else { "" }).into_bytes()
+}
+
+/// The quote rule (#328, #332): the first line with text, cut at the last word that fits in 60
+/// characters. `…` marks any text that Laura drops: the line's tail or the lines after it. A line
+/// with no space to cut at (a minified line) is cut at 60 characters; a line keeps its indent.
+pub(crate) fn quote(text: &str) -> String {
+    const MAX: usize = 60;
+    let mut lines = text.lines().skip_while(|l| l.trim().is_empty());
+    let line = lines.next().unwrap_or_default().trim_end();
+    let more = lines.any(|l| !l.trim().is_empty());
+    if line.chars().count() <= MAX {
+        return if more {
+            format!("{line}…")
+        } else {
+            line.into()
+        };
+    }
+    // 61 characters: a space right after the 60th still ends a word that fits.
+    let head: String = line.chars().take(MAX + 1).collect();
+    let cut = head
+        .rfind(char::is_whitespace)
+        .map(|i| head[..i].trim_end())
+        .filter(|h| !h.trim().is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| head.chars().take(MAX).collect());
+    format!("{cut}…")
+}
+
+/// A say's quote: its markdown as plain text, through the quote rule, as a reply's block names it.
+pub(crate) fn say_quote(md: &str) -> String {
+    quote(&render::markdown_text(md))
 }
 
 /// A file's `(mtime, len)` change signature, or `None` if it can't be stat'd.

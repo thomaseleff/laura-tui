@@ -563,6 +563,107 @@ fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Re
     Ok(())
 }
 
+/// Says `body` and waits until the view has the say's row and the layout shows the say: the row's
+/// `at`, which the web app sends with a reply.
+fn say(rig: &mut Rig, ws: &mut Ws, body: &str) -> u64 {
+    rig.drive(&["say", body]);
+    let (at, said) = (std::cell::Cell::new(None), std::cell::Cell::new(false));
+    rig.until(ws, "the say's row and the layout under it", |f| {
+        if let Frame::Json(v) = f {
+            match v["t"].as_str() {
+                Some("history") => {
+                    let mut rows = v["rows"].as_array().into_iter().flatten();
+                    if let Some(r) = rows.rfind(|r| r["kind"] == "say") {
+                        at.set(r["at"].as_u64());
+                    }
+                }
+                Some("layout") if v["said"] == true => said.set(true),
+                _ => {}
+            }
+        }
+        at.get().is_some() && said.get()
+    });
+    at.get().expect("the wait ends on the say's row")
+}
+
+/// The shell's screen after a reply `text` to the say `body`, in a new ready workspace; `at` gives
+/// the say's `at`, or another time.
+fn reply_to(body: &str, text: &str, at: impl Fn(u64) -> u64) -> Result<String> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.drive(&["ready", "--session", &session("history-reply-quote")]);
+    let said = say(&mut rig, &mut ws, body);
+    let acted = rig.act(
+        &mut ws,
+        json!({"act": "reply", "text": text, "at": at(said)}),
+    );
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows(text);
+    Ok(rig.tab.pty.with_screen(|s| s.contents()))
+}
+
+/// #328: the reply's block comes first, so a reply that starts with `/` or `!` is text for the
+/// agent, not a command at its prompt.
+#[test]
+fn a_reply_that_starts_with_a_slash_starts_with_the_block() -> Result<()> {
+    let screen = reply_to("Run the tests?", "/help", |at| at)?;
+    let block = screen.find("[laura reply · re: \"Run the tests?\"]");
+    assert!(
+        block.is_some_and(|b| Some(b) < screen.find("/help")),
+        "{screen}"
+    );
+    Ok(())
+}
+
+/// #328: the block quotes the say's first line of text, as plain text, in at most 60 characters.
+#[test]
+fn a_reply_quotes_its_say_in_short() -> Result<()> {
+    let screen = reply_to(
+        "**Done.** See [the CLI](docs/cli.md#commands)",
+        "answer ok",
+        |at| at,
+    )?;
+    assert!(screen.contains("re: \"Done. See the CLI\"]"), "{screen}");
+    let screen = reply_to(
+        "```sh\ncargo test\n```\nShall I run it?",
+        "answer yes",
+        |at| at,
+    )?;
+    assert!(screen.contains("re: \"Shall I run it?\"]"), "{screen}");
+    // A cut in a word ends at the word before it, and `…` marks what Laura drops.
+    let screen = reply_to(
+        &format!("{}décembres et la suite", "mot ".repeat(13)),
+        "answer a",
+        |at| at,
+    )?;
+    let quote = format!("re: \"{}…\"]", "mot ".repeat(13).trim_end());
+    assert!(screen.contains(&quote), "{screen}");
+    // A line with no space is cut at 60 characters, not inside a character's bytes.
+    let screen = reply_to(&"é".repeat(70), "answer b", |at| at)?;
+    assert!(
+        screen.contains(&format!("re: \"{}…\"]", "é".repeat(60))),
+        "{screen}"
+    );
+    // A soft break joins the paragraph's lines, as the rendered say does.
+    let screen = reply_to("Done, the tests\npass.", "answer d", |at| at)?;
+    assert!(
+        screen.contains("re: \"Done, the tests pass.\"]"),
+        "{screen}"
+    );
+    // A nested list starts a line of its own.
+    let screen = reply_to("- Done:\n  - tests pass", "answer e", |at| at)?;
+    assert!(screen.contains("re: \"Done:…\"]"), "{screen}");
+    // A say with no text, only code, names no say.
+    let screen = reply_to("```sh\ncargo test\n```", "answer f", |at| at)?;
+    assert!(screen.contains("[laura reply]"), "{screen}");
+    assert!(!screen.contains("re: "), "{screen}");
+    // With no say at `at`, as after a `ready` that cleared the History, the block names none.
+    let screen = reply_to("Run the tests?", "answer c", |at| at + 1)?;
+    assert!(screen.contains("[laura reply]"), "{screen}");
+    assert!(!screen.contains("re: "), "{screen}");
+    Ok(())
+}
+
 /// The Reply field under a say: Laura writes the reply into the shell, journals it, adds a `reply`
 /// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
 #[test]
@@ -578,18 +679,20 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.act(&mut ws, json!({"act": "flip_drawer"}));
     rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     assert!(!rig.tab.drawer_shows_shell());
-    rig.drive(&["say", "Run the tests?"]);
-    layout_when(&mut rig, &mut ws, "said", |l| {
-        l["said"] == true && l["focus"] == 1
-    });
+    let at = say(&mut rig, &mut ws, "Run the tests?");
+    assert_eq!(rig.tab.focus, 1);
 
     let acted = rig.act(&mut ws, json!({"act": "reply", "text": " "}));
     assert_eq!(acted["ok"], true, "{acted}");
     assert_eq!(rig.tab.focus, 1, "an empty reply does nothing");
     assert!(events(&name, "reply").is_empty());
 
-    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "yes, run them"}));
+    let acted = rig.act(
+        &mut ws,
+        json!({"act": "reply", "text": "yes, run them", "at": at}),
+    );
     assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura reply · re: \"Run the tests?\"]");
     rig.shell_shows("yes, run them");
     // A new view gets the whole History and the layout, in either order.
     let mut ws = rig.connect();

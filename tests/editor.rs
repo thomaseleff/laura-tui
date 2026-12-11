@@ -565,6 +565,7 @@ fn the_shell_exit_waits_for_unsaved_edits() -> Result<()> {
     assert_eq!(tab.panels[&2].thread_count(), 1);
     let reply = UserAction::Reply {
         text: "too late".into(),
+        at: None,
         after: After::Shell,
     };
     assert_eq!(tab.act(reply), Err(REPLY_NO_SHELL.into()));

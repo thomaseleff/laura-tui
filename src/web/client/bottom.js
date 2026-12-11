@@ -251,7 +251,8 @@ export function sendReply(stay) {
     f.blur();
     followFocus(true);
   };
-  act({ act: "reply", text, after: stay ? "stay" : "shell" }, replying);
+  // The say's `at` names the say the user read, not a newer one that reaches Laura first.
+  act({ act: "reply", text, at: latestSay()?.at, after: stay ? "stay" : "shell" }, replying);
 }
 
 // The dot pulses for a second after each of the shell's frames, while no hook tells the agent's turn.

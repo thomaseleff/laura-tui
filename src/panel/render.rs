@@ -827,6 +827,36 @@ pub(crate) fn markdown_html(md: &str) -> String {
     html
 }
 
+/// A say's markdown as plain text, one line for each block, for a quote: a code block and raw HTML
+/// drop out, and a link keeps only its text. `pub`: the TUI's say toast shows its first line.
+pub fn markdown_text(md: &str) -> String {
+    let mut out = String::new();
+    let mut skip = 0;
+    for ev in Parser::new_ext(md, md_opts()) {
+        match ev {
+            Event::Start(Tag::CodeBlock(_) | Tag::MetadataBlock(_)) => skip += 1,
+            Event::End(TagEnd::CodeBlock | TagEnd::MetadataBlock(_)) => skip -= 1,
+            _ if skip > 0 => {}
+            Event::Text(t) | Event::Code(t) | Event::InlineMath(t) | Event::DisplayMath(t) => {
+                out.push_str(&t)
+            }
+            Event::End(TagEnd::TableCell) | Event::SoftBreak => out.push(' '),
+            // A nested list starts inside its parent item, before the item ends.
+            Event::Start(Tag::List(_)) if !out.is_empty() && !out.ends_with('\n') => out.push('\n'),
+            Event::HardBreak
+            | Event::End(
+                TagEnd::Paragraph
+                | TagEnd::Heading(_)
+                | TagEnd::Item
+                | TagEnd::TableHead
+                | TagEnd::TableRow,
+            ) => out.push('\n'),
+            _ => {}
+        }
+    }
+    out
+}
+
 /// `s` as HTML text, safe in an element or a quoted attribute.
 pub(crate) fn escape(h: &mut String, s: &str) {
     for c in s.chars() {
