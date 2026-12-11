@@ -2070,6 +2070,53 @@ fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
     Ok(())
 }
 
+/// #325: while the shell is a pane, the shell button stays on the bottom line and shows a say, and
+/// a click on it goes to the shell, then back to the panes.
+#[test]
+fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell",
+        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "pane-say"]);
+    let at = c.until(
+        &mut r,
+        "the say on the shell button",
+        "document.querySelector('#sbtn .said').checkVisibility() \
+         && document.querySelector('#sbtn .said').textContent.includes('pane-say') \
+         && document.getElementById('sbtn').dataset.tip.startsWith('Go to the shell') \
+         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+    );
+    let xy = |v: &Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let (x, y) = xy(&at);
+    c.click(x, y);
+    let at = c.until(
+        &mut r,
+        "the docked shell's focus",
+        "layout.focus === 0 && !acts.length \
+         && document.getElementById('sbtn').dataset.tip.startsWith('Back to the panes') \
+         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+    );
+    let (x, y) = xy(&at);
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "the file pane again",
+        "layout.focus === 1 && !acts.length",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
 /// README card takes half of the height, and the two lists share the rest.
 #[test]
