@@ -8,7 +8,7 @@ This page tells where Laura started, what Laura is now, where Laura is going, an
 
 Laura runs your coding agent in a shell, and shows the panes that your agent opens beside the shell. Each pane shows a file, a diff, a log or a page of your running app. You comment on a pane, and submit the inline review into the chat.
 
-A workspace is one instance of Laura: one folder, one shell and the shell's panes. You can run many workspaces at the same time, and the Laura server lists them. See [Use the workspace](workspace.md).
+A workspace is one instance of Laura: one folder, one shell and the shell's panes. You can run many workspaces at the same time. See [Use the workspace](workspace.md).
 
 ## Where Laura started
 
