@@ -2123,6 +2123,57 @@ fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
     Ok(())
 }
 
+/// #325: `Ctrl+`` from the Reply field to the docked shell hides the field, and the shell takes the
+/// keystrokes, as from the field to the open drawer.
+#[test]
+fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell",
+        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "dock-reply"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field beside the docked shell",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the docked shell's focus, with no field",
+        "layout.focus === 0 && !acts.length \
+         && !document.getElementById('reply').checkVisibility() \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo at-shell");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the echo in the shell",
+        &format!("{SHELL_LINES}.some(l => l.includes('echo at-shell'))"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
 /// README card takes half of the height, and the two lists share the rest.
 #[test]

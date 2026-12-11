@@ -64,6 +64,8 @@ export const pane = id => layout?.panes.find(p => p.id === id);
 export const focused = () => pane(layout?.focus);
 // The shell has the focus, and the user or a say minimized the drawer to the shell button.
 export const drawerMinimized = () => { const f = focused(); return f?.id === 0 && !!f.drawer && !layout.drawer_open; };
+// The user sees the shell: in the open drawer, or as a pane with the focus.
+export const shellSeen = () => !!layout?.drawer_open || (layout?.focus === 0 && !pane(0)?.drawer);
 // A mode that Laura holds is on: "help", "selector", "quit", "locked" or "draft".
 export const on = m => !!layout?.modes.includes(m);
 // The open comment or review body that Laura holds: `{pane, kind, line, anchor}`, else null.

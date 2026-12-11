@@ -2,7 +2,7 @@
 // canvas, the drawer with its grip and start height, a browser pane's pointer, and the DOM focus, which
 // follows the workspace's focus.
 
-import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, terms, toShell, ui, ws } from "./state.js";
+import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
 import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
@@ -659,8 +659,8 @@ export function followFocus(force) {
   // A click in a page's text field, the address field or a dialog's field keeps the field's focus.
   if (document.activeElement === frameOf(f.id)) return;
   if (document.activeElement?.closest?.(`#p${f.id} :is(.head .url, .dlg input)`)) return;
-  // The Reply field keeps its focus while the say shows, which an open drawer ends.
-  if (document.activeElement?.id === "reply" && !layout.drawer_open) return;
+  // The Reply field keeps its focus while the say shows, which the user at the shell ends.
+  if (document.activeElement?.id === "reply" && !shellSeen()) return;
   // The History's list takes the DOM focus while the drawer shows it; the lock's keystrokes go to the shell.
   if (f.id === 0 && layout.drawer_view === "history" && !on("locked")) return focusHistory();
   const t = toShell() ? terms.get(0) : f.kind !== "file" ? terms.get(f.id) : null;

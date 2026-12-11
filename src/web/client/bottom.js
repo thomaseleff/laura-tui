@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
+import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, shellSeen, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -159,9 +159,8 @@ export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s;
   if (!layout || b.hidden) return;
-  // The user at the docked shell sees the shell, as in the open drawer.
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
-  const open = layout.drawer_open, seen = open || atShell, ask = layout.turn === "asking" && !seen;
+  const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
   const t = `${ask || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
