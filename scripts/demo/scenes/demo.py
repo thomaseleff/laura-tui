@@ -83,7 +83,7 @@ async def setup(agent):
         except OSError:
             raise RuntimeError("port 8766 is in use; stop the program on it and record again") from None
     # Another workspace runs before the demo, so that the Laura server's page lists it.
-    return await agent.workspace("hello-web", "greeting page")
+    return await agent.workspace("hello-web", "Greeting page")
 
 
 async def scene(user, agent, camera, other):

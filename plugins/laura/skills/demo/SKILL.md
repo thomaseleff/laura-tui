@@ -465,7 +465,7 @@ _Run this beat only if `laura ready` printed `web_app` as `true`: the TUI has no
 >
 > **Suggested prompts**
 >
-> - `Label this session "greeting page"`
+> - `Label this session "Greeting page"`
 >
 > Send `Next` to learn how to record feedback.
 

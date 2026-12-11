@@ -370,7 +370,7 @@ fn the_session_label_shows_in_the_list() -> Result<()> {
     let mut view = view(&url)?;
     // The agent runs `laura ready --title` in the shell.
     let laura = env!("CARGO_BIN_EXE_laura");
-    for title in ["one", "two"] {
+    for title in ["One", "Two"] {
         let line = format!("\"{laura}\" ready --session s --title {title}\r");
         let mut frame = 0u64.to_be_bytes().to_vec();
         frame.extend(line.as_bytes());

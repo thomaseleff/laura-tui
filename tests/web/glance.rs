@@ -191,7 +191,7 @@ fn a_session_in_the_folder_shows_its_label() -> Result<()> {
     write(
         "now.ndjson",
         &[
-            json!({"type": "ready", "ts": 3000, "root": root, "title": "flat profile"}),
+            json!({"type": "ready", "ts": 3000, "root": root, "title": "Flat profile"}),
             json!({"type": "open", "ts": 3001, "path": at("a.md")}),
             json!({"type": "review", "ts": 3002, "path": at("a.md")}),
         ],
@@ -200,7 +200,7 @@ fn a_session_in_the_folder_shows_its_label() -> Result<()> {
     write(
         "old.ndjson",
         &[
-            json!({"type": "ready", "ts": 1000, "title": "gpx import"}),
+            json!({"type": "ready", "ts": 1000, "title": "GPX import"}),
             json!({"type": "open", "ts": 1001, "path": at("b.md")}),
         ],
     )?;
@@ -208,14 +208,14 @@ fn a_session_in_the_folder_shows_its_label() -> Result<()> {
     write(
         "gone.ndjson",
         &[
-            json!({"type": "ready", "ts": 500, "title": "old draft"}),
+            json!({"type": "ready", "ts": 500, "title": "Old draft"}),
             json!({"type": "open", "ts": 501, "path": at("gone.md")}),
         ],
     )?;
     write(
         "other.ndjson",
         &[
-            json!({"type": "ready", "ts": 5000, "root": elsewhere, "title": "elsewhere"}),
+            json!({"type": "ready", "ts": 5000, "root": elsewhere, "title": "Elsewhere"}),
             json!({"type": "open", "ts": 5001, "path": other.path().join("c.md")}),
         ],
     )?;
@@ -223,9 +223,9 @@ fn a_session_in_the_folder_shows_its_label() -> Result<()> {
     assert_eq!(
         g["sessions"],
         json!([
-            {"label": "flat profile", "ts": 3002, "files": ["a.md"], "reviews": 1},
-            {"label": "gpx import", "ts": 1001, "files": ["b.md"], "reviews": 0},
-            {"label": "old draft", "ts": 501, "files": [], "reviews": 0},
+            {"label": "Flat profile", "ts": 3002, "files": ["a.md"], "reviews": 1},
+            {"label": "GPX import", "ts": 1001, "files": ["b.md"], "reviews": 0},
+            {"label": "Old draft", "ts": 501, "files": [], "reviews": 0},
         ]),
         "{g}"
     );

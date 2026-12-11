@@ -118,7 +118,7 @@ fn say_journals_the_agents_words() -> Result<()> {
     assert!(
         drive(
             &mut tab,
-            &["ready", "--session", "say-test", "--title", "x"],
+            &["ready", "--session", "say-test", "--title", "Say test"],
             ""
         )
         .0
