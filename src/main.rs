@@ -165,7 +165,7 @@ enum Cmd {
         /// Attribute journal events to this agent name, and name the shell after it.
         #[arg(long)]
         agent: Option<String>,
-        /// Label the session in a few words, such as "flat elevation profile".
+        /// Label the session in a few words in sentence case, such as "Flat elevation profile".
         #[arg(long)]
         title: Option<String>,
     },

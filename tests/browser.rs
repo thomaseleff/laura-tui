@@ -832,9 +832,9 @@ fn the_browser_tab_shows_the_session_label() -> Result<()> {
     state_until(&mut r, &mut ws, "the folder name", id, |v| {
         v["title"] == want.as_str()
     });
-    b.drive(&["ready", "--title", "flat elevation profile"])?;
+    b.drive(&["ready", "--title", "Flat elevation profile"])?;
     state_until(&mut r, &mut ws, "the session label", id, |v| {
-        v["title"] == "Laura · flat elevation profile"
+        v["title"] == "Laura · Flat elevation profile"
     });
     Ok(())
 }
