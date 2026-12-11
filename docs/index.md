@@ -75,6 +75,10 @@ Laura reloads a file pane when its file changes. Laura shows [markdown as render
 
 ## Where to go next
 
+**Explanation**
+
+- **[About Laura](about.md)** Where Laura started, where Laura is going, and how Laura differs from the tools you use now.
+
 **Tutorial**
 
 - **[Tutorial](tutorial.md)** A step-by-step walkthrough.
