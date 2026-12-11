@@ -358,6 +358,7 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
+    r.drive(&["ready", "--agent", "claude"]);
     const SHELL: &str = concat!(
         "layout.drawer_view === 'shell' && !acts.length",
         " && !document.querySelector('#p0 .history').checkVisibility()",
@@ -390,9 +391,9 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
             " && document.querySelector('#p0 .history').checkVisibility()",
             " && !document.querySelector('#p0 .term').checkVisibility({visibilityProperty: true})",
             " && document.activeElement === document.querySelector('#p0 .history .list')",
-            // The History is Laura's: its pane header shows Laura's icon and name.
-            " && document.querySelector('#p0 .head img.logo').checkVisibility()",
-            " && document.querySelector('#p0 .head .nm').textContent === 'Laura'"
+            // The History keeps the shell's icon and the agent's name (#326).
+            " && document.querySelector('#p0 .head > .ic').checkVisibility()",
+            " && document.querySelector('#p0 .head .nm').textContent === 'claude'"
         ),
     );
     assert!(!r.tab.drawer_shows_shell(), "Laura's drawer view");

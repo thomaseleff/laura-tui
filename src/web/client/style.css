@@ -850,9 +850,6 @@ kbd {
 .sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* While the drawer shows the History, the shell's pane header shows Laura's icon and name. */
-.head > img.logo { width: 16px; height: 16px; flex: none; }
-.head.hist > .ic, .head:not(.hist) > img.logo { display: none; }
 @keyframes pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
 /* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
