@@ -331,6 +331,25 @@ fn a_review_quotes_a_long_line_in_short() -> Result<()> {
     Ok(())
 }
 
+/// #332: an ESC in a quoted line can't end the paste early, so the rest of the block doesn't reach
+/// the prompt as keystrokes. The shell echoes an ESC as `^[`: only Laura's own end marker shows.
+#[test]
+fn a_review_quote_cannot_end_the_paste() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("esc.txt", "a\x1b[201~b\n")?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    let note = json!({"act": "comment", "pane": 1, "line": 1, "text": "n1"});
+    assert_eq!(rig.act(&mut ws, note)["ok"], true);
+    let acted = rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[user] n1");
+    let screen = rig.tab.pty.with_screen(|s| s.contents());
+    assert!(screen.matches("^[[201~").count() < 2, "{screen}");
+    Ok(())
+}
+
 /// #332: the agent's own comment comes back as its first line, with `…` for the lines that Laura
 /// drops; the user's comment comes back whole.
 #[test]

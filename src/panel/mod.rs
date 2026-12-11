@@ -1412,6 +1412,8 @@ fn coalesce_spans(row: Vec<(char, Style)>) -> Vec<Span<'static>> {
 ///
 /// ponytail: paste-honoring only holds against a real REPL; a bare shell ignores the markers.
 pub fn bracketed_paste(text: &str, submit: bool) -> Vec<u8> {
+    // A raw `ESC[201~` in the text would end the paste early: the rest reaches the prompt as keys.
+    let text = text.replace('\x1b', "");
     format!("\x1b[200~{text}\x1b[201~{}", if submit { "\r" } else { "" }).into_bytes()
 }
 
