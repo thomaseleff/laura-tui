@@ -1146,21 +1146,26 @@ fn serve(
         return view_conn(stream, token, port, join);
     }
     stream.read_exact(&mut buf)?;
+    answer(&mut stream, &text, &path, files)
+}
+
+/// Route one request, whose head `serve` has read, and write its response.
+fn answer(stream: &mut TcpStream, head: &str, path: &str, files: &Files) -> Result<()> {
     // No token, so a page or image URL can't leak it.
     if let Some(rest) = path.strip_prefix("/f/") {
         return match file(rest, files) {
-            Some((mime, body, page_root)) => respond_file(&mut stream, mime, &body, page_root),
-            None => respond(&mut stream, "404 Not Found", None),
+            Some((mime, body, page_root)) => respond_file(stream, mime, &body, page_root),
+            None => respond(stream, "404 Not Found", None),
         };
     }
     // A page's `/style.css` is the page's, not the workspace's: a subresource from another site (a
     // page's opaque origin) gets none of these.
-    if foreign_subresource(&text) {
-        return respond(&mut stream, "404 Not Found", None);
+    if foreign_subresource(head) {
+        return respond(stream, "404 Not Found", None);
     }
     match ASSETS.iter().find(|(p, ..)| *p == path) {
-        Some((_, mime, body)) => respond(&mut stream, "200 OK", Some((mime, body))),
-        None => respond(&mut stream, "404 Not Found", None),
+        Some((_, mime, body)) => respond(stream, "200 OK", Some((mime, body))),
+        None => respond(stream, "404 Not Found", None),
     }
 }
 
