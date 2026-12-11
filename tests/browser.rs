@@ -18,7 +18,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use anyhow::Result;
+use common::Result;
 use laura::browser;
 use serde_json::{Value, json};
 use tungstenite::Message;

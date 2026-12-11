@@ -8,6 +8,21 @@ use std::time::Duration;
 /// take up to ~9 s; a hang still fails, just later.
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
+/// A test's error: `?` panics at the failed step, so each record that prints on a panic (the
+/// log files, `Client`, `NetLog`, the rig's last frames) also prints for an `Err`.
+#[derive(Debug)]
+pub enum Fail {}
+
+impl<E: std::fmt::Display> From<E> for Fail {
+    #[track_caller]
+    fn from(e: E) -> Fail {
+        panic!("{e:#}")
+    }
+}
+
+#[allow(dead_code)] // only the crates that print records use it
+pub type Result<T = (), E = Fail> = std::result::Result<T, E>;
+
 /// This test process's log folder: Laura's children write their logs and their stderr here, and
 /// Laura's browser its own log. Below the target dir, so CI keeps it (`target/tmp/logs`).
 #[allow(dead_code)] // only the crates that start Laura's log call it
@@ -53,7 +68,8 @@ pub fn trace() {
 /// The most lines of a file that `print_logs` prints: CI keeps the whole file.
 const LOG_TAIL: usize = 300;
 
-/// Each file in `dir`, its last `LOG_TAIL` lines, once per process: the first panic's.
+/// Each file in `dir`, its last `LOG_TAIL` lines, once per process: the first panic's. No
+/// folder: Chrome's network logs (`net/`) run to megabytes, and CI keeps them.
 fn print_logs(dir: &Path) {
     static PRINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if PRINTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -62,7 +78,11 @@ fn print_logs(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
     files.sort();
     for f in files {
         let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap_or_default()).into_owned();

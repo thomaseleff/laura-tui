@@ -12,7 +12,7 @@ mod common;
 #[allow(dead_code)] // each test crate uses part of the rig
 mod rig;
 
-use anyhow::Result;
+use common::Result;
 use laura::tab::Mode;
 use serde_json::{Value, json};
 
@@ -95,6 +95,30 @@ fn the_web_app_loads_and_paints() -> Result<()> {
         logs > 0,
         "Chrome wrote no log in {}",
         common::log_dir().display()
+    );
+    Ok(())
+}
+
+/// Laura keeps each connection of a page load open, so Chrome loads the page's files on a few
+/// connections: on Windows each closed connection holds a port in `TIME_WAIT` for 2 minutes, and a
+/// host with no free port fails a file of the page with `ERR_NO_BUFFER_SPACE` (#296). The test
+/// reads Laura's `Connection` header, not Chrome's count: a fresh Chrome drops its connections
+/// once when it sets up its certificate verifier ("Socket generation out of date"), and then
+/// opens new ones.
+#[test]
+fn laura_keeps_the_page_s_connections_open() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let net = c.network();
+    assert!(
+        net["connections"]
+            .as_object()
+            .is_some_and(|c| !c.is_empty())
+            && net["closed"] == json!([]),
+        "{net}"
     );
     Ok(())
 }

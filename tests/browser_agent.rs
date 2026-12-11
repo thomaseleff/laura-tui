@@ -15,7 +15,7 @@ use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use common::Result;
 use serde_json::json;
 use tungstenite::Message;
 

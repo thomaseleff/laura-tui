@@ -21,8 +21,8 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use assert_cmd::Command;
+use common::Result;
 use serde_json::{Value, json};
 use tungstenite::Message;
 
@@ -104,7 +104,11 @@ impl Server {
 
     /// A workspace with the shell in `dir`, in the Laura server's home folder.
     fn workspace(&self, dir: &Path) -> Result<(Kill, String)> {
-        laura_start(dir, &["--web", "--", PROGRAM], Some(self.home.path()))
+        Ok(laura_start(
+            dir,
+            &["--web", "--", PROGRAM],
+            Some(self.home.path()),
+        )?)
     }
 
     /// Start a workspace with the shell in `dir` through `POST /new`: its URL.

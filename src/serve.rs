@@ -65,7 +65,8 @@ fn server_version(port: u16) -> Option<String> {
     let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait).ok()?;
     let _ = s.set_read_timeout(Some(wait));
     let _ = s.set_write_timeout(Some(wait));
-    s.write_all(b"GET /serve.js HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    // A workspace's web app on the port keeps a connection open unless the request asks to close.
+    s.write_all(b"GET /serve.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         .ok()?;
     // A timeout keeps the bytes read so far.
     let mut head = vec![];

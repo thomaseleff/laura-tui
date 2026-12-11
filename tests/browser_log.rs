@@ -9,7 +9,7 @@ mod rig;
 
 use std::path::Path;
 
-use anyhow::Result;
+use common::Result;
 use serde_json::Value;
 
 use rig::*;

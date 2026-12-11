@@ -18,8 +18,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, anyhow};
+use anyhow::anyhow;
 use assert_cmd::Command;
+use common::Result;
 use laura::UserAction;
 use laura::tab::{NO_DIFF_IN_EDITOR, NO_ROOM_TO_DOCK, NO_ROOM_TO_RESIZE, NO_SPLIT, NO_THREADS};
 use serde_json::{Value, json};
@@ -188,10 +189,14 @@ fn get(port: u16, path: &str) -> Result<String> {
     get_as(port, path, "")
 }
 
-/// [`get`] with `headers`, each line ending in `\r\n`.
+/// [`get`] with `headers`, each line ending in `\r\n`. `Connection: close`, so the response ends
+/// with the connection.
 fn get_as(port: u16, path: &str, headers: &str) -> Result<String> {
     let mut s = TcpStream::connect(("127.0.0.1", port))?;
-    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}\r\n")?;
+    write!(
+        s,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n{headers}\r\n"
+    )?;
     let mut resp = vec![];
     s.read_to_end(&mut resp)?;
     Ok(String::from_utf8_lossy(&resp).into_owned())
