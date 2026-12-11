@@ -6,7 +6,7 @@
 //! The rig's JS reads the client's top-level names: see the note at the end of `state.js`.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
@@ -124,6 +124,12 @@ struct Network {
     urls: HashMap<String, String>,
     /// Requests sent with no `loadingFinished` or `loadingFailed` yet, by request id.
     unfinished: HashMap<String, String>,
+    /// Chrome's id of each connection that brought a response from Laura, with the URLs it brought
+    /// in order: on Windows, each closed connection holds a port in `TIME_WAIT` (#296).
+    connections: BTreeMap<u64, Vec<String>>,
+    /// The URL of each response whose `Connection` header isn't `keep-alive`: Laura closed its
+    /// connection after it.
+    closed: Vec<String>,
     /// Each problem in Chrome's order: a failed request with Chrome's error, an HTTP status of 400
     /// or more, a websocket's failed handshake, frame error or close, Chrome's own error or
     /// warning (`Log`: CSP, network, security), an error reply to a command the rig sent without
@@ -166,8 +172,22 @@ impl Network {
                 };
                 Some(json!({"failed": self.urls.get(&id), "error": p["errorText"], "why": why}))
             }
-            Some("Network.responseReceived") if p["response"]["status"].as_u64() >= Some(400) => {
-                Some(json!({"status": p["response"]["status"], "url": self.urls.get(&id)}))
+            Some("Network.responseReceived") => {
+                let r = &p["response"];
+                if let (Some(u), Some(c)) = (url(&r["url"]), r["connectionId"].as_f64())
+                    && u.starts_with("http")
+                {
+                    let keep = r["headers"].as_object().is_some_and(|h| {
+                        h.iter()
+                            .any(|(k, v)| k.eq_ignore_ascii_case("connection") && v == "keep-alive")
+                    });
+                    if !keep {
+                        self.closed.push(u.clone());
+                    }
+                    self.connections.entry(c as u64).or_default().push(u);
+                }
+                (r["status"].as_u64() >= Some(400))
+                    .then(|| json!({"status": r["status"], "url": self.urls.get(&id)}))
             }
             Some("Network.webSocketHandshakeResponseReceived")
                 if p["response"]["status"] != json!(101) =>
@@ -222,8 +242,9 @@ impl Drop for Client {
     }
 }
 
-/// On Windows, the host's TCP connections on 127.0.0.1, counted by state and owning process:
-/// #296's `net::ERR_NO_BUFFER_SPACE` points at a host that ran out of sockets. The error's text
+/// On Windows, the host's TCP connections on 127.0.0.1, counted by state and owning process, and
+/// the host's dynamic port range: #296's `net::ERR_NO_BUFFER_SPACE` points at a host that ran out
+/// of sockets. The error's text
 /// when PowerShell fails; nothing on another OS. `Client`'s drop and each "Chrome didn't start"
 /// in `Client::launch` print it.
 fn sockets() -> String {
@@ -234,7 +255,8 @@ fn sockets() -> String {
         | Where-Object { $_.LocalAddress -eq '127.0.0.1' -or $_.RemoteAddress -eq '127.0.0.1' } \
         | Group-Object State, OwningProcess | Sort-Object Count -Descending \
         | Format-Table Count, Name, @{n='Process'; e={(Get-Process -Id $_.Group[0].OwningProcess -ErrorAction SilentlyContinue).ProcessName}} -AutoSize \
-        | Out-String -Width 200";
+        | Out-String -Width 200; \
+        netsh int ipv4 show dynamicport tcp";
     match std::process::Command::new("powershell")
         .args(["-NoProfile", "-Command", SCRIPT])
         .output()
@@ -412,13 +434,20 @@ impl Client {
     }
 
     /// The page's network problems so far, and the requests that haven't finished (`Network`):
-    /// `{"problems": [...], "unfinished": [url, ...]}`.
+    /// `{"problems": [...], "unfinished": [url, ...], "connections": {id: [url, ...]},
+    /// "closed": [url, ...]}`, with the URLs that each of Chrome's connections brought, and the
+    /// responses after which Laura closed the connection.
     pub fn network(&self) -> Value {
         let mut n = self.network.borrow_mut();
         for m in self.net.try_iter() {
             n.add(&m);
         }
-        json!({"problems": n.problems, "unfinished": n.unfinished.values().collect::<Vec<_>>()})
+        json!({
+            "problems": n.problems,
+            "unfinished": n.unfinished.values().collect::<Vec<_>>(),
+            "connections": n.connections,
+            "closed": n.closed,
+        })
     }
 
     /// The page's errors so far (see `INIT`).
