@@ -54,11 +54,11 @@ When the agent says something with `laura say` while the shell has the focus, La
 
 Over the start canvas, the drawer shows at least 18 rows of the shell, so the agent's start screen fits, and at most 54% of the workspace. When you set a height, Laura uses your height. After the first pane opens, the drawer goes back to your height, or to 54%. When you change the drawer's height over the start canvas, the start canvas stays where it is, and the drawer covers more or less of it. Laura makes the project at a glance as tall as the room above the drawer at its least height. The drawer covers the lower part of the cards until you drag the drawer's grip down. On a narrow window, Laura stacks the cards, and you scroll the start canvas to see all of them. When you show the shell as a pane, Laura stacks the cards beside the shell, as tall as the shell. The README gets half of that height, and the other two cards share the rest.
 
-The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed or the shell is a pane, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say.
+The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say.
 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
-- While the agent works, the dot pulses. While the drawer is closed and no say shows, the shell button reads `<agent> Working…`.
+- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, and no say shows, the shell button reads `<agent> Working…`.
 - While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
 - While a permission prompt or a question waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
 - While the agent waits at its prompt, the dot rests.
@@ -92,7 +92,7 @@ A screen reader names the grip **Drawer height**. When the grip has the focus, `
 
 To show the shell as a pane, click **Show the shell as a pane** in the drawer's pane header. Laura puts the shell on the left, at 40% of the width. The shell stays a pane when you open and close panes. Over the start canvas, the start canvas takes the right of the workspace, and the agent's next pane takes the place of the start canvas. To put the shell back in the drawer, click **Show the shell in a drawer** in the shell's pane header.
 
-While the shell is a pane, the shell button stays on the bottom line and shows the agent's latest say, as it does while the drawer is closed. Press ``Ctrl+` `` or click the shell button to focus the shell. Press ``Ctrl+` `` or click the shell button again to focus the pane that you used last.
+While the shell is a pane, the shell button stays on the bottom line. While another pane has the focus, the shell button shows the agent's latest say, as it does while the drawer is closed. Press ``Ctrl+` `` or click the shell button to focus the shell. Press ``Ctrl+` `` or click the shell button again to focus the pane that you used last.
 
 When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell doesn't fit as a pane. Close a pane or make the window larger.` and keeps the shell in the drawer.
 

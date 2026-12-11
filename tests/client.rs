@@ -2072,7 +2072,8 @@ fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
 }
 
 /// #325: while the shell is a pane, the shell button stays on the bottom line and shows a say, and
-/// a click on it goes to the shell, then back to the panes.
+/// a click on it goes to the shell, then back to the panes. While the shell has the focus, the say
+/// and its Reply field hide, as in the open drawer.
 #[test]
 fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2105,6 +2106,8 @@ fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
         "the docked shell's focus",
         "layout.focus === 0 && !acts.length \
          && document.getElementById('sbtn').dataset.tip.startsWith('Back to the panes') \
+         && !document.querySelector('#sbtn .said').checkVisibility() \
+         && !document.querySelector('#sayc .reply').checkVisibility() \
          && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
     );
     let (x, y) = xy(&at);
@@ -2112,7 +2115,9 @@ fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
     c.until(
         &mut r,
         "the file pane again",
-        "layout.focus === 1 && !acts.length",
+        "layout.focus === 1 && !acts.length \
+         && document.querySelector('#sbtn .said').checkVisibility() \
+         && document.querySelector('#sbtn .said').textContent.includes('pane-say')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
