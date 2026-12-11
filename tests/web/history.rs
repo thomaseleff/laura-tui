@@ -563,13 +563,15 @@ fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Re
     Ok(())
 }
 
-/// #325: `Ctrl+``, the shell button and `Ctrl+.` from a pane show the docked shell, not the History,
-/// while the shell button shows a say, so the user can answer. Without a say, the pane keeps its view.
+/// #325: `Ctrl+``, the shell button, `Ctrl+.` and `Enter` in the Reply field from a pane show the
+/// docked shell, not the History, while the shell button shows a say, so the user can answer. Without
+/// a say, the pane keeps its view.
 #[test]
 fn the_shell_button_shows_the_docked_shell_while_a_say_shows() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
+    rig.drive(&["ready", "--session", &session("history-docked-say")]);
     let (_a, a) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &a, "--no-focus"]);
     rig.act(&mut ws, json!({"act": "dock"}));
@@ -591,9 +593,14 @@ fn the_shell_button_shows_the_docked_shell_while_a_say_shows() -> Result<()> {
     assert_eq!(rig.tab.focus, 0);
     assert!(rig.tab.drawer_shows_shell(), "Ctrl+. under a say");
 
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "answered", |l| l["said"] == false);
+    to_history(&mut rig, &mut ws);
+    let at = say(&mut rig, &mut ws, "Ship it?");
+    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "yes", "at": at}));
+    assert_eq!(acted["ok"], true, "{acted}");
+    assert_eq!(rig.tab.focus, 0);
+    assert!(rig.tab.drawer_shows_shell(), "Enter in the Reply field");
+
+    // The reply answered the say.
     to_history(&mut rig, &mut ws);
     rig.act(&mut ws, json!({"act": "toggle_drawer"}));
     assert_eq!(rig.tab.focus, 0);

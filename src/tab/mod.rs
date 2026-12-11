@@ -792,7 +792,7 @@ impl Tab {
             return Ok(());
         }
         // Before `answered`, which ends the say that opens the drawer on the shell.
-        self.focus_by_user(PTY_PANE)?;
+        self.go_to_shell();
         self.answered(bells);
         Ok(())
     }
@@ -1027,8 +1027,9 @@ impl Tab {
         self.focus != PTY_PANE || self.drawer_minimized()
     }
 
-    /// `Ctrl+.`, `Ctrl+\`` and the shell button from a pane: the focus goes to the shell as `Focus`
-    /// moves it, and while the shell button shows a say, the docked shell shows the shell too.
+    /// `Ctrl+.`, `Ctrl+\``, the shell button from a pane and `Enter` in the Reply field: the focus
+    /// goes to the shell as `Focus` moves it, and while the shell button shows a say, the docked
+    /// shell shows the shell too.
     fn go_to_shell(&mut self) {
         if self.docked && self.said() {
             self.modes.drawer = DrawerView::Shell;
