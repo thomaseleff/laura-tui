@@ -196,16 +196,24 @@ fn a_failed_request_shows_chromes_error() -> Result<()> {
 /// open in pane 1.
 fn changed_open(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
-    let path = dir.path().join("c.txt");
-    std::fs::write(&path, "keep\nold\nlast\ngone\n")?;
+    let path = committed(dir.path(), "c.txt", "keep\nold\nlast\ngone\n")?;
+    std::fs::write(&path, "keep\nnew\nlast\n")?;
+    assert_eq!(r.drive(&["open", &path.to_string_lossy()]), "1");
+    Ok(dir)
+}
+
+/// `name` in a new git repository in `dir`, committed as `before`.
+fn committed(dir: &std::path::Path, name: &str, before: &str) -> Result<std::path::PathBuf> {
+    let path = dir.join(name);
+    std::fs::write(&path, before)?;
     for args in [
         &["init", "-q"][..],
-        &["add", "c.txt"],
+        &["add", name],
         &["commit", "-q", "-m", "init"],
     ] {
         let out = std::process::Command::new("git")
             .arg("-C")
-            .arg(dir.path())
+            .arg(dir)
             .args([
                 "-c",
                 "user.email=t@t",
@@ -218,9 +226,7 @@ fn changed_open(r: &mut Rig) -> Result<tempfile::TempDir> {
             .output()?;
         assert!(out.status.success(), "git {args:?} failed");
     }
-    std::fs::write(&path, "keep\nnew\nlast\n")?;
-    assert_eq!(r.drive(&["open", &path.to_string_lossy()]), "1");
-    Ok(dir)
+    Ok(path)
 }
 
 /// Pane 1 holds a file, and the pane selector focused pane 1.
@@ -749,8 +755,9 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
 }
 
 /// #327: a markdown pane's text starts past a margin that grows with the pane, and a line's length
-/// has a cap. Past the cap, the text has equal space on both sides. The thread's card starts and
-/// ends with the text, and the cursor and the highlight still cover the gutter and the text.
+/// has a cap. Past the cap, the text has equal space on both sides. The thread's card and each
+/// removed-lines row start and end with the text, and the cursor and the highlight still cover the
+/// gutter and the text.
 #[test]
 fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -759,14 +766,20 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
     let dir = tempfile::tempdir()?;
-    let a = dir.path().join("a.md");
     let words = "A paragraph long enough to wrap in a wide pane. ".repeat(12);
+    // Removed since the commit: a paragraph above line 5's block, and one at the end of the file.
+    let a = committed(
+        dir.path(),
+        "a.md",
+        &format!("# A\n\n{words}\n\ngone\n\n{words}\n\ngone\n"),
+    )?;
     std::fs::write(&a, format!("# A\n\n{words}\n\n{words}\n"))?;
     assert_eq!(r.drive(&["open", &a.to_string_lossy()]), "1");
     r.drive(&["ready"]);
     r.drive(&["comment", "3", "a thread", "--pane", "1"]);
     r.drive(&["highlight", "5", "--pane", "1"]);
-    // The text's left edge past the gutter, and the card's and the bands' edges against the text's.
+    // The text's left edge past the gutter, and the card's, the bands' and the removed-lines rows'
+    // edges against the text's.
     let measure = "(() => { \
         const blk = document.querySelector('#p1 .blk[data-line=\"3\"]'), md = blk.querySelector('.md'); \
         const s = getComputedStyle(md), m = md.getBoundingClientRect(); \
@@ -777,7 +790,10 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
             (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
         return { gap: left - g.right, rest: blk.getBoundingClientRect().right - right, width: right - left, \
             card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
-            cur: covers('.cur'), hl: covers('.hl') }; })()";
+            cur: covers('.cur'), hl: covers('.hl'), \
+            gaps: [...document.querySelectorAll('#p1 .row.gap > span:last-child')] \
+                .map(e => e.getBoundingClientRect()) \
+                .map(b => Math.abs(b.left - left) <= 1 && b.right <= right + 1) }; })()";
     let at_size = |r: &mut Rig, what: &str| {
         c.until(
             r,
@@ -805,9 +821,14 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     );
     for m in [&wide, &narrow] {
         assert_eq!(
-            (&m["card"], &m["cur"], &m["hl"]),
-            (&json!(true), &json!(true), &json!(true)),
-            "the card starts and ends with the text, the bands cover it: {m}"
+            (&m["card"], &m["cur"], &m["hl"], &m["gaps"]),
+            (
+                &json!(true),
+                &json!(true),
+                &json!(true),
+                &json!([true, true])
+            ),
+            "the card and the removed-lines rows start and end with the text, the bands cover it: {m}"
         );
     }
     assert_eq!(c.errors(), json!([]));

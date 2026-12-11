@@ -631,6 +631,12 @@ kbd {
     calc((var(--cw) * (var(--w) - 2) - var(--gx, 0px) - var(--mw)) / 2)
   );
 }
+/* A removed-lines row in a markdown pane: its label starts and stops with the text column, as
+   `.inl` does. `vertical-align: top` keeps the row one line high. */
+.rows:has(> .blk) > .row.gap > span:last-child {
+  display: inline-block; vertical-align: top; overflow: hidden; margin-left: var(--mx);
+  max-width: min(var(--mw), calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px) - var(--mx)));
+}
 .blk .g {
   white-space: pre; flex: none; line-height: var(--ch);
   letter-spacing: calc(var(--cw) - var(--pw));
