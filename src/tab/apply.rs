@@ -765,7 +765,8 @@ impl Tab {
             };
         }
         self.wait.say();
-        // The shell button shows the say only while the drawer is closed.
+        // The shell button shows the say only while the user doesn't see the shell: the drawer
+        // minimizes.
         if self.drawer_in_use() && self.focus == PTY_PANE {
             self.minimize_drawer();
         }

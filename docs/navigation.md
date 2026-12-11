@@ -12,7 +12,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 | Keystroke | What Laura does |
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
-| ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). |
+| ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). While the shell is a pane, Laura moves the focus to the shell, and back to the pane that you used last. |
 | `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
