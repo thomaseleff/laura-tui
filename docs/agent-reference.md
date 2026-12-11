@@ -127,8 +127,8 @@ Each `L<n>` is a thread, and each comment starts with its author (`> [user] …`
 
 The block quotes the long text in short, so that a minified line doesn't fill the chat. Laura cuts the text at the last word that fits in 60 characters, and a `…` marks the text that Laura drops:
 
-- After `L<n>`, the block quotes the thread's source line. Use the line number to read the whole line.
-- Your own comment comes back as its first line. To read your comments in full, run `laura journal type=comment`.
+- After `L<n>`, the block quotes the thread's source line. Use the line number to read the whole line. On a frozen pane, the line number refers to the snapshot: search your edited file for the quoted start of the line.
+- Your own comment comes back as its first line. To read your comments in full, run `laura journal type=comment`. Laura journals a comment only after `laura ready`, so run `laura ready` before you annotate.
 - The user's comments and the review body come back whole. An inline review is a **call and response**: the block holds the whole conversation on that file. You only see the user's comments when the user submits (`Shift+S`); you can't read them from the pane. When the user presses `Ctrl+Enter` in the comment box, the block holds only that comment's thread, and the pane keeps its other threads.
 
 An inline review from a [browser pane](workspace.md#comment-on-a-browser-pane) has the page's URL in its header. Each thread starts with the element's CSS selector and quote (the first 60 characters of the element's text) in place of `L<n>`. A thread on another page starts with that page's URL:
@@ -170,4 +170,4 @@ laura comment 42 "…" --pane <id>                  # target a specific (possibl
 
 Annotate only when you need the user's answer in a thread. Your comment starts an unsubmitted inline review that only the user can submit or refresh. Until the user does, you can't close or replace the pane.
 
-If you edit a file while the user has an unsubmitted inline review on it, Laura freezes the pane until the user submits or refreshes. An inline review from a frozen pane starts with a `⚠ file changed` banner, and its line numbers refer to the snapshot, not your edited file. Each thread header quotes its source line; use the quoted text to find the line in the edited file.
+If you edit a file while the user has an unsubmitted inline review on it, Laura freezes the pane until the user submits or refreshes. An inline review from a frozen pane starts with a `⚠ file changed` banner, and its line numbers refer to the snapshot, not your edited file. Each thread header quotes the start of its source line; search the edited file for that text to find the line.
