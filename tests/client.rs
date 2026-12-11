@@ -1624,6 +1624,42 @@ fn a_click_in_the_history_keeps_the_wait() -> Result<()> {
     Ok(())
 }
 
+/// #354: in a frame on the Laura server's page, the page shows the other workspaces, so the top bar
+/// shows the session label without the Laura logo and the workspace switcher's menu.
+#[test]
+fn a_framed_web_app_shows_the_session_label_without_the_switcher() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let url = format!("{}&framed=1", r.web.url());
+    let c = Client::launch(&path, &url, || {
+        r.pump();
+    });
+    c.until(
+        &mut r,
+        "the layout",
+        "layout !== null && document.getElementById('p0') !== null",
+    );
+    // A Laura server and a second workspace that waits: the menu, the logo and the dot would show.
+    let js = "(() => {
+        const list = [
+            { url: location.href, title: 'my task', root: '/home/u/proj', program: 'sh', current: true },
+            { url: 'http://127.0.0.1:1/?t=x', root: '/home/u/other', program: 'sh', waiting: true },
+        ];
+        ws.onmessage({ data: JSON.stringify({ t: 'workspaces', list, server: 'http://127.0.0.1:2/?t=y' }) });
+        const $ = id => document.getElementById(id);
+        const shown = id => $(id).checkVisibility();
+        return [shown('brand'), shown('caret'), shown('wwait'), $('wsw').disabled, $('wlabel').textContent];
+    })()";
+    assert_eq!(
+        c.eval(js),
+        Ok(json!([false, false, false, true, "my task"]))
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #245: F12 under the workspace switcher's menu closes the menu, then locks. The user sees the
 /// shell, and the wait ends.
 #[test]

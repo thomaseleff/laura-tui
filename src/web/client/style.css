@@ -69,6 +69,7 @@ body { line-height: 1.5; }
 #top .l, #top .r { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #top .r { grid-column: 3; justify-content: flex-end; }
 .brand { display: flex; }
+.brand[hidden] { display: none; }
 .logo { width: 17px; height: 17px; flex: none; }
 /* The brand is the logo. With a Laura server, the logo links to the Laura server's page and dims
    on hover; without one it is a plain image. */

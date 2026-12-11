@@ -8,7 +8,7 @@ import { onAgent, onBrowser, onFrame, onShot, paintMarks } from "./browser-pane.
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
 import { frameOf, onPage, onPane, place, setCommentMode } from "./pages.js";
 import { paintHelp } from "./selector.js";
-import { paintSwitcher, showOverlay } from "./workspaces.js";
+import { framed, go, paintSwitcher, showOverlay } from "./workspaces.js";
 import { onHistory } from "./history.js";
 // The keydown listener and the window's other listeners.
 import "./keys.js";
@@ -130,7 +130,7 @@ export function connect() {
     if (moved) return showOverlay(strings.moved, true);
     if (ended) {
       // `replace`: Back does not return to the workspace that ended.
-      if (server) return location.replace(server);
+      if (server) return framed ? go(server) : location.replace(server);
       document.body.classList.add("ended");
       return showOverlay(strings.ended, false);
     }
