@@ -2176,6 +2176,7 @@ fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
 
 /// #325: beside the start canvas, the docked shell holds the focus, and the shell button hides: it
 /// has no pane to go back to. The agent's pane takes the canvas's place, and the button shows again.
+/// When the canvas comes back, the say's card hides with the button.
 #[test]
 fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2198,6 +2199,22 @@ fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()
         &mut r,
         "the shell button beside the agent's pane",
         "!layout.canvas && document.getElementById('sbtn').checkVisibility()",
+    );
+    r.drive(&["say", "dock-card"]);
+    c.until(
+        &mut r,
+        "the say's card beside the agent's pane",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility()",
+    );
+    r.drive(&["close", "--all"]);
+    c.until(
+        &mut r,
+        "the canvas, with no shell button and no card",
+        "layout.canvas && layout.focus === 0 && !acts.length \
+         && !document.getElementById('sbtn').checkVisibility() \
+         && !document.getElementById('reply').checkVisibility() \
+         && !document.querySelector('#sayc .long')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

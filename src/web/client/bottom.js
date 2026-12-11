@@ -159,6 +159,11 @@ const fold = on => {
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s || (!s.drawer && !!layout?.canvas);
+  // `.sbtn.long` shows the button over `[hidden]`, so a hidden button folds its card too.
+  if (b.hidden) {
+    b.classList.remove("long");
+    $("sayc").querySelector(".reply").hidden = true;
+  }
   if (!layout || b.hidden) return;
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
   const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
