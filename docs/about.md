@@ -14,7 +14,7 @@ A workspace is one instance of Laura: one folder, one shell and the shell's pane
 
 Laura started as a TUI: a program in the terminal that tiles panes beside the agent's chat while you pair-program. Your agent opened a file or a diff in a pane with the `laura` CLI, and you reviewed the file in the terminal.
 
-The TUI is still part of Laura. To use Laura in your terminal, run `laura --tui -- claude`. See [Navigating the TUI](tui-navigation.md).
+The TUI is still part of Laura. To use Laura in your terminal, see [Navigating the TUI](tui-navigation.md).
 
 ## What Laura is now
 
