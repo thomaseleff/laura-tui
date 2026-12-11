@@ -24,9 +24,9 @@ use ratatui::crossterm::execute;
 
 use laura::protocol::{self, Dir, Message, PaneId, Response, Side};
 
-/// Laura is a pair-programming operating system for you and your coding agent, which runs as an
-/// app in your browser or your terminal. Your agent opens files, diffs and running apps in panes
-/// beside the chat, and you review them in place.
+/// Laura is a pair-programming operating system that runs as an app in your browser or your
+/// terminal, for you and your coding agent. Your agent opens your code, diffs and running app
+/// beside the chat, and you review them where they are.
 ///
 /// Agents: install the skill — `claude plugin marketplace add thomaseleff/laura-tui`.
 ///

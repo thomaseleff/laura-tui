@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "laura-tui"
-description = "Laura is a pair-programming operating system for you and your coding agent, which runs as an app in your browser or your terminal."
+description = "Laura is a pair-programming operating system that runs as an app in your browser or your terminal, for you and your coding agent."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.8"

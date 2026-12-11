@@ -2,7 +2,7 @@
 name = "laura-tui"
 version = "0.22.1"
 edition = "2024"
-description = "Laura is a pair-programming operating system for you and your coding agent, which runs as an app in your browser or your terminal."
+description = "Laura is a pair-programming operating system that runs as an app in your browser or your terminal, for you and your coding agent."
 license = "MIT"
 repository = "https://github.com/thomaseleff/laura-tui"
 readme = "README.md"
