@@ -9,8 +9,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use assert_cmd::Command;
+use common::Result;
 use laura::tab::{After, UserAction};
 use laura::{PaneId, Rect, Tab};
 
@@ -31,7 +31,7 @@ fn isolate_home() {
 fn spawn_tab() -> Result<Tab> {
     isolate_home();
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
-    Tab::spawn(cmd, 24, 80)
+    Ok(Tab::spawn(cmd, 24, 80)?)
 }
 
 /// Run `laura <args>` with `stdin` piped in against a real tab, draining until the client exits.

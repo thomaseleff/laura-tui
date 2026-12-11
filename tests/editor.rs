@@ -10,8 +10,8 @@ use std::sync::{OnceLock, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use assert_cmd::Command;
+use common::Result;
 use laura::protocol::PTY_PANE;
 use laura::tab::{After, NO_SHELL, REPLY_NO_SHELL, SHELL_EXITED};
 use laura::{Rect, Tab, UserAction};
@@ -47,7 +47,7 @@ fn spawn_tab() -> Result<Tab> {
     if cfg!(target_os = "macos") {
         cmd.arg("--noediting");
     }
-    Tab::spawn(cmd, 24, 80)
+    Ok(Tab::spawn(cmd, 24, 80)?)
 }
 
 fn area() -> Rect {

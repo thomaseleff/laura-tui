@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use assert_cmd::Command;
+use common::Result;
 use laura::{Message, Rect, Response, Tab};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`.
@@ -26,7 +26,7 @@ fn isolate_home() {
 fn spawn_tab() -> Result<Tab> {
     isolate_home();
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
-    Tab::spawn(cmd, 24, 80)
+    Ok(Tab::spawn(cmd, 24, 80)?)
 }
 
 fn area() -> Rect {

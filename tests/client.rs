@@ -12,7 +12,7 @@ mod common;
 #[allow(dead_code)] // each test crate uses part of the rig
 mod rig;
 
-use anyhow::Result;
+use common::Result;
 use laura::tab::Mode;
 use serde_json::{Value, json};
 

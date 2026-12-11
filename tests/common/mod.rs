@@ -8,6 +8,21 @@ use std::time::Duration;
 /// take up to ~9 s; a hang still fails, just later.
 pub const DEADLINE: Duration = Duration::from_secs(30);
 
+/// A test's error: `?` panics at the failed step, so each record that prints on a panic (the
+/// log files, `Client`, `NetLog`, the rig's last frames) also prints for an `Err`.
+#[derive(Debug)]
+pub enum Fail {}
+
+impl<E: std::fmt::Display> From<E> for Fail {
+    #[track_caller]
+    fn from(e: E) -> Fail {
+        panic!("{e:#}")
+    }
+}
+
+#[allow(dead_code)] // only the crates that print records use it
+pub type Result<T = (), E = Fail> = std::result::Result<T, E>;
+
 /// This test process's log folder: Laura's children write their logs and their stderr here, and
 /// Laura's browser its own log. Below the target dir, so CI keeps it (`target/tmp/logs`).
 #[allow(dead_code)] // only the crates that start Laura's log call it

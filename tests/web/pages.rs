@@ -502,7 +502,7 @@ fn response(s: &mut std::io::BufReader<TcpStream>) -> Result<String> {
     let mut head = String::new();
     while !head.ends_with("\r\n\r\n") {
         if s.read_line(&mut head)? == 0 {
-            return Err(anyhow!("the connection closed: {head}"));
+            Err(anyhow!("the connection closed: {head}"))?;
         }
     }
     let len = head
