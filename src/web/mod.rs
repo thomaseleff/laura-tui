@@ -22,8 +22,9 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
 
 use crate::http::{
-    CSP, IDLE, REFERRER_POLICY, foreign_subresource, idle, listen, nonce, nothing_yet, our_origin,
-    pct_decode, pct_encode, peek_head, poll, respond, same, send_queue,
+    CSP, Connection, IDLE, REFERRER_POLICY, connection, foreign_subresource, idle, listen,
+    next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
+    same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
@@ -1128,7 +1129,8 @@ fn framed(id: PaneId, bytes: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// One connection: a static file, a file beside a pane, or the websocket view.
+/// One connection: static files and files beside a pane, one request after another while the
+/// client keeps the connection open, or the websocket view.
 fn serve(
     mut stream: TcpStream,
     token: &str,
@@ -1136,36 +1138,48 @@ fn serve(
     join: &Sender<Conn>,
     files: &Files,
 ) -> Result<()> {
-    let Some(mut buf) = peek_head(&mut stream)? else {
-        return Ok(());
-    };
-    let text = String::from_utf8_lossy(&buf).into_owned();
-    let target = text.split(' ').nth(1).unwrap_or("/");
-    let path = target.split('?').next().unwrap_or("/").to_string();
-    if path == "/ws" {
-        return view_conn(stream, token, port, join);
+    let mut head = peek_head(&mut stream)?;
+    while let Some(mut buf) = head {
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let target = text.split(' ').nth(1).unwrap_or("/");
+        let path = target.split('?').next().unwrap_or("/").to_string();
+        if path == "/ws" {
+            return view_conn(stream, token, port, join);
+        }
+        stream.read_exact(&mut buf)?;
+        let conn = connection(&text);
+        answer(&mut stream, &text, &path, files, conn)?;
+        if conn == Connection::Close {
+            return Ok(());
+        }
+        head = next_head(&mut stream)?;
     }
-    stream.read_exact(&mut buf)?;
-    answer(&mut stream, &text, &path, files)
+    Ok(())
 }
 
 /// Route one request, whose head `serve` has read, and write its response.
-fn answer(stream: &mut TcpStream, head: &str, path: &str, files: &Files) -> Result<()> {
+fn answer(
+    stream: &mut TcpStream,
+    head: &str,
+    path: &str,
+    files: &Files,
+    conn: Connection,
+) -> Result<()> {
     // No token, so a page or image URL can't leak it.
     if let Some(rest) = path.strip_prefix("/f/") {
         return match file(rest, files) {
-            Some((mime, body, page_root)) => respond_file(stream, mime, &body, page_root),
-            None => respond(stream, "404 Not Found", None),
+            Some((mime, body, page_root)) => respond_file(stream, mime, &body, page_root, conn),
+            None => respond_as(stream, "404 Not Found", None, conn),
         };
     }
     // A page's `/style.css` is the page's, not the workspace's: a subresource from another site (a
     // page's opaque origin) gets none of these.
     if foreign_subresource(head) {
-        return respond(stream, "404 Not Found", None);
+        return respond_as(stream, "404 Not Found", None, conn);
     }
     match ASSETS.iter().find(|(p, ..)| *p == path) {
-        Some((_, mime, body)) => respond(stream, "200 OK", Some((mime, body))),
-        None => respond(stream, "404 Not Found", None),
+        Some((_, mime, body)) => respond_as(stream, "200 OK", Some((mime, body)), conn),
+        None => respond_as(stream, "404 Not Found", None, conn),
     }
 }
 
@@ -1211,7 +1225,13 @@ fn file(rest: &str, files: &Files) -> Option<(&'static str, Vec<u8>, bool)> {
 /// A file from the file route. `sandbox`: an SVG opened on its own can't run script, and a page's
 /// scripts and forms run in an opaque origin, away from the workspace. That origin needs CORS to
 /// load a page's module scripts and fonts.
-fn respond_file(stream: &mut TcpStream, mime: &str, body: &[u8], page_root: bool) -> Result<()> {
+fn respond_file(
+    stream: &mut TcpStream,
+    mime: &str,
+    body: &[u8],
+    page_root: bool,
+    conn: Connection,
+) -> Result<()> {
     let policy = if page_root {
         "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'\r\n\
          Access-Control-Allow-Origin: *"
@@ -1222,8 +1242,9 @@ fn respond_file(stream: &mut TcpStream, mime: &str, body: &[u8], page_root: bool
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
          X-Content-Type-Options: nosniff\r\n{policy}\r\n\
-         Referrer-Policy: {REFERRER_POLICY}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
+         Referrer-Policy: {REFERRER_POLICY}\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n",
+        body.len(),
+        conn.as_str()
     )?;
     stream.write_all(body)?;
     Ok(())

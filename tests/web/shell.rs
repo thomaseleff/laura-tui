@@ -416,7 +416,7 @@ fn long_headers_still_get_the_page() -> Result<()> {
     let cookie = "c".repeat(20 * 1024);
     write!(
         s,
-        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nCookie: {cookie}\r\n\r\n"
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\nCookie: {cookie}\r\n\r\n"
     )?;
     let mut resp = String::new();
     s.read_to_string(&mut resp)?;

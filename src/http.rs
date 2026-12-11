@@ -22,6 +22,8 @@ pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
 /// Browsers send every `localhost` cookie to every port, so headers easily pass 8 KB.
 const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a kept connection waits for its next request (`next_head`).
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
 /// A read or write on a polling socket that found nothing to do: no frame yet, or a full socket.
 /// A polling socket is non-blocking (`poll`), so both are `WouldBlock`. A signal ends a read with
@@ -188,6 +190,24 @@ pub(crate) fn request_line(head: &[u8]) -> String {
     format!("{method} {path}")
 }
 
+/// The next request's head on a kept connection (see `peek_head`): `None` when the client closes
+/// the connection, or sends nothing for `KEEP_ALIVE`.
+pub(crate) fn next_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
+    stream.set_read_timeout(Some(KEEP_ALIVE))?;
+    match stream.peek(&mut [0]) {
+        Ok(0) => {
+            tracing::debug!("the client closed the connection");
+            return Ok(None);
+        }
+        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            tracing::debug!("the connection idled for 60 s");
+            return Ok(None);
+        }
+        r => r?,
+    };
+    peek_head(stream)
+}
+
 fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     stream.set_read_timeout(Some(HEAD_TIMEOUT))?;
     let deadline = Instant::now() + HEAD_TIMEOUT;
@@ -244,10 +264,57 @@ pub(crate) fn our_origin(origin: Option<&str>, port: u16) -> bool {
     })
 }
 
+/// Whether a response leaves its connection open for the client's next request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Connection {
+    Close,
+    KeepAlive,
+}
+
+impl Connection {
+    /// The `Connection` header's value.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Connection::Close => "close",
+            Connection::KeepAlive => "keep-alive",
+        }
+    }
+}
+
+/// `KeepAlive` only for an HTTP/1.1 `GET` with no body and no `Connection: close`. Laura reads no
+/// request body, so the body's bytes would read as the next head; Laura answers `HEAD` with a body,
+/// which the client would read as the next response.
+pub(crate) fn connection(head: &str) -> Connection {
+    let line = head.lines().next().unwrap_or_default();
+    let close = header(head, "Connection")
+        .is_some_and(|c| c.split(',').any(|t| t.trim().eq_ignore_ascii_case("close")));
+    let keep = line.starts_with("GET ")
+        && line.ends_with(" HTTP/1.1")
+        && header(head, "Content-Length").is_none()
+        && header(head, "Transfer-Encoding").is_none()
+        && !close;
+    if keep {
+        Connection::KeepAlive
+    } else {
+        Connection::Close
+    }
+}
+
+/// A response that closes the connection: the Laura server and the CDP proxy answer one request on
+/// each connection.
 pub(crate) fn respond(
     stream: &mut TcpStream,
     status: &str,
     body: Option<(&str, &[u8])>,
+) -> Result<()> {
+    respond_as(stream, status, body, Connection::Close)
+}
+
+pub(crate) fn respond_as(
+    stream: &mut TcpStream,
+    status: &str,
+    body: Option<(&str, &[u8])>,
+    conn: Connection,
 ) -> Result<()> {
     let (mime, body) = body.unwrap_or(("text/plain", b""));
     tracing::debug!(status, bytes = body.len(), "reply");
@@ -260,8 +327,9 @@ pub(crate) fn respond(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}{charset}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nReferrer-Policy: {REFERRER_POLICY}\r\n\
-         Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
-        body.len()
+         Content-Security-Policy: {CSP}\r\nConnection: {}\r\n\r\n",
+        body.len(),
+        conn.as_str()
     )?;
     stream.write_all(body)?;
     Ok(())

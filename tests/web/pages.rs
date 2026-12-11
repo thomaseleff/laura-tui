@@ -468,6 +468,52 @@ fn a_thread_names_its_block() -> Result<()> {
     Ok(())
 }
 
+/// Laura keeps a connection open between a page's files, so a page load leaves few ports in
+/// `TIME_WAIT` on Windows (#296), and closes it after a request with `Connection: close`.
+#[test]
+fn a_connection_carries_more_than_one_request() -> Result<()> {
+    let rig = Rig::new()?;
+    let mut s = std::io::BufReader::new(TcpStream::connect(("127.0.0.1", rig.port))?);
+    s.get_ref().set_read_timeout(Some(common::DEADLINE))?;
+    for path in ["/style.css", "/main.js", "/missing"] {
+        write!(
+            s.get_mut(),
+            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"
+        )?;
+        let head = response(&mut s)?;
+        assert!(head.contains("Connection: keep-alive\r\n"), "{head}");
+    }
+    write!(
+        s.get_mut(),
+        "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
+    )?;
+    let head = response(&mut s)?;
+    assert!(
+        head.starts_with("HTTP/1.1 200") && head.contains("Connection: close\r\n"),
+        "{head}"
+    );
+    assert_eq!(s.read(&mut [0])?, 0, "Laura keeps the connection open");
+    Ok(())
+}
+
+/// The head of the next response on `s`; its body is read and dropped.
+fn response(s: &mut std::io::BufReader<TcpStream>) -> Result<String> {
+    use std::io::BufRead;
+    let mut head = String::new();
+    while !head.ends_with("\r\n\r\n") {
+        if s.read_line(&mut head)? == 0 {
+            return Err(anyhow!("the connection closed: {head}"));
+        }
+    }
+    let len = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Content-Length: "))
+        .and_then(|n| n.parse().ok())
+        .ok_or_else(|| anyhow!("no Content-Length: {head}"))?;
+    s.read_exact(&mut vec![0; len])?;
+    Ok(head)
+}
+
 #[test]
 fn a_silent_socket_does_not_block_a_second_connection() -> Result<()> {
     let mut rig = Rig::new()?;
