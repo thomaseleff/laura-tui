@@ -24,13 +24,13 @@ use tungstenite::http::{HeaderValue, StatusCode};
 use crate::http::{
     CSP, Connection, IDLE, REFERRER_POLICY, connection, foreign_subresource, idle, listen,
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
-    same, send_queue,
+    respond_framed, same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
-use crate::serve::{live, record_path, workspaces_dir};
+use crate::serve::{live, origin, record_path, workspaces_dir};
 use crate::tab::Error;
 use crate::{Panel, Rect, Tab, UserAction, view};
 
@@ -1180,6 +1180,12 @@ fn answer(
         return respond_as(stream, "404 Not Found", None, conn);
     }
     match ASSETS.iter().find(|(p, ..)| *p == path) {
+        // Only the Laura server's page may frame the web app.
+        Some(("/", mime, body)) => {
+            let ancestors = origin().unwrap_or_else(|| "'none'".into());
+            let csp = crate::http::csp("'self'", &ancestors);
+            respond_framed(stream, "200 OK", Some((mime, body)), conn, &csp)
+        }
         Some((_, mime, body)) => respond_as(stream, "200 OK", Some((mime, body)), conn),
         None => respond_as(stream, "404 Not Found", None, conn),
     }
@@ -1226,7 +1232,8 @@ fn file(rest: &str, files: &Files) -> Option<(&'static str, Vec<u8>, bool)> {
 
 /// A file from the file route. `sandbox`: an SVG opened on its own can't run script, and a page's
 /// scripts and forms run in an opaque origin, away from the workspace. That origin needs CORS to
-/// load a page's module scripts and fonts.
+/// load a page's module scripts and fonts. The web app frames a page, and in the Laura server's page
+/// the page's top frame is the Laura server's.
 fn respond_file(
     stream: &mut TcpStream,
     mime: &str,
@@ -1235,10 +1242,13 @@ fn respond_file(
     conn: Connection,
 ) -> Result<()> {
     let policy = if page_root {
-        "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'\r\n\
-         Access-Control-Allow-Origin: *"
+        format!(
+            "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'{}\r\n\
+             Access-Control-Allow-Origin: *",
+            origin().map(|o| format!(" {o}")).unwrap_or_default()
+        )
     } else {
-        "Content-Security-Policy: sandbox"
+        "Content-Security-Policy: sandbox".into()
     };
     write!(
         stream,
@@ -1277,7 +1287,7 @@ fn check_view(
     };
     let headers = [
         ("referrer-policy", REFERRER_POLICY),
-        ("content-security-policy", CSP),
+        ("content-security-policy", CSP.as_str()),
     ];
     match status {
         Some(code) => {

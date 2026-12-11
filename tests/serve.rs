@@ -387,6 +387,59 @@ fn the_session_label_shows_in_the_list() -> Result<()> {
     Ok(())
 }
 
+/// #354: the Laura server's page frames a workspace, and no other page does. Chrome enforces
+/// `frame-ancestors`, so the headers show what a page on another address can frame.
+#[test]
+fn only_the_laura_servers_page_can_frame_a_workspace() -> Result<()> {
+    let csp = |resp: &str| {
+        let line = resp
+            .lines()
+            .find(|l| l.starts_with("Content-Security-Policy: "));
+        line.unwrap_or("").to_string()
+    };
+    // With no Laura server, no page frames the web app.
+    let home = temp()?;
+    let dir = temp()?;
+    let (_alone, url) = laura_start(dir.path(), &["--web", "--", PROGRAM], Some(home.path()))?;
+    let page = http(port_token(&url).0, "GET", "/", "", "")?;
+    assert!(csp(&page).ends_with("; frame-ancestors 'none'"), "{page}");
+
+    let s = Server::start_in(home)?;
+    let origin = format!("http://127.0.0.1:{}", s.port);
+    let served = s.get("/")?;
+    assert!(
+        csp(&served).contains("; frame-src http://127.0.0.1:*;"),
+        "{served}"
+    );
+    // A workspace that started before the Laura server: the next load reads it.
+    let page = http(port_token(&url).0, "GET", "/", "", "")?;
+    let want = format!("; frame-ancestors {origin}");
+    assert!(csp(&page).ends_with(&want), "{page}");
+
+    // An HTML page in a file pane is a frame in the web app, so the Laura server's page is its top.
+    std::fs::write(dir.path().join("page.html"), "<p>hi</p>\n")?;
+    let mut view = view(&url)?;
+    let line = format!("\"{}\" open page.html\r", env!("CARGO_BIN_EXE_laura"));
+    let mut frame = 0u64.to_be_bytes().to_vec();
+    frame.extend(line.as_bytes());
+    send_msg(&mut view, Message::binary(frame));
+    let mut at = String::new();
+    until("the page frame", || {
+        while let Some(f) = read(&mut view) {
+            if let Frame::Json(v) = f
+                && v["t"] == "page"
+            {
+                at = v["page"].as_str().unwrap_or("").to_string();
+            }
+        }
+        Ok(!at.is_empty())
+    })?;
+    let html = http(port_token(&url).0, "GET", &at, "", "")?;
+    let want = format!("frame-ancestors 'self' {origin}");
+    assert!(csp(&html).ends_with(&want), "{html}");
+    Ok(())
+}
+
 /// #190: a workspace whose shell rings the bell waits in the record, the Laura server's list and
 /// the other workspace's list, until the user types in the shell.
 #[cfg(unix)]

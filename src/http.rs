@@ -5,6 +5,7 @@
 
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -16,8 +17,17 @@ pub(crate) const REFERRER_POLICY: &str = "no-referrer";
 /// `'unsafe-inline'` styles: pane rows carry inline `style`. Script only from Laura's own files,
 /// so an escaping bug in pane HTML can't run code that holds the shell's websocket. `data:`
 /// images: the tab icon with the wait's dot, which the page makes from `favicon.svg`.
-pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
-     style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+/// `frame_src`: the pages that the response may frame. `frame_ancestors`: the pages that may frame
+/// the response.
+pub(crate) fn csp(frame_src: &str, frame_ancestors: &str) -> String {
+    format!(
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+         frame-src {frame_src}; frame-ancestors {frame_ancestors}"
+    )
+}
+
+/// The policy of a response that no page frames.
+pub(crate) static CSP: LazyLock<String> = LazyLock::new(|| csp("'self'", "'none'"));
 
 /// Browsers send every `localhost` cookie to every port, so headers easily pass 8 KB.
 const MAX_HEAD: usize = 64 * 1024;
@@ -332,6 +342,17 @@ pub(crate) fn respond_as(
     body: Option<(&str, &[u8])>,
     conn: Connection,
 ) -> Result<()> {
+    respond_framed(stream, status, body, conn, &CSP)
+}
+
+/// `respond_as` with the policy `csp`, for a page that another page may frame.
+pub(crate) fn respond_framed(
+    stream: &mut TcpStream,
+    status: &str,
+    body: Option<(&str, &[u8])>,
+    conn: Connection,
+    csp: &str,
+) -> Result<()> {
     let (mime, body) = body.unwrap_or(("text/plain", b""));
     tracing::debug!(status, bytes = body.len(), "reply");
     let charset = if mime.starts_with("text/") {
@@ -343,7 +364,7 @@ pub(crate) fn respond_as(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}{charset}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nReferrer-Policy: {REFERRER_POLICY}\r\n\
-         Content-Security-Policy: {CSP}\r\nConnection: {}\r\n\r\n",
+         Content-Security-Policy: {csp}\r\nConnection: {}\r\n\r\n",
         body.len(),
         conn.as_str()
     )?;
