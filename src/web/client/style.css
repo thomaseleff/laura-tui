@@ -620,11 +620,16 @@ kbd {
 /* A list's items are blocks of their own, closer together. */
 .blk:has(> .md > :is(ul, ol)):has(+ .blk > .md > :is(ul, ol)) { padding-bottom: 0; }
 .blk:has(> .md > :is(ul, ol)) + .blk:has(> .md > :is(ul, ol)) { padding-top: 4px; }
-/* A markdown pane's text column (#327): a left margin that grows with the pane, from one cell to
-   six, and a cap on a line's length, as on GitHub. The threads start at the same column. */
+/* A markdown pane's text column (#327): a cap on a line's length, as on GitHub, and a left margin
+   that grows with the pane, from one cell to six. Past the cap, the column sits in the middle of
+   the space beside the gutter (`--gx`), with equal space on both sides. The threads start at the
+   same column. */
 .rows:has(> .blk) {
-  --mx: clamp(var(--cw), calc(var(--cw) * (var(--w) - 2) / 25), calc(6 * var(--cw)));
   --mw: 830px;
+  --mx: max(
+    clamp(var(--cw), calc(var(--cw) * (var(--w) - 2) / 25), calc(6 * var(--cw))),
+    calc((var(--cw) * (var(--w) - 2) - var(--gx, 0px) - var(--mw)) / 2)
+  );
 }
 .blk .g {
   white-space: pre; flex: none; line-height: var(--ch);

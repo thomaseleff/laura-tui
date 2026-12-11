@@ -749,8 +749,8 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
 }
 
 /// #327: a markdown pane's text starts past a margin that grows with the pane, and a line's length
-/// has a cap. The thread's card starts and ends with the text, and the cursor and the highlight
-/// still cover the gutter and the text.
+/// has a cap. Past the cap, the text has equal space on both sides. The thread's card starts and
+/// ends with the text, and the cursor and the highlight still cover the gutter and the text.
 #[test]
 fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -775,7 +775,7 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
         const card = document.querySelector('#p1 .inl .card').getBoundingClientRect(); \
         const covers = sel => (b => b.left <= g.left + 1 && b.right >= right - 1) \
             (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
-        return { gap: left - g.right, width: right - left, \
+        return { gap: left - g.right, rest: blk.getBoundingClientRect().right - right, width: right - left, \
             card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
             cur: covers('.cur'), hl: covers('.hl') }; })()";
     let at_size = |r: &mut Rig, what: &str| {
@@ -799,6 +799,10 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
         "the margin grows: {wide} {narrow}"
     );
     assert!(num(&wide, "width") <= 830.5, "a line has a cap: {wide}");
+    assert!(
+        (num(&wide, "gap") - num(&wide, "rest")).abs() <= 1.0,
+        "past the cap, equal space on both sides: {wide}"
+    );
     for m in [&wide, &narrow] {
         assert_eq!(
             (&m["card"], &m["cur"], &m["hl"]),
