@@ -751,8 +751,10 @@ kbd {
 .card textarea:focus, .pop textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 .pop textarea:read-only { color: var(--mute); background: #f8f8fa; }
 .btn.pri:disabled { opacity: .6; cursor: default; }
-.fa { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.fa { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
 .fa .btn { padding: 3px 9px; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; }
+/* The buttons wrap as one group, so on a narrow card the hint, not the main button, takes its own line. */
+.fa .fbtns { display: flex; gap: 6px; margin-left: auto; }
 /* The comment box names `Ctrl+Enter`, left of its buttons. */
 .fa .fhint { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
 .fa .btn.pri kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
