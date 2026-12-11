@@ -1146,6 +1146,8 @@ fn serve(
         if path == "/ws" {
             return view_conn(stream, token, port, join);
         }
+        // A response is several writes: under Nagle, a kept connection waits for the client's delayed ACK.
+        stream.set_nodelay(true)?;
         stream.read_exact(&mut buf)?;
         let conn = connection(&text);
         answer(&mut stream, &text, &path, files, conn)?;
