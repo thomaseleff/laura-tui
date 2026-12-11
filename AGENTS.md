@@ -183,6 +183,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **snapshot** | The content of a pane with an unsubmitted inline review. | reviewed content |
 | **highlight** (n., v.) | Lines marked by `laura highlight`. | spotlight |
 | **theme** | Laura's colors and gutter in editor panes, chosen in the startup wizard. | look |
+| **Laura** | A pair-programming operating system for the user and the agent, which runs as the web app or the TUI. A workspace is one instance of Laura. | IDE, terminal (alone), API over the UI |
 | **workspace** | The panes Laura shows, in the web app or the TUI. | — |
 | **session label** | A short name for the task in a workspace, set by the agent with `laura ready --title`. | tab name, title (in prose) |
 | **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces. | dropdown, chips |

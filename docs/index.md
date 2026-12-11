@@ -1,6 +1,9 @@
 # Laura
 
-Laura is a workspace that gives your agent an **API over the UI**, so your agent can tile panes while you pair-program.
+Laura is a pair-programming operating system for you and your coding agent. Laura runs as an app in your browser or your terminal. Your agent opens your code, diffs and running app beside the chat, and you review them where they are.
+
+> [!NOTE]
+> New to Laura? Read [About Laura](about.md): where Laura started, where Laura is going, and how Laura differs from the tools you use now.
 
 ![Laura demo](assets/laura-demo.gif)
 
@@ -56,6 +59,8 @@ laura -- claude "/laura:demo"
 ```
 
 Laura starts one workspace in this folder and opens the workspace in your web browser. The workspace runs until you [quit](workspace.md#quit) the workspace or your agent exits. See [Start Laura](workspace.md#start-laura).
+
+To use Laura in your terminal instead, run `laura --tui -- claude`. See [Navigating the TUI](tui-navigation.md).
 
 **4. Run more workspaces** (optional). Start the Laura server, one address that lists your workspaces and starts new ones:
 

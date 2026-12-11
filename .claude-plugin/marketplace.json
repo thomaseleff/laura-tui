@@ -8,7 +8,7 @@
         {
             "name": "laura",
             "source": "./plugins/laura",
-            "description": "Laura is a workspace that gives your agent an **API over the UI**, so your agent can tile panes while you pair-program.",
+            "description": "Laura is a pair-programming operating system for you and your coding agent, which runs as an app in your browser or your terminal.",
             "version": "0.22.1"
         }
     ]
