@@ -620,13 +620,30 @@ kbd {
 /* A list's items are blocks of their own, closer together. */
 .blk:has(> .md > :is(ul, ol)):has(+ .blk > .md > :is(ul, ol)) { padding-bottom: 0; }
 .blk:has(> .md > :is(ul, ol)) + .blk:has(> .md > :is(ul, ol)) { padding-top: 4px; }
+/* A markdown pane's text column (#327): a cap on a line's length, as on GitHub, and a left margin
+   that grows with the pane, from one cell to six. Past the cap, the column sits in the middle of
+   the space beside the gutter (`--gx`), with equal space on both sides. The threads start at the
+   same column. */
+.rows:has(> .blk) {
+  --mw: 830px;
+  --mx: max(
+    clamp(var(--cw), calc(var(--cw) * (var(--w) - 2) / 25), calc(6 * var(--cw))),
+    calc((var(--cw) * (var(--w) - 2) - var(--gx, 0px) - var(--mw)) / 2)
+  );
+}
+/* A removed-lines row in a markdown pane: its label starts and stops with the text column, as
+   `.inl` does. `vertical-align: top` keeps the row one line high. */
+.rows:has(> .blk) > .row.gap > span:last-child {
+  display: inline-block; vertical-align: top; overflow: hidden; margin-left: var(--mx);
+  max-width: min(var(--mw), calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px) - var(--mx)));
+}
 .blk .g {
   white-space: pre; flex: none; line-height: var(--ch);
   letter-spacing: calc(var(--cw) - var(--pw));
 }
 .blk .md {
   flex: 1; min-width: 0; white-space: normal; letter-spacing: normal;
-  font: 16px/1.5 var(--sans); padding-right: calc(2 * var(--cw));
+  font: 16px/1.5 var(--sans); padding: 0 calc(2 * var(--cw)) 0 var(--mx); max-width: var(--mw);
   overflow-wrap: anywhere;
 }
 /* Hover and a thread's tint under a changed line's tint, the cursor and the highlight. */
@@ -701,9 +718,12 @@ kbd {
   padding: 10px 12px; font: 13px/1.5 var(--sans); background: #fff; border: 1px solid var(--line);
   border-radius: 10px; box-shadow: 0 1px 2px rgb(16 24 40 / .04);
 }
-/* A thread's card spans the text column: past the gutter (`--gx`, set in `paintThreads`) to the
-   markdown's right padding. */
-.inl { margin-left: var(--gx, 0px); width: calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px)); }
+/* A thread's card spans the text column: past the gutter (`--gx`, set in `paintThreads`) and a
+   markdown pane's margin (`--mx`), to the right padding or the cap on a line's length (`--mw`). */
+.inl {
+  margin-left: calc(var(--gx, 0px) + var(--mx, 0px));
+  width: min(var(--mw, 100%), calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px) - var(--mx, 0px)));
+}
 .inl .card { margin: 6px 0 14px; }
 .card.on { border-color: var(--acc-line); box-shadow: var(--shadow); }
 .card.new { animation: enter .4s ease-out; }
