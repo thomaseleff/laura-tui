@@ -53,7 +53,8 @@ pub fn trace() {
 /// The most lines of a file that `print_logs` prints: CI keeps the whole file.
 const LOG_TAIL: usize = 300;
 
-/// Each file in `dir`, its last `LOG_TAIL` lines, once per process: the first panic's.
+/// Each file in `dir`, its last `LOG_TAIL` lines, once per process: the first panic's. No
+/// folder: Chrome's network logs (`net/`) run to megabytes, and CI keeps them.
 fn print_logs(dir: &Path) {
     static PRINTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     if PRINTED.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -62,7 +63,11 @@ fn print_logs(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    let mut files: Vec<PathBuf> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .collect();
     files.sort();
     for f in files {
         let text = String::from_utf8_lossy(&std::fs::read(&f).unwrap_or_default()).into_owned();

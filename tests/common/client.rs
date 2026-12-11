@@ -7,7 +7,8 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -109,6 +110,8 @@ pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
 /// A page of Laura's in a headless Chrome. Drop kills Chrome and deletes its profile.
 pub struct Client {
     browser: Browser,
+    /// After `browser`, so it drops once Chrome exits: Windows holds the file open until then.
+    _net_log: NetLog,
     session: String,
     /// The page's session and target messages from Chrome: what went wrong on the network, which
     /// the page can't read (#296). See `Network`. `network`, and each poll of `until`, drain it.
@@ -224,20 +227,58 @@ impl Network {
 
 impl Drop for Client {
     /// A failed test prints the page's load, its network's problems (`Network`), the page's errors
-    /// and last events (see `INIT`), and on Windows the host's TCP connections (`sockets`), also
-    /// for a plain `assert!`. Each read returns a value on an error, so the drop doesn't panic
-    /// again.
+    /// and last events (see `INIT`), the browser's processes, and on Windows the host's TCP
+    /// connections (`sockets`), also for a plain `assert!`. Each read returns a value on an error,
+    /// so the drop doesn't panic again.
     fn drop(&mut self) {
         if std::thread::panicking() {
             eprintln!(
                 "the page's load: {}\nthe page's network: {}\nthe page's errors: {}\n\
-                 the page's last events:\n{}{}",
+                 the page's last events:\n{}\nthe browser's processes:{}{}",
                 self.load(),
                 self.network(),
                 self.errors(),
                 self.events(),
+                self.processes(),
                 sockets()
             );
+        }
+    }
+}
+
+/// Chrome's network log (`--log-net-log`) in `log_dir()/net/`, kept only for a failed test: it
+/// holds each socket and request of Chrome's, which CDP's `Network` misses (#296). CI keeps the
+/// folder; `print_logs` skips it.
+struct NetLog(PathBuf);
+
+impl NetLog {
+    fn new() -> NetLog {
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let dir = common::log_dir().join("net");
+        std::fs::create_dir_all(&dir).expect("the target dir is writable");
+        NetLog(dir.join(format!(
+            "chrome-net-{}-{}.json",
+            std::process::id(),
+            N.fetch_add(1, Ordering::Relaxed)
+        )))
+    }
+
+    fn arg(&self) -> String {
+        format!("--log-net-log={}", self.0.display())
+    }
+}
+
+impl Drop for NetLog {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            return;
+        }
+        // Windows keeps the file locked until Chrome's network process exits, as `Proc`'s profile.
+        for _ in 0..50 {
+            if std::fs::remove_file(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
         }
     }
 }
@@ -289,7 +330,8 @@ impl Client {
         // Chrome can route a fast press and its release to different processes when an HTML
         // page's sandboxed frame runs in its own; the user's own browser runs the web app, and
         // Laura relies only on `postMessage` across the frame.
-        let start = Browser::launch(chrome, &["IsolateSandboxedIframes"]);
+        let net_log = NetLog::new();
+        let start = Browser::launch(chrome, &["IsolateSandboxedIframes"], &[net_log.arg()]);
         let t0 = Instant::now();
         let browser = loop {
             if let Some(res) = start.poll() {
@@ -332,6 +374,7 @@ impl Client {
         cdp.route(target["targetId"].as_str().expect("a target id"), tx);
         let c = Client {
             browser,
+            _net_log: net_log,
             session,
             net,
             network: RefCell::default(),
@@ -363,6 +406,31 @@ impl Client {
             .cdp
             .call(method, params, Some(&self.session))
             .unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// Each of the browser's processes, as `<type> <id> <cpu s>` lines, from the browser process,
+    /// which answers while a page hangs; CDP's error when it doesn't.
+    fn processes(&self) -> String {
+        match self
+            .browser
+            .cdp
+            .call("SystemInfo.getProcessInfo", json!({}), None)
+        {
+            Ok(v) => v["processInfo"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|p| {
+                    format!(
+                        "\n  {} {} {}",
+                        p["type"].as_str().unwrap_or("?"),
+                        p["id"],
+                        p["cpuTime"]
+                    )
+                })
+                .collect::<String>(),
+            Err(e) => format!(" {e:#}"),
+        }
     }
 
     /// `js`'s value, awaited if `js` is a promise; the exception's text when `js` throws, or CDP's
