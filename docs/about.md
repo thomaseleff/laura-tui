@@ -20,7 +20,7 @@ The TUI is still part of Laura. To use Laura in your terminal, run `laura --tui 
 
 The `laura` command starts the web app in your browser. The web app adds:
 
-- File panes that show markdown and HTML pages rendered, with threads on each line. See [Threads and inline reviews](navigation.md#threads-and-inline-reviews).
+- HTML files shown as rendered pages, with their scripts running, and comment mode, where you click an element on the page to comment on the element. See [HTML files](navigation.md#html-files).
 - Browser panes, which show your dev server's page, or any web page, live beside the chat. See [Show a web app in a browser pane](workspace.md#show-a-web-app-in-a-browser-pane).
 - The shell button, which shows your agent's latest say, and the History, which lists what your agent did through Laura. See [The drawer](navigation.md#the-drawer).
 - The Laura server, which starts workspaces and lists the running workspaces at one address. See [The Laura server](workspace.md#the-laura-server).
