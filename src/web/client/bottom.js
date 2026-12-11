@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, ui } from "./state.js";
+import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, shellSeen, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -148,32 +148,39 @@ const fold = on => {
   if (folded !== on) (folded = on), paintShellButton();
 };
 
-// The shell button, while the drawer is in use: the shell's name, and `open` while the drawer is.
-// With the drawer closed, and only while Laura's `said` holds, the agent's latest say: it grows
-// upward as a card, with the Reply field, until the user folds it to one line. While the shell
-// waits with no say since the user last wrote to the shell, `Waiting for you` in its place. The
-// agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and, with nothing else to show,
-// `Working…`; while it asks, `Waiting for you` too, and a say's card hides its Reply field,
-// which keeps its text, so the user answers in the shell.
+// The shell button, wherever the shell sits: the shell's name, and `open` while the drawer is. With
+// the drawer closed, or the shell a pane without the focus, and only while Laura's `said` holds,
+// the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
+// to one line. While the shell waits with no say since the user last wrote to the shell, `Waiting
+// for you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
+// with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
+// hides its Reply field, which keeps its text, so the user answers in the shell. Beside the start
+// canvas, the docked shell holds the focus, so the button has nothing to show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
-  b.hidden = !s?.drawer;
+  b.hidden = !s || (!s.drawer && !!layout?.canvas);
+  // `.sbtn.long` shows the button over `[hidden]`, so a hidden button folds its card too.
+  if (b.hidden) {
+    b.classList.remove("long");
+    $("sayc").querySelector(".reply").hidden = true;
+  }
   if (!layout || b.hidden) return;
-  const open = layout.drawer_open, ask = layout.turn === "asking" && !open;
-  const t = `${ask ? "Go to the shell" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
+  const docked = !s.drawer, atShell = docked && layout.focus === 0;
+  const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
+  const t = `${ask || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
     folded = false;
   }
-  const html = !open && layout.said && !layout.unsaid ? say?.html ?? null : null, said = b.querySelector(".said");
+  const html = !seen && layout.said && !layout.unsaid ? say?.html ?? null : null, said = b.querySelector(".said");
   if (said.dataset.html !== (html ?? "")) {
     said.innerHTML = html ?? "";
     said.dataset.html = html ?? "";
   }
   said.hidden = !html;
   const askSay = ask && !!html, wait = layout.unsaid || (ask && !html);
-  const working = layout.turn === "working", wk = working && !open && !wait && !html;
+  const working = layout.turn === "working", wk = working && !seen && !wait && !html;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
   b.classList.toggle("ask", askSay);

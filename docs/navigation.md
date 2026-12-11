@@ -12,8 +12,8 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 | Keystroke | What Laura does |
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
-| ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). |
-| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
+| ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). While the shell is a pane, Laura moves the focus to the shell, and back to the pane that you used last. |
+| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -54,11 +54,11 @@ When the agent says something with `laura say` while the shell has the focus, La
 
 Over the start canvas, the drawer shows at least 18 rows of the shell, so the agent's start screen fits, and at most 54% of the workspace. When you set a height, Laura uses your height. After the first pane opens, the drawer goes back to your height, or to 54%. When you change the drawer's height over the start canvas, the start canvas stays where it is, and the drawer covers more or less of it. Laura makes the project at a glance as tall as the room above the drawer at its least height. The drawer covers the lower part of the cards until you drag the drawer's grip down. On a narrow window, Laura stacks the cards, and you scroll the start canvas to see all of them. When you show the shell as a pane, Laura stacks the cards beside the shell, as tall as the shell. The README gets half of that height, and the other two cards share the rest.
 
-The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say.
+The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say.
 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
-- While the agent works, the dot pulses. While the drawer is closed and no say shows, the shell button reads `<agent> Working…`.
+- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, and no say shows, the shell button reads `<agent> Working…`.
 - While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
 - While a permission prompt or a question waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
 - While the agent waits at its prompt, the dot rests.
@@ -68,7 +68,7 @@ Without the hooks, the dot pulses while the shell prints, and the shell button n
 
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
-- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and opens the drawer on the shell, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
+- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and opens the drawer on the shell, or shows the shell while the shell is a pane, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
 - To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
 - To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
 - In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
@@ -92,13 +92,15 @@ A screen reader names the grip **Drawer height**. When the grip has the focus, `
 
 To show the shell as a pane, click **Show the shell as a pane** in the drawer's pane header. Laura puts the shell on the left, at 40% of the width. The shell stays a pane when you open and close panes. Over the start canvas, the start canvas takes the right of the workspace, and the agent's next pane takes the place of the start canvas. To put the shell back in the drawer, click **Show the shell in a drawer** in the shell's pane header.
 
+While the shell is a pane, the shell button stays on the bottom line. While another pane has the focus, the shell button shows the agent's latest say, as it does while the drawer is closed. Press ``Ctrl+` `` or click the shell button to focus the shell. Press ``Ctrl+` `` or click the shell button again to focus the pane that you used last. While the shell is a pane beside the start canvas, the shell has the focus, and Laura doesn't show the shell button.
+
 When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell doesn't fit as a pane. Close a pane or make the window larger.` and keeps the shell in the drawer.
 
 ### The History and the shell
 
 The drawer shows the History or the shell. The drawer shows the shell until you flip it, and keeps the view that you left it on. A say or a wait doesn't flip the drawer.
 
-While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you write to the shell, the drawer keeps the view that you left it on again.
+While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you write to the shell, the drawer keeps the view that you left it on again. While the shell is a pane, Laura shows the shell, not the History, when you go to the shell with ``Ctrl+` ``, the shell button, `Ctrl+.` or `Enter` in the Reply field.
 
 When you show the shell as a pane, the pane keeps the view that you left it on.
 

@@ -358,6 +358,7 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
+    r.drive(&["ready", "--agent", "claude"]);
     const SHELL: &str = concat!(
         "layout.drawer_view === 'shell' && !acts.length",
         " && !document.querySelector('#p0 .history').checkVisibility()",
@@ -390,9 +391,9 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
             " && document.querySelector('#p0 .history').checkVisibility()",
             " && !document.querySelector('#p0 .term').checkVisibility({visibilityProperty: true})",
             " && document.activeElement === document.querySelector('#p0 .history .list')",
-            // The History is Laura's: its pane header shows Laura's icon and name.
-            " && document.querySelector('#p0 .head img.logo').checkVisibility()",
-            " && document.querySelector('#p0 .head .nm').textContent === 'Laura'"
+            // The History keeps the shell's icon and the agent's name (#326).
+            " && document.querySelector('#p0 .head > .ic').checkVisibility()",
+            " && document.querySelector('#p0 .head .nm').textContent === 'claude'"
         ),
     );
     assert!(!r.tab.drawer_shows_shell(), "Laura's drawer view");
@@ -2065,6 +2066,155 @@ fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
             [3, false, "true"],
             [0, true, null]
         ]))
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #325: while the shell is a pane, the shell button stays on the bottom line and shows a say, and
+/// a click on it goes to the shell, then back to the panes. While the shell has the focus, the say
+/// and its Reply field hide, as in the open drawer.
+#[test]
+fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell",
+        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "pane-say"]);
+    let at = c.until(
+        &mut r,
+        "the say on the shell button",
+        "document.querySelector('#sbtn .said').checkVisibility() \
+         && document.querySelector('#sbtn .said').textContent.includes('pane-say') \
+         && document.getElementById('sbtn').dataset.tip.startsWith('Go to the shell') \
+         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+    );
+    let xy = |v: &Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let (x, y) = xy(&at);
+    c.click(x, y);
+    let at = c.until(
+        &mut r,
+        "the docked shell's focus",
+        "layout.focus === 0 && !acts.length \
+         && document.getElementById('sbtn').dataset.tip.startsWith('Back to the panes') \
+         && !document.querySelector('#sbtn .said').checkVisibility() \
+         && !document.querySelector('#sayc .reply').checkVisibility() \
+         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+    );
+    let (x, y) = xy(&at);
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "the file pane again",
+        "layout.focus === 1 && !acts.length \
+         && document.querySelector('#sbtn .said').checkVisibility() \
+         && document.querySelector('#sbtn .said').textContent.includes('pane-say')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #325: `Ctrl+`` from the Reply field to the docked shell hides the field, and the shell takes the
+/// keystrokes, as from the field to the open drawer.
+#[test]
+fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell",
+        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "dock-reply"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field beside the docked shell",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility() \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+    ));
+    c.click(field.0, field.1);
+    c.until(
+        &mut r,
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the docked shell's focus, with no field",
+        "layout.focus === 0 && !acts.length \
+         && !document.getElementById('reply').checkVisibility() \
+         && !!document.activeElement.closest('#p0 .term')",
+    );
+    c.type_text("echo at-shell");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the echo in the shell",
+        &format!("{SHELL_LINES}.some(l => l.includes('echo at-shell'))"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #325: beside the start canvas, the docked shell holds the focus, and the shell button hides: it
+/// has no pane to go back to. The agent's pane takes the canvas's place, and the button shows again.
+/// When the canvas comes back, the say's card hides with the button.
+#[test]
+fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.until(&mut r, "the start canvas", "layout.canvas");
+    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the docked shell over the canvas, with no shell button",
+        "layout.canvas && layout.focus === 0 && !acts.length \
+         && !layout.panes.find(p => p.id === 0).drawer \
+         && !document.getElementById('sbtn').checkVisibility()",
+    );
+    let _dir = file_focused(&mut r, &c)?;
+    c.until(
+        &mut r,
+        "the shell button beside the agent's pane",
+        "!layout.canvas && document.getElementById('sbtn').checkVisibility()",
+    );
+    r.drive(&["say", "dock-card"]);
+    c.until(
+        &mut r,
+        "the say's card beside the agent's pane",
+        "layout.said && layout.focus === 1 && !acts.length \
+         && document.getElementById('reply').checkVisibility()",
+    );
+    r.drive(&["close", "--all"]);
+    c.until(
+        &mut r,
+        "the canvas, with no shell button and no card",
+        "layout.canvas && layout.focus === 0 && !acts.length \
+         && !document.getElementById('sbtn').checkVisibility() \
+         && !document.getElementById('reply').checkVisibility() \
+         && !document.querySelector('#sayc .long')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
