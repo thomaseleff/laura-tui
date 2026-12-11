@@ -13,7 +13,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). |
-| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. |
+| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -100,7 +100,7 @@ When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell do
 
 The drawer shows the History or the shell. The drawer shows the shell until you flip it, and keeps the view that you left it on. A say or a wait doesn't flip the drawer.
 
-While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you write to the shell, the drawer keeps the view that you left it on again.
+While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you write to the shell, the drawer keeps the view that you left it on again. While the shell is a pane, Laura shows the shell, not the History, when you go to the shell with ``Ctrl+` ``, the shell button or `Ctrl+.`.
 
 When you show the shell as a pane, the pane keeps the view that you left it on.
 

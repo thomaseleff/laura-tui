@@ -1002,8 +1002,8 @@ impl Tab {
 
     /// The user's `Focus` on pane `pane`, the shell included, which opens a minimized drawer. A move
     /// into the shell, or the open of a minimized drawer, while the shell button shows a say opens
-    /// the drawer on the shell, where the user answers; otherwise the drawer, or the docked shell,
-    /// keeps its view.
+    /// the drawer on the shell, where the user answers; otherwise the drawer, or the docked shell on
+    /// the user's click, keeps its view.
     pub(super) fn focus_by_user(&mut self, pane: PaneId) -> Result<(), Error> {
         if pane != PTY_PANE && !self.panels.contains_key(&pane) {
             return Err(no_pane(pane).into());
@@ -1027,13 +1027,21 @@ impl Tab {
         self.focus != PTY_PANE || self.drawer_minimized()
     }
 
+    /// `Ctrl+.`, `Ctrl+\`` and the shell button from a pane: the focus goes to the shell as `Focus`
+    /// moves it, and while the shell button shows a say, the docked shell shows the shell too.
+    fn go_to_shell(&mut self) {
+        if self.docked && self.said() {
+            self.modes.drawer = DrawerView::Shell;
+        }
+        self.focus_by_user(PTY_PANE)
+            .expect("the shell is always a pane");
+    }
+
     /// `Ctrl+.`: away from the shell, or with the drawer minimized, the drawer opens on the shell
-    /// as `Focus` opens it; on the shell, the drawer flips between the History and the shell.
+    /// as `go_to_shell` does; on the shell, the drawer flips between the History and the shell.
     pub(super) fn flip_drawer(&mut self) {
         if self.away_from_shell() {
-            return self
-                .focus_by_user(PTY_PANE)
-                .expect("the shell is always a pane");
+            return self.go_to_shell();
         }
         self.modes.drawer = match self.modes.drawer {
             DrawerView::History => DrawerView::Shell,
@@ -1042,13 +1050,11 @@ impl Tab {
     }
 
     /// `Ctrl+\`` and the shell button: away from the shell, or with the drawer minimized, the drawer
-    /// opens on the shell as `Focus` opens it. On the shell over the start canvas, the drawer
+    /// opens on the shell as `go_to_shell` does. On the shell over the start canvas, the drawer
     /// minimizes; else the focus moves to pane `to`, the pane the user left, or the first pane.
     pub(super) fn toggle_drawer(&mut self, to: Option<PaneId>) {
         if self.away_from_shell() {
-            return self
-                .focus_by_user(PTY_PANE)
-                .expect("the shell is always a pane");
+            return self.go_to_shell();
         }
         if self.drawer_in_use() && self.canvas_shown() {
             return self.minimize_drawer();
