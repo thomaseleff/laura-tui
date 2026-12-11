@@ -333,6 +333,53 @@ fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
 }
 
 #[test]
+fn a_reset_on_a_kept_connection_leaves_a_debug_event() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let addr = child.1["http://".len()..]
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let mut stream = std::net::TcpStream::connect(addr)?;
+    // A 404 has no body: its head's end is the last byte Laura writes.
+    write!(stream, "GET /missing HTTP/1.1\r\nHost: {addr}\r\n\r\n")?;
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = stream.peek(&mut buf)?;
+        if buf[..n].ends_with(b"\r\n\r\n") {
+            break;
+        }
+        assert!(n > 0, "Laura closed the connection");
+    }
+    // Closes with the response unread, so the OS sends a reset, not a close.
+    drop(stream);
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| {
+        s.contains("the client reset the connection") || s.contains("the connection ended")
+    }) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no event: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let log = std::fs::read_to_string(&log)?;
+    assert!(log.contains("the client reset the connection"), "{log}");
+    assert!(!log.contains("the connection ended"), "{log}");
+    Ok(())
+}
+
+#[test]
 fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let child = laura_web(home.path(), &[], None)?;

@@ -203,9 +203,21 @@ pub(crate) fn next_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
             tracing::debug!("the connection idled for 60 s");
             return Ok(None);
         }
+        Err(e) if reset(&e) => {
+            tracing::debug!("the client reset the connection");
+            return Ok(None);
+        }
         r => r?,
     };
     peek_head(stream)
+}
+
+/// The client ended the connection with a reset: a normal end, as a close.
+fn reset(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+    )
 }
 
 fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
@@ -217,6 +229,10 @@ fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
             // The read timeout: no byte within `HEAD_TIMEOUT`.
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 tracing::debug!(bytes = 0, "no full head within 5 s");
+                return Ok(None);
+            }
+            Err(e) if reset(&e) => {
+                tracing::debug!("the client reset the connection");
                 return Ok(None);
             }
             r => r?,
