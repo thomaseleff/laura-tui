@@ -301,6 +301,9 @@ fn a_second_open_gives_the_keystrokes_to_the_shell() -> Result<()> {
         "the shell's focus again",
         "!!document.activeElement?.closest('#p0 .term')",
     )?;
+    // Ctrl+P's keyup can reach the pane selector, not the shell: xterm drops inserted text until a
+    // key comes up in the shell.
+    c.press(client_rig::ENTER);
     // The frame's world can't read the shell's buffer, so the shell writes a file.
     c.type_text("echo x> xq");
     c.press(client_rig::ENTER);
@@ -322,8 +325,7 @@ fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
     until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
     let c = page_on(&s, &chrome, 1, "localhost");
     open_row(&c, dir.path());
-    // Chrome puts a frame from another site in its own process, out of `eval_in_frame`'s reach, so
-    // the test reads only the page. The title comes from the framed web app once it paints.
+    // The title comes from the framed web app once it paints.
     let name = dir.path().file_name().expect("a name").to_string_lossy();
     c.wait(
         "the workspace's title on the browser tab",
@@ -338,6 +340,54 @@ fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
     let ready = "document.getElementById('stage').hidden
         && document.activeElement?.id === 'folder'";
     c.wait("the start form with the focus in Folder", ready, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #369: at `localhost`, where the frame is from another site, a second **Open** gives the
+/// keystrokes to the shell again.
+#[test]
+fn a_second_open_at_localhost_gives_the_keystrokes_to_the_shell() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_on(&s, &chrome, 1, "localhost");
+    open_row(&c, dir.path());
+    in_frame(
+        &c,
+        &url,
+        "the framed shell",
+        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
+    )?;
+    let name = dir.path().file_name().expect("a name").to_string_lossy();
+    // The frame knows the Laura server once it sends its title, so its pane selector has the row.
+    c.wait(
+        "the workspace's title on the browser tab",
+        &format!("document.title === 'Laura · {name}'"),
+        || {},
+    );
+    c.press(client_rig::CTRL_P);
+    c.type_text("new workspace");
+    c.press(client_rig::ENTER);
+    let ready = "document.getElementById('stage').hidden
+        && document.activeElement?.id === 'folder'";
+    c.wait("the start form with the focus in Folder", ready, || {});
+
+    open_row(&c, dir.path());
+    in_frame(
+        &c,
+        &url,
+        "the shell's focus again",
+        "!!document.activeElement?.closest('#p0 .term')",
+    )?;
+    c.press(client_rig::ENTER); // see `a_second_open_gives_the_keystrokes_to_the_shell`
+    c.type_text("echo x> xq");
+    c.press(client_rig::ENTER);
+    until("the shell's file", || Ok(dir.path().join("xq").exists()))?;
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

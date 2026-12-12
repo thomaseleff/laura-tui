@@ -456,10 +456,37 @@ impl Client {
 
     /// `eval` in the page's child frame whose URL starts with `prefix`, in a world of its own: `js`
     /// reads the frame's DOM, not its page's names. A frame on another port of 127.0.0.1 is the same
-    /// site, so it runs in the page's process and the page's session reaches it.
+    /// site, so it runs in the page's process and the page's session reaches it. Chrome puts a frame
+    /// from another site in its own process, as an `iframe` target: the call attaches to it.
     #[allow(dead_code)] // only `tests/serve_page.rs` shows a workspace in a frame
     pub fn eval_in_frame(&self, prefix: &str, js: &str) -> Result<Value, String> {
         let cdp = &self.browser.cdp;
+        let targets = cdp
+            .call("Target.getTargets", json!({}), None)
+            .map_err(|e| e.to_string())?;
+        let oopif = targets["targetInfos"].as_array().and_then(|ts| {
+            ts.iter().find(|t| {
+                t["type"] == "iframe" && t["url"].as_str().is_some_and(|u| u.starts_with(prefix))
+            })
+        });
+        if let Some(t) = oopif {
+            let attached = cdp
+                .call(
+                    "Target.attachToTarget",
+                    json!({"targetId": t["targetId"], "flatten": true}),
+                    None,
+                )
+                .map_err(|e| e.to_string())?;
+            let session = attached["sessionId"].as_str().unwrap_or_default();
+            let v = self.eval_in_world(session, &t["targetId"], js);
+            // A detach that fails leaves one more session on a frame the test ends with.
+            let _ = cdp.call(
+                "Target.detachFromTarget",
+                json!({"sessionId": session}),
+                None,
+            );
+            return v;
+        }
         let tree = cdp
             .call("Page.getFrameTree", json!({}), Some(&self.session))
             .map_err(|e| e.to_string())?;
@@ -473,11 +500,17 @@ impl Client {
                     .is_some_and(|u| u.starts_with(prefix))
             })
             .ok_or_else(|| format!("no frame at {prefix}"))?;
+        self.eval_in_world(&self.session, &frame["frame"]["id"], js)
+    }
+
+    /// `js` in a new isolated world of the frame `frame`, on the session `session`.
+    fn eval_in_world(&self, session: &str, frame: &Value, js: &str) -> Result<Value, String> {
+        let cdp = &self.browser.cdp;
         let world = cdp
             .call(
                 "Page.createIsolatedWorld",
-                json!({"frameId": frame["frame"]["id"]}),
-                Some(&self.session),
+                json!({"frameId": frame}),
+                Some(session),
             )
             .map_err(|e| e.to_string())?;
         let v = cdp
@@ -485,7 +518,7 @@ impl Client {
                 "Runtime.evaluate",
                 json!({"expression": js, "returnByValue": true,
                        "contextId": world["executionContextId"]}),
-                Some(&self.session),
+                Some(session),
             )
             .map_err(|e| e.to_string())?;
         match v.get("exceptionDetails") {
