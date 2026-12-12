@@ -751,6 +751,48 @@ fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
     Ok(())
 }
 
+/// #355: a change of the list keeps the keyboard focus on the same button of the same workspace,
+/// in the side nav and in the list.
+#[test]
+fn a_list_change_keeps_the_keyboard_focus() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let mut v = view(&url)?;
+    // The agent runs `laura ready --title` in the shell.
+    let laura = env!("CARGO_BIN_EXE_laura");
+    let mut label = |title: &str, focus: &str, row: &str| {
+        c.eval(&format!("document.querySelector({focus:?}).focus()"))
+            .map_err(anyhow::Error::msg)?;
+        type_in(
+            &mut v,
+            format!("\"{laura}\" ready --session s --title {title}\r").as_bytes(),
+        );
+        c.wait(
+            "the session label",
+            &format!("{row}?.textContent.includes({title:?})"),
+            || {
+                while read(&mut v).is_some() {}
+            },
+        );
+        let kept = format!("document.activeElement === {row}.querySelector({focus:?})");
+        Ok::<_, anyhow::Error>(c.eval(&kept))
+    };
+    let nav = label("one", ".nr", "document.querySelector('#navp li')")?;
+    assert_eq!(nav, Ok(json!(true)), "the side nav's row");
+    let list = label("two", ".sv-open .btn", "document.querySelector('#rows li')")?;
+    assert_eq!(list, Ok(json!(true)), "the list's Open");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #359: a kept frame whose view moved to another tab takes the view back when the page shows the
 /// frame again, with no click on **Use this tab**.
 #[test]

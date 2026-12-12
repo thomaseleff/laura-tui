@@ -152,6 +152,13 @@ addEventListener("message", e => {
   else showWorkspace(e.data.open);
 });
 
+// A repaint keeps the keyboard focus on the same button of the same workspace.
+function keepFocus(box, children) {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  box.replaceChildren(...children);
+  if (key) [...box.querySelectorAll("[data-key]")].find(b => b.dataset.key === key)?.focus();
+}
+
 function paintList() {
   const rows = list.map(r => {
     const li = el("li", known && !known.has(r.url) ? "sv-new" : "");
@@ -160,6 +167,8 @@ function paintList() {
     const open = el("span", "sv-open");
     const here = el("button", "btn", "Open"), tab = el("button", "btn", "↗");
     tab.ariaLabel = tab.dataset.tip = "Open in a new tab";
+    here.dataset.key = `${r.url} open`;
+    tab.dataset.key = `${r.url} tab`;
     here.onclick = () => showWorkspace(r.url);
     tab.onclick = () => window.open(r.url, "_blank", "noopener");
     open.append(here, tab);
@@ -169,7 +178,7 @@ function paintList() {
     return li;
   });
   known = new Set(list.map(r => r.url));
-  $("rows").replaceChildren(...(rows.length ? rows : [el("li", "sv-empty", "No workspaces are running. Start one above.")]));
+  keepFocus($("rows"), rows.length ? rows : [el("li", "sv-empty", "No workspaces are running. Start one above.")]);
   $("count").textContent = list.length ? `(${list.length})` : "";
 }
 
@@ -205,6 +214,7 @@ function paintNav() {
     const g = el("div", "ng"), ul = el("ul", "nl");
     ul.append(...rows.map(r => {
       const li = el("li"), b = el("button", r.url === cur ? "nr cur" : "nr");
+      b.dataset.key = r.url;
       if (r.url === cur) b.setAttribute("aria-current", "true");
       if (r.waiting) b.title = "Waiting for you";
       b.append(el("span", r.waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
@@ -218,7 +228,7 @@ function paintNav() {
     g.append(el("div", "gh", root), ul);
     return g;
   });
-  $("navp").replaceChildren(head, ...folders);
+  keepFocus($("navp"), [head, ...folders]);
 }
 
 $("home").onclick = showList;
