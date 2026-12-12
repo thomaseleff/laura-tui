@@ -112,6 +112,8 @@ addEventListener("message", e => {
     tell(f);
     return;
   }
+  // A hidden frame moves nothing, such as its workspace's end: the list's refresh removes its frame.
+  if (!isShown(f)) return;
   let url = null;
   try {
     url = new URL(e.data?.open);

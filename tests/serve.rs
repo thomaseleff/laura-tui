@@ -1,7 +1,7 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart. Four tests drive the page
-//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the three that show a
+//! home folder, so the tests' workspaces and Laura servers stay apart. Five tests drive the page
+//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the four that show a
 //! workspace in a frame), in nextest's `chrome` group.
 
 #[path = "common/browser.rs"]
@@ -481,6 +481,55 @@ fn a_framed_workspace_that_waits_shows_the_wait_on_the_browser_tab() -> Result<(
         && document.title === 'Laura · Workspaces' \
         && document.querySelector('link[rel=icon]').href.endsWith('favicon.svg')";
     c.wait("the list's own browser tab", list, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #354: a workspace that ends behind the shown one leaves the shown one on the page, and the
+/// list's refresh removes its frame.
+#[cfg(unix)] // the shell's loop is `sh`
+#[test]
+fn a_workspace_that_ends_in_a_hidden_frame_leaves_the_shown_one() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let (dir_a, dir_b) = (temp()?, temp()?);
+    let (_a, url_a) = s.workspace(dir_a.path())?;
+    let (_b, url_b) = s.workspace(dir_b.path())?;
+    until("both rows", || Ok(s.workspaces()?.len() == 2))?;
+    let c = page_with(&s, &chrome, 2);
+    open_row(&c, dir_a.path());
+    in_frame(
+        &c,
+        &url_a,
+        "A's framed shell",
+        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
+    )?;
+    // A's shell exits once the test writes `stop`, while B shows.
+    c.type_text("while [ ! -e stop ]; do sleep 0.05; done; exit");
+    c.press(client_rig::ENTER);
+    c.press(client_rig::CTRL_P);
+    in_frame(
+        &c,
+        &url_a,
+        "the pane selector",
+        "!document.getElementById('popup').hidden",
+    )?;
+    c.type_text(&dir_b.path().file_name().expect("a name").to_string_lossy());
+    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_b:?}");
+    in_frame(&c, &url_a, "B's row", &row)?;
+    c.press(client_rig::ENTER);
+    in_frame(&c, &url_b, "B's framed shell", PAINTED)?;
+
+    std::fs::write(dir_a.path().join("stop"), "")?;
+    until("A ends", || Ok(s.record(&url_a)?.is_none()))?;
+    let only_b = format!(
+        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
+            return !document.getElementById('stage').hidden && fs.length === 1
+                && fs[0].src.startsWith({url_b:?}) && !fs[0].classList.contains('off'); }})()"
+    );
+    c.wait("B alone on the page", &only_b, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
