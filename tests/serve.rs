@@ -719,6 +719,38 @@ fn the_pin_holds_after_a_reload() -> Result<()> {
     Ok(())
 }
 
+/// #355: a click on the rail's **Workspaces** keeps the side nav that the rail's hover showed, and
+/// `Enter` on **Workspaces** hides it; **Workspaces** tells whether the side nav shows.
+#[test]
+fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let c = page_with(&s, &chrome, 0);
+    let center = c
+        .eval(
+            "(() => { const r = document.getElementById('wstab').getBoundingClientRect();
+                return [r.x + r.width / 2, r.y + r.height / 2]; })()",
+        )
+        .map_err(anyhow::Error::msg)?;
+    let (x, y) = (
+        center[0].as_f64().expect("x"),
+        center[1].as_f64().expect("y"),
+    );
+    let shown = "[document.getElementById('navp').checkVisibility(), \
+        document.getElementById('wstab').getAttribute('aria-expanded')]";
+    c.hover(x, y);
+    c.click(x, y);
+    assert_eq!(c.eval(shown), Ok(json!([true, "true"])));
+    c.eval("document.getElementById('wstab').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
+    assert_eq!(c.eval(shown), Ok(json!([false, "false"])));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #359: a kept frame whose view moved to another tab takes the view back when the page shows the
 /// frame again, with no click on **Use this tab**.
 #[test]

@@ -190,6 +190,7 @@ function paintRail() {
   p.setAttribute("aria-pressed", String(pin));
   p.title = pin ? "Unpin the side nav: it floats over the page" : "Pin the side nav beside the page";
   $("wstab").querySelector(".wd").hidden = !railWait();
+  $("wstab").setAttribute("aria-expanded", String(pin || float));
 }
 
 // The side nav's folders and rows by start, not by visit, so a click leaves the row under the
@@ -221,9 +222,11 @@ function paintNav() {
 }
 
 $("home").onclick = showList;
-$("wstab").onclick = () => {
+$("wstab").onclick = e => {
   if (pin) return;
-  float = !float;
+  // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
+  // or `Space` (`detail` 0) shows or hides it.
+  float = e.detail > 0 || !float;
   paintChrome();
 };
 $("pin").onclick = () => {
