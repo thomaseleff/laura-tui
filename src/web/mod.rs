@@ -1242,10 +1242,15 @@ fn respond_file(
     conn: Connection,
 ) -> Result<()> {
     let policy = if page_root {
-        format!(
-            "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'{}\r\n\
-             Access-Control-Allow-Origin: *",
+        // Only the page itself is a frame: its other files skip the probe for the Laura server.
+        let server = if mime.starts_with("text/html") {
             origin().map(|o| format!(" {o}")).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        format!(
+            "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'{server}\r\n\
+             Access-Control-Allow-Origin: *"
         )
     } else {
         "Content-Security-Policy: sandbox".into()

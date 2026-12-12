@@ -581,7 +581,11 @@ fn only_the_laura_servers_page_can_frame_a_workspace() -> Result<()> {
     assert!(csp(&page).ends_with(&want), "{page}");
 
     // An HTML page in a file pane is a frame in the web app, so the Laura server's page is its top.
-    std::fs::write(dir.path().join("page.html"), "<p>hi</p>\n")?;
+    std::fs::write(
+        dir.path().join("page.html"),
+        "<link rel=\"stylesheet\" href=\"style.css\"><p>hi</p>\n",
+    )?;
+    std::fs::write(dir.path().join("style.css"), "p { color: red }\n")?;
     let mut view = view(&url)?;
     let line = format!("\"{}\" open page.html\r", env!("CARGO_BIN_EXE_laura"));
     let mut frame = 0u64.to_be_bytes().to_vec();
@@ -601,6 +605,17 @@ fn only_the_laura_servers_page_can_frame_a_workspace() -> Result<()> {
     let html = http(port_token(&url).0, "GET", &at, "", "")?;
     let want = format!("frame-ancestors 'self' {origin}");
     assert!(csp(&html).ends_with(&want), "{html}");
+    // The page's other files are no frame, so Laura does not ask for the Laura server.
+    let (folder, _) = at.rsplit_once('/').expect("the page's folder");
+    let css = http(
+        port_token(&url).0,
+        "GET",
+        &format!("{folder}/style.css"),
+        "",
+        "",
+    )?;
+    assert_eq!(status(&css), "HTTP/1.1 200 OK", "{css}");
+    assert!(csp(&css).ends_with("frame-ancestors 'self'"), "{css}");
     Ok(())
 }
 
