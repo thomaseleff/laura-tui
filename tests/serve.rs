@@ -1,7 +1,7 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart. Three tests drive the page
-//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the two that show a
+//! home folder, so the tests' workspaces and Laura servers stay apart. Four tests drive the page
+//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the three that show a
 //! workspace in a frame), in nextest's `chrome` group.
 
 #[path = "common/browser.rs"]
@@ -401,6 +401,52 @@ fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
     );
     c.wait("the other workspace's frame", &shown, || {});
     in_frame(&c, &url_b, "the other framed shell", PAINTED)?;
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #354: the browser tab shows the framed workspace's title, and its amber dot while it waits; the
+/// list brings back the page's own.
+#[cfg(unix)] // the shell rings the bell only on unix
+#[test]
+fn a_framed_workspace_that_waits_shows_the_wait_on_the_browser_tab() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(
+        &c,
+        &url,
+        "the framed shell",
+        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
+    )?;
+    c.type_text("printf '\\007'");
+    c.press(client_rig::ENTER);
+    let name = dir.path().file_name().expect("a name").to_string_lossy();
+    let tab = format!(
+        "document.title === 'Laura · {name}' \
+         && document.querySelector('link[rel=icon]').href.startsWith('data:image/svg+xml,')"
+    );
+    c.wait("the wait on the browser tab", &tab, || {});
+
+    c.press(client_rig::CTRL_P);
+    in_frame(
+        &c,
+        &url,
+        "the pane selector",
+        "!document.getElementById('popup').hidden",
+    )?;
+    c.type_text("new workspace");
+    c.press(client_rig::ENTER);
+    let list = "!document.getElementById('signed').hidden && document.getElementById('stage').hidden \
+        && document.title === 'Laura · Workspaces' \
+        && document.querySelector('link[rel=icon]').href.endsWith('favicon.svg')";
+    c.wait("the list's own browser tab", list, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

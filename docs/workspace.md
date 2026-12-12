@@ -195,7 +195,7 @@ A workspace that the Laura server started has no terminal. The workspace runs un
 - **Open** shows the workspace on the Laura server's page.
 - **↗** opens the workspace in a new tab.
 
-On the Laura server's page, the workspace fills the browser tab, and its top bar shows the session label and the folder. Press `Ctrl+P` to find another workspace, and select **New workspace…** to show the list again. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When a workspace ends, Laura shows the list. See [Switch workspaces](navigation.md#switch-workspaces).
+On the Laura server's page, the workspace fills the browser tab, and its top bar shows the session label and the folder. The browser tab shows the session label and the wait of the workspace, as when the workspace has its own browser tab. Press `Ctrl+P` to find another workspace, and select **New workspace…** to show the list again. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When a workspace ends, Laura shows the list. See [Switch workspaces](navigation.md#switch-workspaces).
 
 While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber and the row shows `Waiting for you`.
 

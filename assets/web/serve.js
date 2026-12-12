@@ -48,7 +48,10 @@ async function load() {
   for (const [url, f] of frames) {
     if (known?.has(url) && !list.some(r => r.url === url)) (f.remove(), frames.delete(url));
   }
-  if (![...frames.values()].some(f => !f.classList.contains("off"))) $("stage").hidden = true;
+  if (![...frames.values()].some(f => !f.classList.contains("off"))) {
+    $("stage").hidden = true;
+    paintTab(null);
+  }
   paintList();
 }
 
@@ -69,23 +72,41 @@ function showWorkspace(url) {
   }
   for (const g of frames.values()) g.classList.toggle("off", g !== f);
   $("stage").hidden = false;
+  paintTab(f);
   f.focus();
 }
 
 function showList() {
   for (const f of frames.values()) f.classList.add("off");
   $("stage").hidden = true;
+  paintTab(null);
   load();
 }
 
-// A move in a framed workspace: another workspace, or this page's own URL for the list.
+// The browser tab: the shown workspace's title and icon, as the workspace sent them, or the list's.
+const tabIcon = document.querySelector("link[rel=icon]");
+function paintTab(f) {
+  document.title = f?.tab?.title ?? "Laura · Workspaces";
+  const href = f?.tab?.icon ?? "favicon.svg";
+  if (tabIcon.getAttribute("href") !== href) tabIcon.href = href;
+}
+
+// From a framed workspace: its tab's title and icon, or a move to another workspace or to this
+// page's own URL for the list.
 addEventListener("message", e => {
-  const ours = [...frames.values()].some(f => f.contentWindow === e.source);
+  const f = [...frames.values()].find(f => f.contentWindow === e.source);
+  if (!f) return;
+  if (typeof e.data?.title === "string") {
+    const icon = e.data.icon;
+    f.tab = { title: e.data.title, icon: typeof icon === "string" && icon.startsWith("data:image/svg+xml,") ? icon : undefined };
+    if (!f.classList.contains("off") && !$("stage").hidden) paintTab(f);
+    return;
+  }
   let url = null;
   try {
     url = new URL(e.data?.open);
   } catch {}
-  if (!ours || url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
+  if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
   if (url.origin === location.origin) showList();
   else showWorkspace(e.data.open);
 });

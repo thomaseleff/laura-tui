@@ -48,11 +48,13 @@ fetch(plainIcon).then(r => r.text()).then(svg => {
 }).catch(() => {});  // without the badged icon, the tab keeps the plain icon
 
 // The browser tab: the session label, or the folder name before the agent sets one, and the
-// badged icon while the agent waits for the user.
+// badged icon while the agent waits for the user. In a frame, the Laura server's page owns the
+// browser tab, and shows these for the workspace that it shows.
 export function paintTitle() {
   document.title = `Laura · ${$("wlabel").textContent}`;
   const href = layout?.waiting && waitIcon || plainIcon;
   if (icon.href !== href) icon.href = href;  // the same href again makes the browser fetch the icon again
+  if (framed && server) parent.postMessage({ title: document.title, icon: href }, new URL(server).origin);
 }
 
 // The workspace switcher: the session label and the folder, or the folder name in grey before the
@@ -65,7 +67,7 @@ export function paintSwitcher() {
   $("wroot").textContent = title ? root : "";
   const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
-  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.waiting);
+  $("wwait").hidden = !spaces.some(w => !w.current && w.waiting);
   if (menu) $("wsw").dataset.tip = "Switch workspace";
   else delete $("wsw").dataset.tip;
   // With a Laura server, the brand opens its page; with no `href`, the brand is plain text.

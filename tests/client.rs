@@ -1641,7 +1641,8 @@ fn a_framed_web_app_shows_the_session_label_without_the_switcher() -> Result<()>
         "the layout",
         "layout !== null && document.getElementById('p0') !== null",
     );
-    // A Laura server and a second workspace that waits: the menu, the logo and the dot would show.
+    // A Laura server and a second workspace that waits: the menu and the logo would show, and the
+    // amber dot shows, since the page's list is out of sight.
     let js = "(() => {
         const list = [
             { url: location.href, title: 'my task', root: '/home/u/proj', program: 'sh', current: true },
@@ -1652,10 +1653,7 @@ fn a_framed_web_app_shows_the_session_label_without_the_switcher() -> Result<()>
         const shown = id => $(id).checkVisibility();
         return [shown('brand'), shown('caret'), shown('wwait'), $('wsw').disabled, $('wlabel').textContent];
     })()";
-    assert_eq!(
-        c.eval(js),
-        Ok(json!([false, false, false, true, "my task"]))
-    );
+    assert_eq!(c.eval(js), Ok(json!([false, false, true, true, "my task"])));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

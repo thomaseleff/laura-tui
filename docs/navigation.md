@@ -199,7 +199,7 @@ What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
 While the Laura server runs, select the Laura logo at the left of the top bar to open the Laura server's page. `Ctrl`+click, `Cmd`+click and a middle click open the page in a new browser tab.
 
-When the Laura server's page shows the workspace, the top bar shows no Laura logo, and the workspace switcher shows the session label and the folder with no ▾ and no list. Press `Ctrl+P` to find another workspace: `Enter` shows that workspace on the Laura server's page, and **New workspace…** shows the page's list. `Ctrl+Enter` still opens the workspace in a new browser tab. See [Open a running workspace](workspace.md#open-a-running-workspace).
+When the Laura server's page shows the workspace, the top bar shows no Laura logo, and the workspace switcher shows the session label and the folder with no ▾ and no list. While another workspace waits for you, the workspace switcher still shows the amber dot. The browser tab shows the session label of the workspace, and the amber dot on its icon while the agent waits. Press `Ctrl+P` to find another workspace: `Enter` shows that workspace on the Laura server's page, and **New workspace…** shows the page's list. `Ctrl+Enter` still opens the workspace in a new browser tab. See [Open a running workspace](workspace.md#open-a-running-workspace).
 
 ## In a focused pane
 
