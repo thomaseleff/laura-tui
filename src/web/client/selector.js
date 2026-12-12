@@ -18,6 +18,35 @@ function matches() {
     .sort((a, b) => id(b) - id(a));
 }
 
+// A row of the pane selector's Panes section, with the pane header's chips.
+function paneRow(p) {
+  const b = document.createElement("button");
+  b.className = "prow";
+  b.dataset.id = p.id;
+  b.innerHTML = `<span class="pid"></span>${ic(p.id === 0 ? "term" : p.icon ?? "file")}`
+    + '<span class="name"></span><span class="mute"></span><span class="grow"></span>';
+  b.querySelector(".pid").textContent = p.id;
+  b.querySelector(".name").textContent = p.name;
+  b.querySelector(".mute").textContent = p.path ?? "";
+  const chip = (kind, text) => {
+    const c = document.createElement("span");
+    c.className = `chip ${kind}`;
+    c.textContent = text;
+    b.append(c);
+    return c;
+  };
+  if (unseen.has(p.id)) chip("new", "New");
+  if (p.paused) chip("", "Paused");
+  if (p.frozen) chip("warn", "Frozen");
+  if (p.unsaved) chip("warn", "Unsaved");
+  if (p.highlight) chip("hlc", "Highlight");
+  if (p.threads) {
+    chip("", `${p.threads} unsubmitted`)
+      .insertAdjacentHTML("afterbegin", avs(($("p" + p.id)?.threads ?? []).flatMap(authors)));
+  }
+  return b;
+}
+
 // A row of the pane selector's Workspaces section: another workspace, or the Laura server's page.
 function spaceRow(w) {
   const b = document.createElement("button");
@@ -50,33 +79,7 @@ export function paintSelector() {
     h.textContent = text;
     return h;
   };
-  const rows = ps.map(p => {
-    const b = document.createElement("button");
-    b.className = "prow";
-    b.dataset.id = p.id;
-    b.innerHTML = `<span class="pid"></span>${ic(p.id === 0 ? "term" : p.icon ?? "file")}`
-      + '<span class="name"></span><span class="mute"></span><span class="grow"></span>';
-    b.querySelector(".pid").textContent = p.id;
-    b.querySelector(".name").textContent = p.name;
-    b.querySelector(".mute").textContent = p.path ?? "";
-    const chip = (kind, text) => {
-      const c = document.createElement("span");
-      c.className = `chip ${kind}`;
-      c.textContent = text;
-      b.append(c);
-      return c;
-    };
-    if (unseen.has(p.id)) chip("new", "New");
-    if (p.paused) chip("", "Paused");
-    if (p.frozen) chip("warn", "Frozen");
-    if (p.unsaved) chip("warn", "Unsaved");
-    if (p.highlight) chip("hlc", "Highlight");
-    if (p.threads) {
-      chip("", `${p.threads} unsubmitted`)
-        .insertAdjacentHTML("afterbegin", avs(($("p" + p.id)?.threads ?? []).flatMap(authors)));
-    }
-    return b;
-  });
+  const rows = ps.map(paneRow);
   const empty = document.createElement("div");
   empty.className = "empty";
   empty.textContent = "Nothing matches.";
