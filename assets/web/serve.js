@@ -201,7 +201,6 @@ function paintRail() {
   const p = $("pin"), pinned = sideNav === "pinned";
   p.classList.toggle("on", pinned);
   p.setAttribute("aria-pressed", String(pinned));
-  p.title = pinned ? "Unpin the side nav: it floats over the page" : "Pin the side nav beside the page";
   $("wstab").querySelector(".wd").hidden = !railWait();
   $("wstab").setAttribute("aria-expanded", String(sideNav !== "condensed"));
 }

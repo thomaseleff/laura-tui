@@ -431,21 +431,30 @@ fn the_pin_holds_after_a_reload() -> Result<()> {
     let s = Server::start()?;
     let c = page_with(&s, &chrome, 0);
     let pinned = "[document.getElementById('pin').getAttribute('aria-pressed'), \
-        document.getElementById('navp').checkVisibility()]";
+        document.getElementById('navp').checkVisibility(), document.getElementById('pin').title]";
     c.wait(
         "the page",
         "!document.getElementById('signed').hidden",
         || {},
     );
-    assert_eq!(c.eval(pinned), Ok(json!(["false", false])));
+    assert_eq!(
+        c.eval(pinned),
+        Ok(json!(["false", false, "Pin the side nav beside the page"]))
+    );
     c.eval("document.getElementById('pin').click()")
         .map_err(anyhow::Error::msg)?;
     reload(&c);
-    assert_eq!(c.eval(pinned), Ok(json!(["true", true])));
+    assert_eq!(
+        c.eval(pinned),
+        Ok(json!(["true", true, "Pin the side nav beside the page"]))
+    );
     c.eval("document.getElementById('pin').click()")
         .map_err(anyhow::Error::msg)?;
     reload(&c);
-    assert_eq!(c.eval(pinned), Ok(json!(["false", false])));
+    assert_eq!(
+        c.eval(pinned),
+        Ok(json!(["false", false, "Pin the side nav beside the page"]))
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
