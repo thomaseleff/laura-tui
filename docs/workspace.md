@@ -162,8 +162,6 @@ After the first visit, the browser keeps the key. The plain address `http://127.
 
 The page also opens at `http://localhost:1989/`, and shows the workspaces there as it does at `127.0.0.1`. The browser keeps the key for each address, so for the first visit at `localhost`, replace `127.0.0.1` with `localhost` in the URL that Laura prints.
 
-In Firefox, use `127.0.0.1`. At `localhost`, Firefox shows the workspace, but the browser tab keeps the page's title, and `Enter` on a workspace or on **New workspace…** in the pane selector does nothing.
-
 Laura makes a new key each time the Laura server starts. After the Laura server starts again, open the URL that Laura prints again. A browser without the key shows `Open the Laura server` and no workspace.
 
 ### Start a workspace

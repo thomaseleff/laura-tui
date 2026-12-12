@@ -16,7 +16,7 @@ export const framed = new URLSearchParams(location.search).has("framed");
 
 // The Laura server's page, the one origin a frame posts to and trusts: `frame-ancestors`
 // (`serve::origins`) lets only that page frame the web app. `server` is always the 127.0.0.1 URL.
-// shortcut: a browser without ancestorOrigins (Firefox) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
+// shortcut: a browser without ancestorOrigins (Firefox before 148) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
 const pageOrigin = () => location.ancestorOrigins?.[0] ?? new URL(server).origin;
 
 // Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
