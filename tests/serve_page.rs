@@ -441,8 +441,9 @@ fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
     nav_row(&c, dir_a.path());
     in_frame(&c, &url_a, "A's framed shell", PAINTED)?;
 
-    c.eval("document.getElementById('new').click()")
-        .map_err(anyhow::Error::msg)?;
+    let (x, y) = center(&c, "new")?;
+    c.hover(x, y);
+    c.click(x, y);
     let form = "document.getElementById('stage').hidden \
         && document.activeElement?.id === 'folder'";
     assert_eq!(c.eval(form), Ok(json!(true)));
