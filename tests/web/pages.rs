@@ -415,7 +415,7 @@ fn a_frozen_page_serves_its_snapshot() -> Result<()> {
 
 #[test]
 fn a_comment_on_an_element_quotes_its_tag() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("page.html", PAGE)?;
     rig.drive(&["open", &path]);

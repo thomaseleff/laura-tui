@@ -278,7 +278,7 @@ fn comment_and_submit_from_the_browser() -> Result<()> {
 /// shell takes the focus. An empty comment submits nothing.
 #[test]
 fn submit_thread_submits_one_thread_at_once() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
@@ -308,7 +308,7 @@ fn submit_thread_submits_one_thread_at_once() -> Result<()> {
 /// that fits, or, with no space, at 60 characters, not inside a character's bytes.
 #[test]
 fn a_review_quotes_a_long_line_in_short() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let body = format!("{}\n{}\n", "word ".repeat(2000), "é".repeat(100));
     let (_dir, path) = file("min.js", &body)?;
@@ -335,7 +335,7 @@ fn a_review_quotes_a_long_line_in_short() -> Result<()> {
 /// the prompt as keystrokes. The shell echoes an ESC as `^[`: only Laura's own end marker shows.
 #[test]
 fn a_review_quote_cannot_end_the_paste() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat -v")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("esc.txt", "a\x1b[201~b\n")?;
     rig.drive(&["open", &path]);
@@ -354,7 +354,7 @@ fn a_review_quote_cannot_end_the_paste() -> Result<()> {
 /// drops; the user's comment comes back whole.
 #[test]
 fn a_review_quotes_the_agents_comment_in_short() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
@@ -379,7 +379,7 @@ fn a_review_quotes_the_agents_comment_in_short() -> Result<()> {
 /// On a frozen pane, the one thread's block warns the agent that the file changed.
 #[test]
 fn submit_thread_on_a_frozen_pane_names_the_change() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);

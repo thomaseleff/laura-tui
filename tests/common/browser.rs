@@ -405,17 +405,20 @@ pub fn serve() -> String {
 
 /// `Rig::new` with browser panes off.
 pub fn bare() -> Result<Rig> {
-    hosted(Err(browser::NO_BROWSER.into()))
+    hosted(shell(), Err(browser::NO_BROWSER.into()))
 }
 
-/// `bare`, with browser panes resolved to `path` as `laura --web` resolves them.
-pub fn hosted(path: Result<PathBuf, String>) -> Result<Rig> {
-    Rig::host(laura::Tab::spawn_web(shell(), 24, 80, path)?)
+/// A workspace that runs `cmd`, with browser panes resolved to `path` as `laura --web` resolves
+/// them.
+fn hosted(cmd: portable_pty::CommandBuilder, path: Result<PathBuf, String>) -> Result<Rig> {
+    Rig::host(laura::Tab::spawn_web(cmd, 24, 80, path)?)
 }
 
-/// A workspace under `laura --web` whose browser panes run `path`, and a view of it.
+/// A workspace under `laura --web` whose browser panes run `path`, and a view of it. Its shell is
+/// [`copier`]: no browser test types into the shell, and some read a pasted block.
 pub fn rig(path: PathBuf) -> Result<(Rig, Ws)> {
-    let mut r = hosted(Ok(path))?;
+    let mut r = hosted(copier("cat"), Ok(path))?;
+    r.shell_shows("ready");
     let mut ws = r.connect();
     r.until(&mut ws, "layout", |f| f.is("layout"));
     Ok((r, ws))

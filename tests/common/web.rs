@@ -53,6 +53,22 @@ pub fn shell() -> portable_pty::CommandBuilder {
     cmd
 }
 
+/// A shell that copies each byte Laura writes to its screen and runs none of it, once it shows
+/// `ready`: a shell that runs a pasted block can print an error inside the echo of the block's next
+/// line (#350). `cat` is `cat`, or `cat -v`, which shows an ESC as `^[`. On Windows, `cmd.exe`
+/// echoes a line only as it reads it, so its errors come after the line.
+pub fn copier(cat: &str) -> portable_pty::CommandBuilder {
+    if cfg!(windows) {
+        let mut cmd = portable_pty::CommandBuilder::new("cmd.exe");
+        cmd.args(["/k", "echo ready"]);
+        return cmd;
+    }
+    let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
+    // -icanon: no limit on a line's length; the output still turns each \n into \r\n.
+    cmd.args(["-c", &format!("stty -echo -icanon; echo ready; {cat}")]);
+    cmd
+}
+
 /// What a view receives.
 #[derive(Debug)]
 pub enum Frame {
@@ -176,6 +192,14 @@ pub struct Rig {
 impl Rig {
     pub fn new() -> Result<Rig> {
         Rig::with(shell())
+    }
+
+    /// A rig whose shell is [`copier`]`(cat)`, for a test that reads a pasted block: once the
+    /// shell shows `ready`.
+    pub fn cat(cat: &str) -> Result<Rig> {
+        let mut rig = Rig::with(copier(cat))?;
+        rig.shell_shows("ready");
+        Ok(rig)
     }
 
     pub fn with(cmd: portable_pty::CommandBuilder) -> Result<Rig> {

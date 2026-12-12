@@ -39,7 +39,11 @@ fn question(server: &str, id: &str) -> Value {
 /// A workspace whose agent `claude` ran `ready --session <session>`, with a file pane (`1`) that
 /// holds the user's comment on line 2.
 fn commented(name: &str) -> Result<(Rig, Ws, String, tempfile::TempDir)> {
-    let mut rig = Rig::new()?;
+    commented_on(Rig::new()?, name)
+}
+
+/// `commented`, on `rig`.
+fn commented_on(mut rig: Rig, name: &str) -> Result<(Rig, Ws, String, tempfile::TempDir)> {
     let mut ws = rig.connect();
     let name = session(name);
     rig.drive(&["ready", "--session", &name, "--agent", "claude"]);
@@ -240,7 +244,7 @@ fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
 
 #[test]
 fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
-    let (mut rig, mut ws, name, _dir) = commented("turn-stay")?;
+    let (mut rig, mut ws, name, _dir) = commented_on(Rig::cat("cat")?, "turn-stay")?;
     let stay = |a: Value| {
         let mut a = a;
         a["after"] = json!("stay");

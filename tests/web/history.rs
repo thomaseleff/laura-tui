@@ -637,7 +637,7 @@ fn say(rig: &mut Rig, ws: &mut Ws, body: &str) -> u64 {
 /// The shell's screen after a reply `text` to the say `body`, in a new ready workspace; `at` gives
 /// the say's `at`, or another time.
 fn reply_to(body: &str, text: &str, at: impl Fn(u64) -> u64) -> Result<String> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["ready", "--session", &session("history-reply-quote")]);
     let said = say(&mut rig, &mut ws, body);
@@ -716,7 +716,7 @@ fn a_reply_quotes_its_say_in_short() -> Result<()> {
 /// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
 #[test]
 fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let name = session("history-reply");
     rig.drive(&["ready", "--session", &name]);
@@ -777,7 +777,7 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
 /// A reply before `laura ready` writes nothing, and its notice names the reply.
 #[test]
 fn a_reply_before_ready_names_the_reply() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["say", "Run the tests?"]);
     layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
