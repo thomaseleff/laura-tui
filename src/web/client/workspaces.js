@@ -10,8 +10,8 @@ import { connect, server, spaces, strings } from "./main.js";
 // Set by a switch to another workspace, which skips the leave question.
 export let leaving = false;
 
-// In a frame on the Laura server's page, which adds `framed` to the URL: the page shows the other
-// workspaces, so the top bar has no logo and no menu.
+// In a frame on the Laura server's page, which adds `framed` to the URL: the page's rail and side
+// nav show the other workspaces and their waits, so the top bar has no logo, no menu and no dot.
 export const framed = new URLSearchParams(location.search).has("framed");
 
 // Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
@@ -79,7 +79,7 @@ export function paintSwitcher() {
   $("wroot").textContent = title ? root : "";
   const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
-  $("wwait").hidden = !spaces.some(w => !w.current && w.waiting);
+  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.waiting);
   if (menu) $("wsw").dataset.tip = "Switch workspace";
   else delete $("wsw").dataset.tip;
   // With a Laura server, the brand opens its page; with no `href`, the brand is plain text.

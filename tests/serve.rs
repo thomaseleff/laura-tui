@@ -268,11 +268,15 @@ fn the_laura_server_shows_the_laura_logo() -> Result<()> {
     assert_eq!(status(&old), "HTTP/1.1 404 Not Found", "{old}");
     let page = http(s.port, "GET", "/", "", "")?;
     assert!(page.contains("<link rel=\"icon\" href=\"favicon.svg\" type=\"image/svg+xml\">"));
-    assert!(page.contains("src=\"logo.svg\" alt=\"Laura\" width=\"17\" height=\"17\""));
-    // The top bar shows the logo, then "Workspaces", with no "/" between them.
-    let css = http(s.port, "GET", "/style.css", "", "")?;
-    assert!(body(&css).contains(".crumb"), "{css}");
-    assert!(!body(&css).contains("content: \"/\""), "{css}");
+    // The rail's first button is the logo, which shows the Laura server's own page.
+    assert!(
+        page.contains(
+            "<button class=\"rl brand\" id=\"home\" title=\"The Laura server\">\
+             <img src=\"logo.svg\" alt=\"Laura\" width=\"20\" height=\"20\"></button>"
+        ),
+        "{page}"
+    );
+    assert!(!page.contains("id=\"top\""), "{page}");
     Ok(())
 }
 
@@ -363,6 +367,24 @@ fn open_row(c: &client_rig::Client, dir: &Path) {
          .querySelector('.sv-open .btn').click()"
     );
     c.eval(&js).expect("the row");
+}
+
+/// Click the side nav's row of the workspace in `dir`.
+fn nav_row(c: &client_rig::Client, dir: &Path) {
+    let name = dir.file_name().expect("a name").to_string_lossy();
+    let js = format!(
+        "[...document.querySelectorAll('#navp .nr')].find(b => b.textContent === {name:?}).click()"
+    );
+    c.eval(&js).expect("the side nav's row");
+}
+
+/// Reload the page, and wait until it shows the list again.
+fn reload(c: &client_rig::Client) {
+    c.eval("document.body.dataset.mark = 'old'")
+        .expect("the mark");
+    c.call("Page.reload", json!({}));
+    let again = "!document.body.dataset.mark && !document.getElementById('signed').hidden";
+    c.wait("the page again", again, || {});
 }
 
 /// Wait until `js` is true in the frame of the workspace at `url`.
@@ -584,6 +606,115 @@ fn a_waiting_workspace_shows_on_the_page_without_a_reload() -> Result<()> {
     let reads = "performance.getEntriesByType('resource')\
         .filter(e => new URL(e.name).pathname === '/workspaces').length";
     assert_eq!(c.eval(reads), Ok(json!(1)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #355: the pinned side nav lists the workspaces by folder, in the order they started. A click on
+/// a row shows its workspace, and the workspace that showed before keeps its frame.
+#[test]
+fn the_side_nav_lists_the_workspaces_by_folder() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let (dir_a, dir_b) = (temp()?, temp()?);
+    let (_a, url_a) = s.workspace(dir_a.path())?;
+    until("A's row", || Ok(s.record(&url_a)?.is_some()))?;
+    let (_b, url_b) = s.workspace(dir_b.path())?;
+    until("both rows", || Ok(s.workspaces()?.len() == 2))?;
+    let c = page_with(&s, &chrome, 2);
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let name = |d: &Path| {
+        d.file_name()
+            .expect("a name")
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (a, b) = (name(dir_a.path()), name(dir_b.path()));
+    let folders = format!(
+        "(() => {{ const gs = [...document.querySelectorAll('#navp .ng .gh')].map(g => g.textContent);
+            return document.getElementById('navp').checkVisibility() && gs.length === 2
+                && gs[0].endsWith({a:?}) && gs[1].endsWith({b:?}); }})()"
+    );
+    c.wait("the folders in the side nav", &folders, || {});
+    nav_row(&c, dir_a.path());
+    in_frame(&c, &url_a, "A's framed shell", PAINTED)?;
+    nav_row(&c, dir_b.path());
+    in_frame(&c, &url_b, "B's framed shell", PAINTED)?;
+    let kept = format!(
+        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
+            const a = fs.find(f => f.src.startsWith({url_a:?}));
+            const b = fs.find(f => f.src.startsWith({url_b:?}));
+            return !!a?.classList.contains('off') && !b?.classList.contains('off')
+                && document.querySelector('#navp .nr.cur')?.textContent === {b:?}; }})()"
+    );
+    c.wait("B shows, and A keeps its frame", &kept, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #355: while the side nav is condensed, the rail's Workspaces tab shows a workspace's wait, with
+/// no reload; the pinned side nav shows the wait on the workspace's row.
+#[cfg(unix)] // the shell rings the bell only on unix
+#[test]
+fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    let dot = "document.querySelector('#wstab .wd').checkVisibility()";
+    assert_eq!(c.eval(dot), Ok(json!(false)));
+    c.eval("document.body.dataset.mark = 'kept'")
+        .map_err(anyhow::Error::msg)?;
+    let mut v = view(&url)?;
+    type_in(&mut v, b"printf '\\007'\r");
+    c.wait("the dot on the Workspaces tab", dot, || {
+        while read(&mut v).is_some() {}
+    });
+    assert_eq!(c.eval("document.body.dataset.mark"), Ok(json!("kept")));
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let row = format!(
+        "(() => {{ const r = document.querySelector('#navp .nr');
+            return !{dot} && !!r?.checkVisibility() && !!r.querySelector('.wdot.w')
+                && r.title === 'Waiting for you'; }})()"
+    );
+    c.wait("the wait on the side nav's row", &row, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #355: the browser keeps the pin for the Laura server's address, and the side nav starts
+/// condensed.
+#[test]
+fn the_pin_holds_after_a_reload() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let c = page_with(&s, &chrome, 0);
+    let pinned = "[document.getElementById('pin').getAttribute('aria-pressed'), \
+        document.getElementById('navp').checkVisibility()]";
+    c.wait(
+        "the page",
+        "!document.getElementById('signed').hidden",
+        || {},
+    );
+    assert_eq!(c.eval(pinned), Ok(json!(["false", false])));
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    reload(&c);
+    assert_eq!(c.eval(pinned), Ok(json!(["true", true])));
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    reload(&c);
+    assert_eq!(c.eval(pinned), Ok(json!(["false", false])));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

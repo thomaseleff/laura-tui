@@ -1,4 +1,5 @@
-// The Laura server's page: the list of the running workspaces, and the form that starts one.
+// The Laura server's page: the rail, the side nav, the list of the running workspaces, the form
+// that starts one, and each workspace that the user shows, in its own frame.
 // Every text from Laura (a session label, a folder, an error) goes in as text, never as HTML.
 const $ = id => document.getElementById(id);
 // A browser can block storage; the page then starts at `~` and Shell.
@@ -21,10 +22,13 @@ const el = (tag, cls, text) => {
 const label = r => r.title ?? r.root.split(/[\\/]/).filter(Boolean).at(-1) ?? r.root;
 
 let list = [], sent = "", known = null, events = null;
+// The side nav pinned beside the page, or condensed to the rail, where it floats while the pointer
+// is on the rail or on the side nav. The browser keeps the pin for the Laura server's address.
+let pin = store.get("laura-pin") === "pin", float = false;
 
 // One of the three screens: the list, how to start Laura (no key), or the stopped card.
 function show(screen) {
-  $("signed").hidden = $("footline").hidden = screen !== "signed";
+  $("signed").hidden = $("footline").hidden = $("rail").hidden = $("navp").hidden = screen !== "signed";
   $("gate").hidden = screen !== "gate";
   $("stopped").hidden = screen !== "stopped";
 }
@@ -67,6 +71,7 @@ function apply(text) {
     paintTab(null);
   }
   paintList();
+  paintChrome();
 }
 
 // Each workspace that the page showed, in its own frame. A hidden frame stays live, so the user
@@ -88,6 +93,7 @@ function showWorkspace(url) {
   $("stage").hidden = false;
   frames.forEach(tell);
   paintTab(f);
+  paintChrome();
   f.focus();
 }
 
@@ -96,6 +102,7 @@ function showList() {
   $("stage").hidden = true;
   frames.forEach(tell);
   paintTab(null);
+  paintChrome();
   load();
 }
 
@@ -157,6 +164,77 @@ function paintList() {
   $("rows").replaceChildren(...(rows.length ? rows : [el("li", "sv-empty", "No workspaces are running. Start one above.")]));
   $("count").textContent = list.length ? `(${list.length})` : "";
 }
+
+// The rail and the side nav, which show while the page shows a workspace too.
+function paintChrome() {
+  document.body.classList.toggle("pinned", pin);
+  document.body.classList.toggle("float", !pin && float);
+  paintRail();
+  paintNav();
+}
+
+// The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed.
+const railWait = () => !pin && list.some(r => r.waiting);
+
+function paintRail() {
+  const p = $("pin");
+  p.classList.toggle("on", pin);
+  p.setAttribute("aria-pressed", String(pin));
+  p.title = pin ? "Unpin the side nav: it floats over the page" : "Pin the side nav beside the page";
+  $("wstab").querySelector(".wd").hidden = !railWait();
+}
+
+// The side nav's folders and rows by start, not by visit, so a click leaves the row under the
+// pointer.
+const groups = rows => Map.groupBy([...rows].sort((a, b) => (a.started ?? 0) - (b.started ?? 0)), r => r.root);
+
+function paintNav() {
+  const cur = [...frames].find(([, f]) => isShown(f))?.[0];
+  const head = el("div", "nh", "Workspaces ");
+  head.append(el("span", "mute", `${list.length} running`));
+  const folders = [...groups(list)].map(([root, rows]) => {
+    const g = el("div", "ng"), ul = el("ul", "nl");
+    ul.append(...rows.map(r => {
+      const li = el("li"), b = el("button", r.url === cur ? "nr cur" : "nr");
+      if (r.url === cur) b.setAttribute("aria-current", "true");
+      if (r.waiting) b.title = "Waiting for you";
+      b.append(el("span", r.waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
+      b.onclick = () => {
+        float = false;
+        showWorkspace(r.url);
+      };
+      li.append(b);
+      return li;
+    }));
+    g.append(el("div", "gh", root), ul);
+    return g;
+  });
+  $("navp").replaceChildren(head, ...folders);
+}
+
+$("home").onclick = showList;
+$("wstab").onclick = () => {
+  if (pin) return;
+  float = !float;
+  paintChrome();
+};
+$("pin").onclick = () => {
+  pin = !pin;
+  float = false;
+  store.set("laura-pin", pin ? "pin" : "condensed");
+  paintChrome();
+};
+$("rail").onmouseenter = () => {
+  if (pin || float) return;
+  float = true;
+  paintChrome();
+};
+const unfloat = e => {
+  if (!float || e.relatedTarget?.closest?.("#rail, #navp")) return;
+  float = false;
+  paintChrome();
+};
+$("rail").onmouseleave = $("navp").onmouseleave = unfloat;
 
 // The folder browser: `cwd` is the folder it lists, and `sel` is the selected row's folder.
 // `loading` is the last `nav`: Use this folder waits for it and uses the folder that shows.
@@ -269,22 +347,6 @@ $("stopYes").onclick = async () => {
   try { await api("/quit", { method: "POST" }); } catch {}
   show("stopped");
 };
-
-// The logo stays put between this page and a workspace: the same `--side` as `report` in term.js,
-// from the shell's 14px cell, which xterm snaps to whole device pixels.
-function side() {
-  const s = el("span", "probe", "W".repeat(200));
-  s.style.fontSize = "14px";
-  document.body.append(s);
-  const dpr = devicePixelRatio;
-  const cw = Math.floor((s.getBoundingClientRect().width / 200) * dpr) / dpr;
-  s.remove();
-  const w = innerWidth;
-  document.documentElement.style.setProperty("--side", (w - Math.floor(w / cw - 1) * cw) / 2 + "px");
-}
-side();
-document.fonts.load(`14px ${getComputedStyle(document.body).getPropertyValue("--mono")}`).then(side);
-addEventListener("resize", side);
 
 $("folder").value = store.get("laura-folder") || "~";
 const last = store.get("laura-program");

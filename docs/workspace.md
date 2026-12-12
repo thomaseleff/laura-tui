@@ -41,7 +41,7 @@ When the agent waits for you, for example at a permission prompt, Laura marks th
 - The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last wrote to the shell. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
-- The Laura server's page shows `Waiting for you` on this workspace's row. See [Open a running workspace](#open-a-running-workspace).
+- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed. See [Open a running workspace](#open-a-running-workspace).
 
 The wait ends when you:
 
@@ -156,7 +156,7 @@ To start the Laura server, select [the Laura icon](#start-laura-from-a-desktop-i
     ```
 
 2. Open the URL that Laura prints. The address is `http://127.0.0.1:1989/`, and the URL adds a key. To use a different port, run `laura --serve --port <n>`. One Laura server runs for each user. When the Laura server already runs, `laura --serve` prints the URL of that Laura server again, also with a different `--port`.
-3. The page shows **Start a workspace** and the list of the running workspaces.
+3. The page shows the rail at the left, **Start a workspace** and the list of the running workspaces.
 
 After the first visit, the browser keeps the key. The plain address `http://127.0.0.1:1989/` and a bookmark of it then work in that browser, also after the browser restarts, until the Laura server stops.
 
@@ -195,9 +195,18 @@ A workspace that the Laura server started has no terminal. The workspace runs un
 - **Open** shows the workspace on the Laura server's page.
 - **↗** opens the workspace in a new tab.
 
-On the Laura server's page, the workspace fills the browser tab, and its top bar shows the session label and the folder. The browser tab shows the session label and the wait of the workspace, as when the workspace has its own browser tab. Press `Ctrl+P` to find another workspace, and select **New workspace…** to show the list again. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When the workspace that the page shows ends, Laura shows the list. When another workspace that you showed ends, that workspace leaves the list, and the page keeps the workspace that you see. See [Switch workspaces](navigation.md#switch-workspaces).
+The rail at the left of the page holds the Laura logo, the **Workspaces** tab and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
 
-While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber and the row shows `Waiting for you`.
+- Click a row in the side nav to show its workspace on the page.
+- Select the Laura logo to show **Start a workspace** and **Running** again.
+- Select the pin at the bottom of the rail to pin the side nav beside the page. Select the pin again to condense the side nav to the rail.
+- While the side nav is condensed, Laura shows the side nav over the page while the pointer is on the rail or on the side nav. Select **Workspaces** on the rail to show or hide the side nav without the pointer.
+
+The side nav starts condensed. The browser keeps the pin for the Laura server's address, so the side nav stays pinned or condensed after a reload.
+
+On the Laura server's page, the workspace fills the page beside the rail, and its top bar shows the session label and the folder. The browser tab shows the session label and the wait of the workspace, as when the workspace has its own browser tab. Press `Ctrl+P` to find another workspace, and select **New workspace…** to show the list again. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When the workspace that the page shows ends, Laura shows the list. When another workspace that you showed ends, that workspace leaves the list, and the page keeps the workspace that you see. See [Switch workspaces](navigation.md#switch-workspaces).
+
+While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, and the list's row shows `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
 
 Laura updates the list on the page within 2 seconds of each change, with no reload. A workspace that ended leaves the list.
 
