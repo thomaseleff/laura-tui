@@ -637,7 +637,7 @@ fn say(rig: &mut Rig, ws: &mut Ws, body: &str) -> u64 {
 /// The shell's screen after a reply `text` to the say `body`, in a new ready workspace; `at` gives
 /// the say's `at`, or another time.
 fn reply_to(body: &str, text: &str, at: impl Fn(u64) -> u64) -> Result<String> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["ready", "--session", &session("history-reply-quote")]);
     let said = say(&mut rig, &mut ws, body);
@@ -716,7 +716,7 @@ fn a_reply_quotes_its_say_in_short() -> Result<()> {
 /// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
 #[test]
 fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let name = session("history-reply");
     rig.drive(&["ready", "--session", &name]);
@@ -744,26 +744,23 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.shell_shows("yes, run them");
     // A new view gets the whole History and the layout, in either order.
     let mut ws = rig.connect();
-    let frames = rig.idle(&mut ws, 10);
-    let last = |t: &str| {
-        frames
-            .iter()
-            .rev()
-            .find_map(|f| match f {
-                Frame::Json(v) if v["t"] == t => Some(v.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    };
-    let row = last("history")["rows"]
-        .as_array()
-        .and_then(|r| r.last())
-        .cloned();
-    assert_eq!(
-        row.map(|r| (r["kind"].clone(), r["body"].clone())),
-        Some((json!("reply"), json!("yes, run them")))
-    );
-    let l = last("layout");
+    let (row, layout) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None));
+    rig.until(&mut ws, "the reply's row and a layout", |f| {
+        if let Frame::Json(v) = f {
+            match v["t"].as_str() {
+                Some("history") => {
+                    let last = v["rows"].as_array().and_then(|r| r.last()).cloned();
+                    *row.borrow_mut() = last.filter(|r| r["kind"] == "reply");
+                }
+                Some("layout") => *layout.borrow_mut() = Some(v.clone()),
+                _ => {}
+            }
+        }
+        row.borrow().is_some() && layout.borrow().is_some()
+    });
+    let row = row.take().unwrap_or_default();
+    assert_eq!(row["body"], "yes, run them", "{row}");
+    let l = layout.take().unwrap_or_default();
     assert_eq!(l["focus"], 0, "{l}");
     assert_eq!(l["drawer_open"], true, "{l}");
     assert_eq!(l["drawer_view"], "shell", "{l}");
@@ -777,7 +774,7 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
 /// A reply before `laura ready` writes nothing, and its notice names the reply.
 #[test]
 fn a_reply_before_ready_names_the_reply() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["say", "Run the tests?"]);
     layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);

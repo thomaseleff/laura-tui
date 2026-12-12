@@ -79,7 +79,7 @@ fn a_markdown_pane_sends_each_block_as_html() -> Result<()> {
 
 #[test]
 fn a_comment_on_a_block_lands_on_its_first_line() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "# Title\n\nalpha\nbeta\n")?;
     rig.drive(&["open", &path]);
@@ -702,7 +702,7 @@ fn arrow_up_from_an_inner_row_leaves_the_block() -> Result<()> {
 
 #[test]
 fn a_code_line_is_its_own_unit() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "# T\n\n```rust\na\nb\nc\n```\n\nafter\n")?;
     rig.drive(&["open", &path]);
@@ -779,7 +779,7 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
 
 #[test]
 fn a_table_row_is_its_own_unit() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "| a | b |\n|---|:-:|\n| 1 | 2 |\n| 3 | 4 |\n")?;
     rig.drive(&["open", &path]);
