@@ -164,9 +164,11 @@ Laura makes a new key each time the Laura server starts. After the Laura server 
 
 ### Start a workspace
 
+The page shows **Start a workspace** when the page opens. While the page shows a workspace, select `+` on the rail to show **Start a workspace** again, with the focus in **Folder**.
+
 1. Type the folder in **Folder**, or select **Browse…** and pick the folder. `~` is the home folder. The field starts at the last folder that you started a workspace in.
 2. Select the program: **Shell**, or **Command** with a command such as `claude`.
-3. Select **Start workspace**, or press `Enter` in **Folder** or **Command**. The browser opens the new workspace in the same tab.
+3. Select **Start workspace**, or press `Enter` in **Folder** or **Command**. The page shows the new workspace beside the rail, and the side nav lists the new workspace. The workspaces that you showed before keep running.
 
 In the folder browser:
 
@@ -195,10 +197,11 @@ A workspace that the Laura server started has no terminal. The workspace runs un
 - **Open** shows the workspace on the Laura server's page.
 - **↗** opens the workspace in a new tab.
 
-The rail at the left of the page holds the Laura logo, the **Workspaces** tab and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
+The rail at the left of the page holds the Laura logo, the **Workspaces** tab, `+` and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
 
 - Click a row in the side nav to show its workspace on the page.
 - Select the Laura logo to show **Start a workspace** and **Running** again.
+- Select `+` to show **Start a workspace** and start another workspace.
 - Select the pin at the bottom of the rail to pin the side nav beside the page. Select the pin again to condense the side nav to the rail.
 - While the side nav is condensed, Laura shows the side nav over the page while the pointer is on the rail or on the side nav. Select **Workspaces** on the rail to show or hide the side nav without the pointer. Laura hides that side nav when you move the focus out of the rail and the side nav.
 

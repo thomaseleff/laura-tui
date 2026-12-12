@@ -196,7 +196,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces in a workspace's own browser tab. | dropdown, chips |
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
-| **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab and the pin. | icon bar, sidebar |
+| **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, `+` and the pin. | icon bar, sidebar |
 | **side nav** | The list beside the rail of the running workspaces by folder, each with its waiting dot, pinned beside the page or condensed to the rail. | nav panel, sidebar |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |

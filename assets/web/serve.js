@@ -245,6 +245,12 @@ function paintNav() {
 }
 
 $("home").onclick = showList;
+// `+`: the start form, ready for a folder.
+$("new").onclick = () => {
+  showList();
+  $("folder").focus();
+  $("folder").select();
+};
 $("wstab").onclick = e => {
   if (sideNav === "pinned") return;
   // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
