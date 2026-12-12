@@ -1280,7 +1280,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
@@ -2008,7 +2008,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
@@ -2075,7 +2075,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         &mut r,
         "the shell's next line",
         &format!(
-            "{SHELL_LINES}.some(l => l.trim() === 'done') \
+            "{SHELL_LINES}.some(l => l.trim().endsWith('echo done')) \
              && {SHELL_LINES}.filter(l => l.includes('echo once-reply')).length"
         ),
     );
@@ -2879,7 +2879,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     let session = format!("client-stay-{}", std::process::id());
     r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
