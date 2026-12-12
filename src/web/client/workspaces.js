@@ -18,9 +18,6 @@ export const framed = new URLSearchParams(location.search).has("framed");
 // the page builds is the shown one.
 export let shown = true;
 
-// Whether the overlay offers **Use this tab**: a newer view, in another tab, took this workspace.
-let resumable = false;
-
 addEventListener("message", e => {
   if (e.source !== parent || !server || e.origin !== new URL(server).origin) return;
   if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
@@ -28,8 +25,9 @@ addEventListener("message", e => {
   if (!shown) return;
   // Back to a kept frame: the view back from the tab that took it (#359), or a visit, as for a
   // browser tab that shows again. Only a change to shown: a frame that stays shown leaves the
-  // view to the other tab.
-  if (resumable) useThisTab();
+  // view to the other tab. **Use this tab** shows when a newer view, in another tab, took this
+  // workspace.
+  if (!$("overlay").hidden && !$("continue").hidden) useThisTab();
   else visit();
 });
 
@@ -187,7 +185,6 @@ addEventListener("mousedown", e => e.target.closest("#menu, #wsw") || closeMenu(
 export function showOverlay(text, button) {
   $("overlay-text").textContent = text;
   $("continue").hidden = !button;
-  resumable = button;
   $("showws").hidden = !server;
   closeMenu();
   $("overlay").hidden = false;
@@ -195,7 +192,6 @@ export function showOverlay(text, button) {
 }
 
 function useThisTab() {
-  resumable = false;
   $("overlay").hidden = true;
   connect();
 }

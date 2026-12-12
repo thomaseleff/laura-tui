@@ -22,9 +22,9 @@ const el = (tag, cls, text) => {
 const label = r => r.title ?? r.root.split(/[\\/]/).filter(Boolean).at(-1) ?? r.root;
 
 let list = [], sent = "", known = null, events = null;
-// The side nav pinned beside the page, or condensed to the rail, where it floats while the pointer
-// is on the rail or on the side nav. The browser keeps the pin for the Laura server's address.
-let pin = store.get("laura-pin") === "pin", float = false;
+// The side nav: pinned beside the page, condensed to the rail, or floating over the page from the
+// condensed rail. The browser keeps the pin for the Laura server's address.
+let sideNav = store.get("laura-pin") === "pin" ? "pinned" : "condensed";
 
 // One of the three screens: the list, how to start Laura (no key), or the stopped card.
 function show(screen) {
@@ -188,22 +188,22 @@ function paintList() {
 
 // The rail and the side nav, which show while the page shows a workspace too.
 function paintChrome() {
-  document.body.classList.toggle("pinned", pin);
-  document.body.classList.toggle("float", !pin && float);
+  document.body.classList.toggle("pinned", sideNav === "pinned");
+  document.body.classList.toggle("float", sideNav === "floating");
   paintRail();
   paintNav();
 }
 
 // The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed.
-const railWait = () => !pin && list.some(r => r.waiting);
+const railWait = () => sideNav !== "pinned" && list.some(r => r.waiting);
 
 function paintRail() {
-  const p = $("pin");
-  p.classList.toggle("on", pin);
-  p.setAttribute("aria-pressed", String(pin));
-  p.title = pin ? "Unpin the side nav: it floats over the page" : "Pin the side nav beside the page";
+  const p = $("pin"), pinned = sideNav === "pinned";
+  p.classList.toggle("on", pinned);
+  p.setAttribute("aria-pressed", String(pinned));
+  p.title = pinned ? "Unpin the side nav: it floats over the page" : "Pin the side nav beside the page";
   $("wstab").querySelector(".wd").hidden = !railWait();
-  $("wstab").setAttribute("aria-expanded", String(pin || float));
+  $("wstab").setAttribute("aria-expanded", String(sideNav !== "condensed"));
 }
 
 // The side nav's folders and rows by start, not by visit, so a click leaves the row under the
@@ -223,7 +223,7 @@ function paintNav() {
       if (r.waiting) b.title = "Waiting for you";
       b.append(el("span", r.waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
       b.onclick = () => {
-        float = false;
+        if (sideNav === "floating") sideNav = "condensed";
         showWorkspace(r.url);
       };
       li.append(b);
@@ -237,26 +237,25 @@ function paintNav() {
 
 $("home").onclick = showList;
 $("wstab").onclick = e => {
-  if (pin) return;
+  if (sideNav === "pinned") return;
   // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
   // or `Space` (`detail` 0) shows or hides it.
-  float = e.detail > 0 || !float;
+  sideNav = e.detail > 0 || sideNav === "condensed" ? "floating" : "condensed";
   paintChrome();
 };
 $("pin").onclick = () => {
-  pin = !pin;
-  float = false;
-  store.set("laura-pin", pin ? "pin" : "condensed");
+  sideNav = sideNav === "pinned" ? "condensed" : "pinned";
+  store.set("laura-pin", sideNav === "pinned" ? "pin" : "condensed");
   paintChrome();
 };
 $("rail").onmouseenter = () => {
-  if (pin || float) return;
-  float = true;
+  if (sideNav !== "condensed") return;
+  sideNav = "floating";
   paintChrome();
 };
 const unfloat = e => {
-  if (!float || e.relatedTarget?.closest?.("#rail, #navp")) return;
-  float = false;
+  if (sideNav !== "floating" || e.relatedTarget?.closest?.("#rail, #navp")) return;
+  sideNav = "condensed";
   paintChrome();
 };
 $("rail").onmouseleave = $("navp").onmouseleave = unfloat;
