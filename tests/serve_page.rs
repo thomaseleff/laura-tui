@@ -221,6 +221,40 @@ fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
     Ok(())
 }
 
+/// #356: **New workspace…** in a framed workspace's pane selector shows the start form with the
+/// focus in Folder and its text selected, as `+` on the rail does.
+#[test]
+fn new_workspace_in_the_pane_selector_shows_the_start_form_ready() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    c.press(client_rig::CTRL_P);
+    let open = "!document.getElementById('popup').hidden";
+    in_frame(&c, &url, "the pane selector", open)?;
+    c.type_text("new workspace");
+    let row = format!(
+        "(() => {{ const r = document.querySelector('#prows .prow.on');
+            return !!r && new URL(r.dataset.url).origin === 'http://127.0.0.1:{}'; }})()",
+        s.port
+    );
+    in_frame(&c, &url, "the New workspace row", &row)?;
+    c.press(client_rig::ENTER);
+    let ready = "document.getElementById('stage').hidden
+        && document.activeElement?.id === 'folder'
+        && document.activeElement.selectionStart === 0
+        && document.activeElement.selectionEnd === document.activeElement.value.length";
+    c.wait("the start form with the focus in Folder", ready, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #354: the browser tab shows the framed workspace's title, and its amber dot while it waits; the
 /// list brings back the page's own.
 #[cfg(unix)] // the shell rings the bell only on unix
