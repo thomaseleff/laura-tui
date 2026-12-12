@@ -38,8 +38,12 @@ async function load() {
   }
   if (!res.ok) return show("gate");
   $("version").textContent = `Laura ${res.headers.get("X-Laura-Version") ?? ""}`;
-  const text = await res.text();
   show("signed");
+  apply(await res.text());
+}
+
+// The list as Laura sent it: the frames of the workspaces that ended go, and the rows paint.
+function apply(text) {
   if (text === sent) return;
   sent = text;
   list = JSON.parse(text);

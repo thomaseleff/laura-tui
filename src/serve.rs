@@ -334,7 +334,7 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
         ("GET" | "POST", "/workspaces" | "/dirs" | "/new" | "/quit") if !authed => {
             text(&mut stream, "401 Unauthorized", "")
         }
-        ("GET", "/workspaces") => workspaces(&mut stream),
+        ("GET", "/workspaces") => json_reply(&mut stream, &listed()),
         ("GET", "/dirs") => list_dirs(&mut stream, &req),
         // A second check: only the Laura server's own page starts or stops a process.
         ("POST", "/new" | "/quit") if !http::our_origin(header(&req.head, "Origin"), s.port) => {
@@ -380,13 +380,13 @@ fn asset(stream: &mut TcpStream, path: &str) -> Result<()> {
 }
 
 /// The running workspaces, each with its folder as the page shows it.
-fn workspaces(stream: &mut TcpStream) -> Result<()> {
+fn listed() -> Value {
     let mut list = live();
     for w in &mut list {
         let shown = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
         w["path"] = std::mem::replace(&mut w["root"], shown.into());
     }
-    json_reply(stream, &Value::Array(list))
+    Value::Array(list)
 }
 
 /// The folders below the typed `path`, for the page's folder field.
