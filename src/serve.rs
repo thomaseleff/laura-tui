@@ -59,13 +59,16 @@ pub(crate) fn running() -> Option<String> {
 }
 
 /// The Laura server's origins, space-separated, when a Laura server runs: the one list of pages
-/// besides a workspace's own that may frame the workspace, at each host that `http::our_origin`
-/// accepts. The framed web app trusts its parent because only these pages can frame it, so #163
-/// adds its hosts here only. Read at each load, so a workspace that started before the Laura
-/// server can be framed too.
+/// besides a workspace's own that may frame the workspace, at each of `http::PAGE_HOSTS`. The
+/// framed web app trusts its parent because only these pages can frame it. Read at each load, so a
+/// workspace that started before the Laura server can be framed too.
 pub(crate) fn origins() -> Option<String> {
     let (port, _) = state()?;
-    server_version(port).map(|_| format!("http://127.0.0.1:{port} http://localhost:{port}"))
+    server_version(port).map(|_| {
+        http::PAGE_HOSTS
+            .map(|h| format!("http://{h}:{port}"))
+            .join(" ")
+    })
 }
 
 /// The version of the Laura server on `port`, or `None` when no Laura server answers there: each
