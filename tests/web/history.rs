@@ -744,26 +744,23 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.shell_shows("yes, run them");
     // A new view gets the whole History and the layout, in either order.
     let mut ws = rig.connect();
-    let frames = rig.idle(&mut ws, 10);
-    let last = |t: &str| {
-        frames
-            .iter()
-            .rev()
-            .find_map(|f| match f {
-                Frame::Json(v) if v["t"] == t => Some(v.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    };
-    let row = last("history")["rows"]
-        .as_array()
-        .and_then(|r| r.last())
-        .cloned();
-    assert_eq!(
-        row.map(|r| (r["kind"].clone(), r["body"].clone())),
-        Some((json!("reply"), json!("yes, run them")))
-    );
-    let l = last("layout");
+    let (row, layout) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None));
+    rig.until(&mut ws, "the reply's row and a layout", |f| {
+        if let Frame::Json(v) = f {
+            match v["t"].as_str() {
+                Some("history") => {
+                    let last = v["rows"].as_array().and_then(|r| r.last()).cloned();
+                    *row.borrow_mut() = last.filter(|r| r["kind"] == "reply");
+                }
+                Some("layout") => *layout.borrow_mut() = Some(v.clone()),
+                _ => {}
+            }
+        }
+        row.borrow().is_some() && layout.borrow().is_some()
+    });
+    let row = row.take().unwrap_or_default();
+    assert_eq!(row["body"], "yes, run them", "{row}");
+    let l = layout.take().unwrap_or_default();
     assert_eq!(l["focus"], 0, "{l}");
     assert_eq!(l["drawer_open"], true, "{l}");
     assert_eq!(l["drawer_view"], "shell", "{l}");
