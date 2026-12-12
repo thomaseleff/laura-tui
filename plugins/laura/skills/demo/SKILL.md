@@ -457,7 +457,7 @@ _Run this beat only if `laura ready` printed `web_app` as `true`: the TUI has no
 > 1. Click the workspace switcher. Laura lists the running workspaces. Click a workspace to switch to it. The workspace that you leave keeps running.
 > 2. Or press `Ctrl+P` and type part of a session label or a folder. Laura lists the other workspaces under **Workspaces**. Press `Enter` to switch.
 >
-> While the Laura server runs, select the Laura logo at the left of the top bar to open the Laura server's page. The page starts new workspaces and shows a workspace beside its rail: select `+` on the rail to start another workspace. The side nav beside the rail lists the running workspaces by folder: click a row to show that workspace. Select the pin at the bottom of the rail to keep the side nav open.
+> While the Laura server runs, select the Laura logo at the left of the top bar to open the Laura server's page. The page starts new workspaces and shows a workspace beside its rail: select **+** on the rail to start another workspace. The side nav beside the rail lists the running workspaces by folder: click a row to show that workspace. Select the pin at the bottom of the rail to keep the side nav open.
 >
 > When the agent in another workspace waits for you, for example at a permission prompt, the side nav shows an amber dot on that workspace's row, and the rail shows an amber dot while the side nav is condensed.
 >
