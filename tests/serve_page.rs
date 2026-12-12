@@ -460,7 +460,8 @@ fn the_pin_holds_after_a_reload() -> Result<()> {
 }
 
 /// #355: a click on the rail's **Workspaces** keeps the side nav that the rail's hover showed, and
-/// `Enter` on **Workspaces** hides it; **Workspaces** tells whether the side nav shows.
+/// `Enter` on **Workspaces** hides it; an unpin under the pointer keeps the side nav, and
+/// **Workspaces** tells whether the side nav shows.
 #[test]
 fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
     let Some((chrome, _one)) = browser_rig::chrome() else {
@@ -478,6 +479,12 @@ fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
         .map_err(anyhow::Error::msg)?;
     c.press(client_rig::ENTER);
     assert_eq!(c.eval(shown), Ok(json!([false, "false"])));
+    // An unpin under the pointer keeps the side nav, as the rail's hover shows it.
+    let (x, y) = center(&c, "pin")?;
+    c.hover(x, y);
+    c.click(x, y);
+    c.click(x, y);
+    assert_eq!(c.eval(shown), Ok(json!([true, "true"])));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

@@ -250,7 +250,8 @@ $("wstab").onclick = e => {
   paintChrome();
 };
 $("pin").onclick = () => {
-  sideNav = sideNav === "pinned" ? "condensed" : "pinned";
+  // An unpin under the pointer keeps the side nav floating, as the rail's hover shows it.
+  sideNav = sideNav !== "pinned" ? "pinned" : $("rail").matches(":hover") ? "floating" : "condensed";
   store.set("laura-pin", sideNav === "pinned" ? "pin" : "condensed");
   paintChrome();
 };
