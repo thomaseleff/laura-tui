@@ -332,6 +332,13 @@ fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
         &format!("document.title === 'Laura · {name}'"),
         || {},
     );
+    // The frame sends its title before its layout comes, and takes no Ctrl+P without a layout.
+    in_frame(
+        &c,
+        &url,
+        "the framed shell",
+        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
+    )?;
 
     // The frame knows the Laura server once it sends its title, so its pane selector has the row.
     c.press(client_rig::CTRL_P);
