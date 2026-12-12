@@ -392,11 +392,8 @@ fn a_bell_in_an_editor_pane_does_not_make_the_workspace_wait() -> Result<()> {
 #[cfg(unix)]
 #[test]
 fn a_paste_reaches_the_shell_bracketed() -> Result<()> {
-    let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
-    cmd.args(["-c", "stty raw -echo; echo ready; cat -v"]);
-    let mut rig = Rig::with(cmd)?;
+    let mut rig = Rig::cat("cat -v")?;
     let mut ws = rig.connect();
-    rig.shell_shows("ready");
     let acted = rig.act(&mut ws, json!({"act": "paste", "pane": 0, "text": "a\nb"}));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("^[[201~");
