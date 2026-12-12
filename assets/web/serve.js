@@ -20,7 +20,7 @@ const el = (tag, cls, text) => {
 };
 const label = r => r.title ?? r.root.split(/[\\/]/).filter(Boolean).at(-1) ?? r.root;
 
-let list = [], sent = "", known = null;
+let list = [], sent = "", known = null, events = null;
 
 // One of the three screens: the list, how to start Laura (no key), or the stopped card.
 function show(screen) {
@@ -39,7 +39,17 @@ async function load() {
   if (!res.ok) return show("gate");
   $("version").textContent = `Laura ${res.headers.get("X-Laura-Version") ?? ""}`;
   show("signed");
+  events ??= listen();
   apply(await res.text());
+}
+
+// Laura pushes each change of the list. `EventSource` sends no header, so the key goes in the
+// query; `EventSource` reconnects by itself, and an error shows the stopped card or the gate.
+function listen() {
+  const es = new EventSource(`/events?t=${encodeURIComponent(key)}`);
+  es.onmessage = e => apply(e.data);
+  es.onerror = load;
+  return es;
 }
 
 // The list as Laura sent it: the frames of the workspaces that ended go, and the rows paint.
@@ -284,5 +294,3 @@ if (last && last !== "shell") {
   $("cmd").disabled = false;
 }
 load();
-addEventListener("focus", load);
-setInterval(load, 5000);

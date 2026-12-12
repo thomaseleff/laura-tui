@@ -1,8 +1,7 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart. Five tests drive the page
-//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the four that show a
-//! workspace in a frame), in nextest's `chrome` group.
+//! home folder, so the tests' workspaces and Laura servers stay apart. The tests that drive the
+//! page itself in Chrome are in nextest's `chrome` group (`.config/nextest.toml`).
 
 #[path = "common/browser.rs"]
 #[allow(dead_code)] // each browser test crate uses part of the browser rig
@@ -158,6 +157,13 @@ fn until(what: &str, mut done: impl FnMut() -> Result<bool>) -> Result<()> {
     Ok(())
 }
 
+/// Type `bytes` into the shell of the workspace that `view` shows.
+fn type_in(view: &mut Ws, bytes: &[u8]) {
+    let mut frame = 0u64.to_be_bytes().to_vec();
+    frame.extend(bytes);
+    send_msg(view, Message::binary(frame));
+}
+
 /// A view of the workspace at `url`, as a browser tab opens it.
 fn view(url: &str) -> Result<Ws> {
     let (port, token) = port_token(url);
@@ -192,6 +198,15 @@ fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
     assert_eq!(body(&first), body(&page), "{first}");
     let wrong = http(s.port, "GET", "/workspaces", "X-Laura-Key: nope\r\n", "")?;
     assert_eq!(status(&wrong), "HTTP/1.1 401 Unauthorized", "{wrong}");
+    // The page's events take the key in the query: `EventSource` sends no header.
+    let events = http(s.port, "GET", "/events", &s.headers(), "")?;
+    assert_eq!(status(&events), "HTTP/1.1 401 Unauthorized", "{events}");
+    let events_wrong = http(s.port, "GET", "/events?t=nope", "", "")?;
+    assert_eq!(
+        status(&events_wrong),
+        "HTTP/1.1 401 Unauthorized",
+        "{events_wrong}"
+    );
     // A browser sends a cookie to every 127.0.0.1 port, so a cookie is no key.
     let cookie = format!("Cookie: laura_serve_{}={}\r\n", s.port, s.token);
     let cookie = http(s.port, "GET", "/workspaces", &cookie, "")?;
@@ -217,7 +232,17 @@ fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
 
     let version = format!("X-Laura-Version: {}\r\n", env!("CARGO_PKG_VERSION"));
     for resp in [
-        &none, &page, &first, &wrong, &cookie, &list, &new, &quit, &script,
+        &none,
+        &page,
+        &first,
+        &wrong,
+        &events,
+        &events_wrong,
+        &cookie,
+        &list,
+        &new,
+        &quit,
+        &script,
     ] {
         assert!(resp.contains(&version), "{resp}");
         assert!(!resp.contains("Set-Cookie"), "{resp}");
@@ -534,6 +559,35 @@ fn a_workspace_that_ends_in_a_hidden_frame_leaves_the_shown_one() -> Result<()> 
     Ok(())
 }
 
+/// #355: Laura pushes the list to the page, so the page shows a workspace's wait with no reload
+/// and no second read of `/workspaces`.
+#[cfg(unix)] // the shell rings the bell only on unix
+#[test]
+fn a_waiting_workspace_shows_on_the_page_without_a_reload() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    c.eval("document.body.dataset.mark = 'kept'")
+        .map_err(anyhow::Error::msg)?;
+    let mut v = view(&url)?;
+    type_in(&mut v, b"printf '\\007'\r");
+    until("the wait on the page", || {
+        while read(&mut v).is_some() {}
+        Ok(c.eval("!!document.querySelector('#rows .sv-dot.w')") == Ok(json!(true)))
+    })?;
+    assert_eq!(c.eval("document.body.dataset.mark"), Ok(json!("kept")));
+    let reads = "performance.getEntriesByType('resource')\
+        .filter(e => new URL(e.name).pathname === '/workspaces').length";
+    assert_eq!(c.eval(reads), Ok(json!(1)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #190: a workspace that crashed between the write of its record and the rename leaves a
 /// `<pid>.tmp`; the list deletes it once it is old, and leaves one that is being written.
 #[test]
@@ -679,13 +733,7 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
     let (_b, url_b) = s.workspace(dir_b.path())?;
     let mut view_a = view(&url_a)?;
     let mut view_b = view(&url_b)?;
-    let type_in = |view: &mut Ws, bytes: &[u8]| -> Result<()> {
-        let mut frame = 0u64.to_be_bytes().to_vec();
-        frame.extend(bytes);
-        send_msg(view, Message::binary(frame));
-        Ok(())
-    };
-    type_in(&mut view_a, b"printf '\\007'\r")?;
+    type_in(&mut view_a, b"printf '\\007'\r");
     until("A waits in the Laura server's list", || {
         while read(&mut view_a).is_some() {}
         Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == true))
@@ -697,7 +745,7 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
         })
     };
     workspaces_frame(&mut view_b, "A waits in B's list", waits)?;
-    type_in(&mut view_a, b"x")?;
+    type_in(&mut view_a, b"x");
     until("A no longer waits", || {
         while read(&mut view_a).is_some() {}
         Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == false))

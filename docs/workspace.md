@@ -199,7 +199,7 @@ On the Laura server's page, the workspace fills the browser tab, and its top bar
 
 While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber and the row shows `Waiting for you`.
 
-The page reloads the list every 5 seconds. A workspace that ended leaves the list.
+Laura updates the list on the page within 2 seconds of each change, with no reload. A workspace that ended leaves the list.
 
 ### Stop the Laura server
 
