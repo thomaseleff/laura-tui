@@ -14,13 +14,10 @@ export let leaving = false;
 // nav show the other workspaces and their waits, so the top bar has no logo, no menu and no dot.
 export const framed = new URLSearchParams(location.search).has("framed");
 
-// The Laura server's page, at 127.0.0.1 or at localhost (#360): the one origin a frame posts to
-// and trusts. `server` is always the 127.0.0.1 URL, and Laura sends no referrer.
-const pageOrigin = () => {
-  const own = new URL(server).origin, page = location.ancestorOrigins?.[0];
-  // shortcut: a browser without ancestorOrigins (Firefox) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
-  return [own, own.replace("127.0.0.1", "localhost")].includes(page) ? page : own;
-};
+// The Laura server's page, the one origin a frame posts to and trusts: `frame-ancestors`
+// (`serve::origins`) lets only that page frame the web app. `server` is always the 127.0.0.1 URL.
+// shortcut: a browser without ancestorOrigins (Firefox) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
+const pageOrigin = () => location.ancestorOrigins?.[0] ?? new URL(server).origin;
 
 // Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
 // the page builds is the shown one.
