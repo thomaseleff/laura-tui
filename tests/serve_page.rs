@@ -221,6 +221,40 @@ fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
     Ok(())
 }
 
+/// #356: **New workspace…** in a framed workspace's pane selector shows the start form with the
+/// focus in Folder and its text selected, as `+` on the rail does.
+#[test]
+fn new_workspace_in_the_pane_selector_shows_the_start_form_ready() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    c.press(client_rig::CTRL_P);
+    let open = "!document.getElementById('popup').hidden";
+    in_frame(&c, &url, "the pane selector", open)?;
+    c.type_text("new workspace");
+    let row = format!(
+        "(() => {{ const r = document.querySelector('#prows .prow.on');
+            return !!r && new URL(r.dataset.url).origin === 'http://127.0.0.1:{}'; }})()",
+        s.port
+    );
+    in_frame(&c, &url, "the New workspace row", &row)?;
+    c.press(client_rig::ENTER);
+    let ready = "document.getElementById('stage').hidden
+        && document.activeElement?.id === 'folder'
+        && document.activeElement.selectionStart === 0
+        && document.activeElement.selectionEnd === document.activeElement.value.length";
+    c.wait("the start form with the focus in Folder", ready, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #354: the browser tab shows the framed workspace's title, and its amber dot while it waits; the
 /// list brings back the page's own.
 #[cfg(unix)] // the shell rings the bell only on unix
@@ -386,6 +420,91 @@ fn the_side_nav_lists_the_workspaces_by_folder() -> Result<()> {
                 && document.querySelector('#navp .nr.cur')?.textContent === {b:?}; }})()"
     );
     c.wait("B shows, and A keeps its frame", &kept, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #356: `+` on the rail shows the start form with the focus in Folder, and with no error or
+/// folder browser of the last start, over a shown workspace;
+/// the new workspace shows in its own frame, and the one that showed before stays live.
+#[test]
+fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let (dir_a, dir_b) = (temp()?, temp()?);
+    let (_a, url_a) = s.workspace(dir_a.path())?;
+    until("A's row", || Ok(s.record(&url_a)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    // A failed start and an open folder browser, which `+` must not keep.
+    let (x, y) = center(&c, "folder")?;
+    c.hover(x, y);
+    c.click(x, y);
+    // Any insert into a path gives a missing folder.
+    c.type_text("/no-such-folder");
+    c.press(client_rig::ENTER);
+    c.wait(
+        "the start's error",
+        "!document.getElementById('err').hidden",
+        || {},
+    );
+    let (x, y) = center(&c, "browse")?;
+    c.hover(x, y);
+    c.click(x, y);
+    c.wait(
+        "the folder browser",
+        "!document.getElementById('fb').hidden",
+        || {},
+    );
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    nav_row(&c, dir_a.path());
+    in_frame(&c, &url_a, "A's framed shell", PAINTED)?;
+
+    let (x, y) = center(&c, "new")?;
+    c.hover(x, y);
+    c.click(x, y);
+    let form = "document.getElementById('stage').hidden \
+        && document.activeElement?.id === 'folder' \
+        && document.getElementById('err').hidden && document.getElementById('fb').hidden";
+    assert_eq!(c.eval(form), Ok(json!(true)));
+    // Folder's text is selected, so the typed folder replaces it.
+    c.type_text(&dir_b.path().to_string_lossy());
+    c.press(client_rig::ENTER);
+
+    let root = dir_b.path().canonicalize()?;
+    let mut started = None;
+    until("B's row", || {
+        started = s.workspaces()?.into_iter().find(|w| {
+            w["path"]
+                .as_str()
+                .and_then(|p| Path::new(p).canonicalize().ok())
+                .is_some_and(|p| p == root)
+        });
+        Ok(started.is_some())
+    })?;
+    let row = started.expect("the row");
+    let _stop = Stop(row["pid"].as_u64().expect("a pid"));
+    let url_b = row["url"].as_str().expect("a url").to_string();
+    let b = dir_b
+        .path()
+        .file_name()
+        .expect("a name")
+        .to_string_lossy()
+        .into_owned();
+    let kept = format!(
+        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
+            const a = fs.find(f => f.src.startsWith({url_a:?}));
+            const b = fs.find(f => f.src.startsWith({url_b:?}));
+            return !document.getElementById('stage').hidden
+                && !!a?.classList.contains('off') && !!b && !b.classList.contains('off')
+                && document.querySelector('#navp .nr.cur')?.textContent === {b:?}; }})()"
+    );
+    c.wait("B shows, and A keeps its frame", &kept, || {});
+    in_frame(&c, &url_b, "B's framed shell", PAINTED)?;
+    assert!(s.record(&url_a)?.is_some(), "A still runs");
+    assert_eq!(c.eval_in_frame(&url_a, PAINTED), Ok(json!(true)));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

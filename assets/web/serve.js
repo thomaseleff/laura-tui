@@ -128,6 +128,16 @@ function showList() {
   load();
 }
 
+// A request to start a workspace (`+`, or New workspace… in a frame): the start form, ready for
+// a folder, with no error or folder browser of the last start.
+function showStart() {
+  showList();
+  $("err").hidden = true;
+  browse(false);
+  $("folder").focus();
+  $("folder").select();
+}
+
 const isShown = f => !f.classList.contains("off") && !$("stage").hidden;
 
 // Tell a framed workspace whether the user sees it: only the shown one counts as a visit. A frame
@@ -162,7 +172,7 @@ addEventListener("message", e => {
     url = new URL(e.data?.open);
   } catch {}
   if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
-  if (url.origin === location.origin) showList();
+  if (url.origin === location.origin) showStart();
   else showWorkspace(e.data.open);
 });
 
@@ -245,6 +255,7 @@ function paintNav() {
 }
 
 $("home").onclick = showList;
+$("new").onclick = showStart;
 $("wstab").onclick = e => {
   if (sideNav === "pinned") return;
   // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
