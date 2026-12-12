@@ -350,11 +350,15 @@ fn enter_in_the_folder_field_starts_the_workspace() -> Result<()> {
     Ok(())
 }
 
-/// The Laura server's page in Chrome, once it lists `n` workspaces.
+/// The Laura server's page in Chrome, once it shows its first list with `n` workspaces: `#rows`
+/// holds a row, the empty list's or a workspace's, only after the page paints a list.
 fn page_with(s: &Server, chrome: &Path, n: usize) -> client_rig::Client {
     let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
     let c = client_rig::Client::launch(chrome, &url, || {});
-    let rows = format!("document.querySelectorAll('#rows .sv-open').length === {n}");
+    let rows = format!(
+        "document.querySelector('#rows li') !== null \
+         && document.querySelectorAll('#rows .sv-open').length === {n}"
+    );
     c.wait("the list", &rows, || {});
     c
 }
