@@ -72,6 +72,7 @@ function showWorkspace(url) {
   }
   for (const g of frames.values()) g.classList.toggle("off", g !== f);
   $("stage").hidden = false;
+  frames.forEach(tell);
   paintTab(f);
   f.focus();
 }
@@ -79,9 +80,16 @@ function showWorkspace(url) {
 function showList() {
   for (const f of frames.values()) f.classList.add("off");
   $("stage").hidden = true;
+  frames.forEach(tell);
   paintTab(null);
   load();
 }
+
+const isShown = f => !f.classList.contains("off") && !$("stage").hidden;
+
+// Tell a framed workspace whether the user sees it: only the shown one counts as a visit. A frame
+// that has not loaded yet drops the message, and learns at its first tab title.
+const tell = f => f.contentWindow?.postMessage({ shown: isShown(f) }, new URL(f.src).origin);
 
 // The browser tab: the shown workspace's title and icon, as the workspace sent them, or the list's.
 const tabIcon = document.querySelector("link[rel=icon]");
@@ -99,7 +107,9 @@ addEventListener("message", e => {
   if (typeof e.data?.title === "string") {
     const icon = e.data.icon;
     f.tab = { title: e.data.title, icon: typeof icon === "string" && icon.startsWith("data:image/svg+xml,") ? icon : undefined };
-    if (!f.classList.contains("off") && !$("stage").hidden) paintTab(f);
+    if (isShown(f)) paintTab(f);
+    // The frame now knows the Laura server, so it takes the answer.
+    tell(f);
     return;
   }
   let url = null;

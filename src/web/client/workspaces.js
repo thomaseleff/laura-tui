@@ -3,7 +3,7 @@
 
 import { $, draft, layout, on, ui } from "./state.js";
 import { followFocus } from "./panes.js";
-import { paintHint } from "./bottom.js";
+import { paintHint, visit } from "./bottom.js";
 import { paintSelector } from "./selector.js";
 import { connect, server, spaces, strings } from "./main.js";
 
@@ -13,6 +13,18 @@ export let leaving = false;
 // In a frame on the Laura server's page, which adds `framed` to the URL: the page shows the other
 // workspaces, so the top bar has no logo and no menu.
 export const framed = new URLSearchParams(location.search).has("framed");
+
+// Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
+// the page builds is the shown one.
+export let shown = true;
+
+addEventListener("message", e => {
+  if (e.source !== parent || !server || e.origin !== new URL(server).origin) return;
+  if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
+  shown = e.data.shown;
+  // Back to a kept frame: a visit, as for a browser tab that shows again.
+  if (shown) visit();
+});
 
 // Load another workspace, or the Laura server's page, in this tab; `tab` opens a new tab. The
 // workspace that the user leaves keeps running. The browser asks before it leaves only while a

@@ -6,6 +6,7 @@ import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
 import { latestSay } from "./history.js";
+import { shown } from "./workspaces.js";
 
 const hintEl = $("hint"), noticeEl = $("notice");
 let notice = "", noticeTimer = 0, noticePane;
@@ -98,8 +99,9 @@ addEventListener("focus", () => {
   visit();
 });
 
-// A visit to this workspace, which the workspace switcher and the Laura server list first.
-export const visit = () => document.visibilityState === "visible" && send({ visit: true });
+// A visit to this workspace, which the workspace switcher and the Laura server list first. A frame
+// that the Laura server's page hides stays visible to the browser, so `shown` counts too.
+export const visit = () => document.visibilityState === "visible" && shown && send({ visit: true });
 
 document.addEventListener("visibilitychange", visit);
 

@@ -371,7 +371,7 @@ fn open_shows_the_workspace_in_a_frame_on_the_page() -> Result<()> {
 }
 
 /// #354: a pick in the pane selector of a framed workspace shows the other workspace on the page,
-/// and the first workspace's frame stays.
+/// and the first workspace's frame stays. Only the shown frame counts as a visit.
 #[test]
 fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
     let Some((chrome, _one)) = browser_rig::chrome() else {
@@ -401,6 +401,40 @@ fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
     );
     c.wait("the other workspace's frame", &shown, || {});
     in_frame(&c, &url_b, "the other framed shell", PAINTED)?;
+    let first = |url: &str| -> Result<bool> { Ok(s.workspaces()?[0]["url"] == url) };
+    until("B first on the Laura server", || first(&url_b))?;
+
+    // The user comes back to the browser tab: each frame sees `visibilitychange`, but only B shows.
+    let visited = |s: &Server| -> Result<Value> {
+        Ok(s.record(&url_a)?.expect("A's row")["visited"].clone())
+    };
+    let before = visited(&s)?;
+    let fire = "document.dispatchEvent(new Event('visibilitychange')), true";
+    assert_eq!(c.eval_in_frame(&url_a, fire), Ok(json!(true)));
+    // Two resizes: A's frame sends its size after the visit, and Laura writes A's record in the
+    // turn that read the visit, before the turn that answers the second size.
+    let cols = "getComputedStyle(document.getElementById('p0')).getPropertyValue('--w')";
+    for width in [1000, 1100] {
+        let was = c.eval_in_frame(&url_a, cols).map_err(anyhow::Error::msg)?;
+        c.resize(width, 700);
+        let moved = format!("{cols} !== {was}");
+        in_frame(&c, &url_a, "A's layout at the new size", &moved)?;
+    }
+    assert_eq!(visited(&s)?, before, "the hidden frame visited A");
+
+    // Back to A's kept frame: A's visit moves A first.
+    c.press(client_rig::CTRL_P);
+    in_frame(&c, &url_b, "B's pane selector", open)?;
+    c.type_text(&dir_a.path().file_name().expect("a name").to_string_lossy());
+    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_a:?}");
+    in_frame(&c, &url_b, "A's row", &row)?;
+    c.press(client_rig::ENTER);
+    let back = format!(
+        "[...document.querySelectorAll('#stage iframe')].filter(f => !f.classList.contains('off'))\
+         .map(f => f.src).join().startsWith({url_a:?})"
+    );
+    c.wait("A's kept frame", &back, || {});
+    until("A first on the Laura server", || first(&url_a))?;
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
