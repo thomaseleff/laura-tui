@@ -8,7 +8,7 @@ clipboard = { max-threads = 1 }
 
 # The crates whose tests start Laura's browser (`chrome()`). CI picks them with `group(chrome)`.
 [[profile.default.overrides]]
-filter = 'binary(=browser) | binary(=browser_agent) | binary(=browser_input) | binary(=browser_threads) | binary(=client) | (binary(=serve) & test(=enter_in_the_folder_field_starts_the_workspace))'
+filter = 'binary(=browser) | binary(=browser_agent) | binary(=browser_input) | binary(=browser_threads) | binary(=client) | (binary(=serve) & (test(=enter_in_the_folder_field_starts_the_workspace) | test(=open_shows_the_workspace_in_a_frame_on_the_page) | test(=a_pick_in_a_frame_shows_the_other_workspace_on_the_page) | test(=a_framed_workspace_that_waits_shows_the_wait_on_the_browser_tab) | test(=a_workspace_that_ends_in_a_hidden_frame_leaves_the_shown_one)))'
 test-group = 'chrome'
 
 [[profile.default.overrides]]

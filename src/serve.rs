@@ -57,6 +57,14 @@ pub(crate) fn running() -> Option<String> {
     server_version(port).map(|_| url(port, &token))
 }
 
+/// The Laura server's origin, when a Laura server runs: the one page besides a workspace's own
+/// that may frame the workspace. Read at each load, so a workspace that started before the Laura
+/// server can be framed too.
+pub(crate) fn origin() -> Option<String> {
+    let (port, _) = state()?;
+    server_version(port).map(|_| format!("http://127.0.0.1:{port}"))
+}
+
 /// The version of the Laura server on `port`, or `None` when no Laura server answers there: each
 /// response of one has the version.
 /// shortcut: a program that copies the header passes, sign the answer if this matters.
@@ -233,19 +241,18 @@ fn quit(port: u16, token: &str) -> Result<()> {
     Ok(())
 }
 
-/// One response. Every response carries the version, and none carries
+/// One response with the policy `csp`. Every response carries the version, and none carries
 /// `Access-Control-Allow-Origin`: no other site's page reads a response.
-fn reply(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8], extra: &str) -> Result<()> {
+fn reply(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8], csp: &str) -> Result<()> {
     tracing::debug!(status, bytes = body.len(), "reply");
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
          X-Laura-Version: {VERSION}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: {}\r\n\
-         Content-Security-Policy: {}\r\n{extra}Connection: close\r\n\r\n",
+         Content-Security-Policy: {csp}\r\nConnection: close\r\n\r\n",
         body.len(),
         http::REFERRER_POLICY,
-        http::CSP,
     )?;
     stream.write_all(body)?;
     Ok(())
@@ -257,7 +264,7 @@ fn text(stream: &mut TcpStream, status: &str, body: &str) -> Result<()> {
         status,
         "text/plain; charset=utf-8",
         body.as_bytes(),
-        "",
+        &http::CSP,
     )
 }
 
@@ -267,7 +274,7 @@ fn json_reply(stream: &mut TcpStream, v: &Value) -> Result<()> {
         "200 OK",
         "application/json",
         v.to_string().as_bytes(),
-        "",
+        &http::CSP,
     )
 }
 
@@ -310,8 +317,12 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
     let path = req.path.as_str();
     match (req.method.as_str(), path) {
         // The page holds no workspace: it asks `/workspaces`, and shows how to start Laura on 401.
-        ("GET", "/") => reply(&mut stream, "200 OK", page, PAGE, ""),
-        ("GET", "/serve.js") => reply(&mut stream, "200 OK", "text/javascript", SCRIPT, ""),
+        // The page shows a workspace in a frame: any workspace's port.
+        ("GET", "/") => {
+            let csp = http::csp("http://127.0.0.1:*", "'none'");
+            reply(&mut stream, "200 OK", page, PAGE, &csp)
+        }
+        ("GET", "/serve.js") => reply(&mut stream, "200 OK", "text/javascript", SCRIPT, &http::CSP),
         (
             "GET",
             "/style.css"
@@ -363,7 +374,7 @@ fn read_req(stream: &mut TcpStream) -> Result<Option<Req>> {
 /// One of the web app's files that the Laura server's page shares.
 fn asset(stream: &mut TcpStream, path: &str) -> Result<()> {
     match web::ASSETS.iter().find(|(p, ..)| *p == path) {
-        Some((_, mime, body)) => reply(stream, "200 OK", mime, body, ""),
+        Some((_, mime, body)) => reply(stream, "200 OK", mime, body, &http::CSP),
         None => text(stream, "404 Not Found", ""),
     }
 }

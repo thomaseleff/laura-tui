@@ -3,20 +3,38 @@
 
 import { $, draft, layout, on, ui } from "./state.js";
 import { followFocus } from "./panes.js";
-import { paintHint } from "./bottom.js";
+import { paintHint, visit } from "./bottom.js";
 import { paintSelector } from "./selector.js";
 import { connect, server, spaces, strings } from "./main.js";
 
 // Set by a switch to another workspace, which skips the leave question.
 export let leaving = false;
 
+// In a frame on the Laura server's page, which adds `framed` to the URL: the page shows the other
+// workspaces, so the top bar has no logo and no menu.
+export const framed = new URLSearchParams(location.search).has("framed");
+
+// Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
+// the page builds is the shown one.
+export let shown = true;
+
+addEventListener("message", e => {
+  if (e.source !== parent || !server || e.origin !== new URL(server).origin) return;
+  if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
+  shown = e.data.shown;
+  // Back to a kept frame: a visit, as for a browser tab that shows again.
+  if (shown) visit();
+});
+
 // Load another workspace, or the Laura server's page, in this tab; `tab` opens a new tab. The
 // workspace that the user leaves keeps running. The browser asks before it leaves only while a
 // comment box is open, so the comment is not lost. `<base target="_blank">` would open a new tab.
+// In a frame, the Laura server's page shows the workspace, or its list for its own URL.
 export function go(url, tab) {
   // The user leaves for another workspace.
   if (ui.press) ui.press.acted = true;
   if (tab) return window.open(url, "_blank");
+  if (framed && server) return parent.postMessage({ open: url }, new URL(server).origin);
   leaving = !draft();
   location.assign(url);
 }
@@ -42,11 +60,13 @@ fetch(plainIcon).then(r => r.text()).then(svg => {
 }).catch(() => {});  // without the badged icon, the tab keeps the plain icon
 
 // The browser tab: the session label, or the folder name before the agent sets one, and the
-// badged icon while the agent waits for the user.
+// badged icon while the agent waits for the user. In a frame, the Laura server's page owns the
+// browser tab, and shows these for the workspace that it shows.
 export function paintTitle() {
   document.title = `Laura · ${$("wlabel").textContent}`;
   const href = layout?.waiting && waitIcon || plainIcon;
   if (icon.href !== href) icon.href = href;  // the same href again makes the browser fetch the icon again
+  if (framed && server) parent.postMessage({ title: document.title, icon: href }, new URL(server).origin);
 }
 
 // The workspace switcher: the session label and the folder, or the folder name in grey before the
@@ -57,7 +77,7 @@ export function paintSwitcher() {
   paintTitle();
   $("wlabel").classList.toggle("fallback", !title);
   $("wroot").textContent = title ? root : "";
-  const menu = spaces.length > 1 || !!server;
+  const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
   $("wwait").hidden = !spaces.some(w => !w.current && w.waiting);
   if (menu) $("wsw").dataset.tip = "Switch workspace";
@@ -76,6 +96,8 @@ export function paintSwitcher() {
   else if (!$("menu").hidden) paintMenu();
   if (on("selector")) paintSelector();
 }
+
+$("brand").hidden = framed;
 
 // A middle click opens a new tab through the `href`.
 $("brand").onclick = e => {

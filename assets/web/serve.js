@@ -43,8 +43,85 @@ async function load() {
   if (text === sent) return;
   sent = text;
   list = JSON.parse(text);
+  // Only a workspace that left the list: a workspace that started after this list was read is not
+  // in it yet.
+  for (const [url, f] of frames) {
+    if (known?.has(url) && !list.some(r => r.url === url)) (f.remove(), frames.delete(url));
+  }
+  if (![...frames.values()].some(f => !f.classList.contains("off"))) {
+    $("stage").hidden = true;
+    paintTab(null);
+  }
   paintList();
 }
+
+// Each workspace that the page showed, in its own frame. A hidden frame stays live, so the user
+// comes back to the workspace as they left it.
+const frames = new Map();
+
+function showWorkspace(url) {
+  let f = frames.get(url);
+  if (!f) {
+    f = el("iframe");
+    const src = new URL(url);
+    src.searchParams.set("framed", "1");
+    f.src = src.href;
+    f.allow = "clipboard-read; clipboard-write";
+    frames.set(url, f);
+    $("stage").append(f);
+  }
+  for (const g of frames.values()) g.classList.toggle("off", g !== f);
+  $("stage").hidden = false;
+  frames.forEach(tell);
+  paintTab(f);
+  f.focus();
+}
+
+function showList() {
+  for (const f of frames.values()) f.classList.add("off");
+  $("stage").hidden = true;
+  frames.forEach(tell);
+  paintTab(null);
+  load();
+}
+
+const isShown = f => !f.classList.contains("off") && !$("stage").hidden;
+
+// Tell a framed workspace whether the user sees it: only the shown one counts as a visit. A frame
+// that has not loaded yet drops the message, and learns at its first tab title.
+const tell = f => f.contentWindow?.postMessage({ shown: isShown(f) }, new URL(f.src).origin);
+
+// The browser tab: the shown workspace's title and icon, as the workspace sent them, or the list's.
+const tabIcon = document.querySelector("link[rel=icon]");
+function paintTab(f) {
+  document.title = f?.tab?.title ?? "Laura · Workspaces";
+  const href = f?.tab?.icon ?? "favicon.svg";
+  if (tabIcon.getAttribute("href") !== href) tabIcon.href = href;
+}
+
+// From a framed workspace: its tab's title and icon, or a move to another workspace or to this
+// page's own URL for the list.
+addEventListener("message", e => {
+  const f = [...frames.values()].find(f => f.contentWindow === e.source);
+  if (!f) return;
+  if (typeof e.data?.title === "string") {
+    const icon = e.data.icon;
+    f.tab = { title: e.data.title, icon: typeof icon === "string" && icon.startsWith("data:image/svg+xml,") ? icon : undefined };
+    if (isShown(f)) paintTab(f);
+    // The frame now knows the Laura server, so it takes the answer.
+    tell(f);
+    return;
+  }
+  // A hidden frame moves nothing, such as its workspace's end: the list's refresh removes its frame.
+  if (!isShown(f)) return;
+  let url = null;
+  try {
+    url = new URL(e.data?.open);
+  } catch {}
+  if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
+  if (url.origin === location.origin) showList();
+  else showWorkspace(e.data.open);
+});
 
 function paintList() {
   const rows = list.map(r => {
@@ -54,7 +131,7 @@ function paintList() {
     const open = el("span", "sv-open");
     const here = el("button", "btn", "Open"), tab = el("button", "btn", "↗");
     tab.ariaLabel = tab.dataset.tip = "Open in a new tab";
-    here.onclick = () => location.assign(r.url);
+    here.onclick = () => showWorkspace(r.url);
     tab.onclick = () => window.open(r.url, "_blank", "noopener");
     open.append(here, tab);
     li.append(el("span", r.waiting ? "sv-dot w" : "sv-dot"), names);
@@ -151,13 +228,13 @@ $("start").onsubmit = async e => {
   } catch {
     res = null;
   }
+  $("go").disabled = false;
+  $("go").textContent = "Start workspace";
   if (res?.ok) {
     store.set("laura-folder", folder);
     store.set("laura-program", program() || "shell");
-    return location.assign((await res.json()).url);
+    return showWorkspace((await res.json()).url);
   }
-  $("go").disabled = false;
-  $("go").textContent = "Start workspace";
   if (!res || res.status === 401) return load();
   // The headline, then Laura's error (paths, program output) behind Show the error.
   const [head, ...rest] = (await res.text()).split("\n");
