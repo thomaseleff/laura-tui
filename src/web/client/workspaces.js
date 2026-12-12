@@ -10,8 +10,8 @@ import { connect, server, spaces, strings } from "./main.js";
 // Set by a switch to another workspace, which skips the leave question.
 export let leaving = false;
 
-// In a frame on the Laura server's page, which adds `framed` to the URL: the page shows the other
-// workspaces, so the top bar has no logo and no menu.
+// In a frame on the Laura server's page, which adds `framed` to the URL: the page's rail and side
+// nav show the other workspaces and their waits, so the top bar has no logo, no menu and no dot.
 export const framed = new URLSearchParams(location.search).has("framed");
 
 // Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
@@ -22,8 +22,13 @@ addEventListener("message", e => {
   if (e.source !== parent || !server || e.origin !== new URL(server).origin) return;
   if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
   shown = e.data.shown;
-  // Back to a kept frame: a visit, as for a browser tab that shows again.
-  if (shown) visit();
+  if (!shown) return;
+  // Back to a kept frame: the view back from the tab that took it (#359), or a visit, as for a
+  // browser tab that shows again. Only a change to shown: a frame that stays shown leaves the
+  // view to the other tab. **Use this tab** shows when a newer view, in another tab, took this
+  // workspace.
+  if (!$("overlay").hidden && !$("continue").hidden) useThisTab();
+  else visit();
 });
 
 // Load another workspace, or the Laura server's page, in this tab; `tab` opens a new tab. The
@@ -79,7 +84,7 @@ export function paintSwitcher() {
   $("wroot").textContent = title ? root : "";
   const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
-  $("wwait").hidden = !spaces.some(w => !w.current && w.waiting);
+  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.waiting);
   if (menu) $("wsw").dataset.tip = "Switch workspace";
   else delete $("wsw").dataset.tip;
   // With a Laura server, the brand opens its page; with no `href`, the brand is plain text.
@@ -186,9 +191,11 @@ export function showOverlay(text, button) {
   document.activeElement?.blur();
 }
 
-$("continue").addEventListener("click", () => {
+function useThisTab() {
   $("overlay").hidden = true;
   connect();
-});
+}
+
+$("continue").addEventListener("click", useThisTab);
 
 $("showws").addEventListener("click", () => go(server));

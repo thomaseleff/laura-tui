@@ -1,22 +1,17 @@
 //! The Laura server (#94): `laura --serve` through its HTTP routes, as the Laura server's page
 //! drives it, and the records that each workspace writes. Each test keeps Laura's data in its own
-//! home folder, so the tests' workspaces and Laura servers stay apart. Five tests drive the page
-//! itself in Chrome (`enter_in_the_folder_field_starts_the_workspace` and the four that show a
-//! workspace in a frame), in nextest's `chrome` group.
+//! home folder, so the tests' workspaces and Laura servers stay apart. The tests of the page in
+//! Chrome are in `tests/serve_page.rs`.
 
-#[path = "common/browser.rs"]
-#[allow(dead_code)] // each browser test crate uses part of the browser rig
-mod browser_rig;
-#[path = "common/client.rs"]
-#[allow(dead_code)] // this crate drives only the Laura server's page
-mod client_rig;
 mod common;
 #[path = "common/web.rs"]
 #[allow(dead_code)] // each test crate uses part of the rig
 mod rig;
+#[path = "common/serve.rs"]
+#[allow(dead_code)] // each crate uses part of the Laura server's rig
+mod serve_rig;
 
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,143 +22,7 @@ use serde_json::{Value, json};
 use tungstenite::Message;
 
 use rig::*;
-
-/// One request; the raw response. `headers`: each line ends in `\r\n`.
-fn http(port: u16, method: &str, path: &str, headers: &str, body: &str) -> Result<String> {
-    let mut s = TcpStream::connect(("127.0.0.1", port))?;
-    write!(
-        s,
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n{headers}Content-Length: {}\r\n\r\n{body}",
-        body.len()
-    )?;
-    let mut resp = vec![];
-    s.read_to_end(&mut resp)?;
-    Ok(String::from_utf8_lossy(&resp).into_owned())
-}
-
-fn status(resp: &str) -> &str {
-    resp.lines().next().unwrap_or("")
-}
-
-fn body(resp: &str) -> &str {
-    resp.split_once("\r\n\r\n").map_or("", |(_, b)| b)
-}
-
-/// A fresh folder below the tests' own temp folder.
-fn temp() -> Result<tempfile::TempDir> {
-    Ok(tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?)
-}
-
-/// A `laura --serve` with its own home folder.
-struct Server {
-    child: Kill,
-    port: u16,
-    token: String,
-    home: tempfile::TempDir,
-}
-
-impl Server {
-    fn start() -> Result<Server> {
-        let home = temp()?;
-        Server::start_in(home)
-    }
-
-    fn start_in(home: tempfile::TempDir) -> Result<Server> {
-        let args = ["--serve", "--port", "0"];
-        let (child, url) = laura_start(home.path(), &args, Some(home.path()))?;
-        let (port, token) = port_token(&url);
-        Ok(Server {
-            child,
-            port,
-            token,
-            home,
-        })
-    }
-
-    /// The headers of the Laura server's own page: the key and the page's origin.
-    fn headers(&self) -> String {
-        format!(
-            "X-Laura-Key: {}\r\nOrigin: http://127.0.0.1:{}\r\n",
-            self.token, self.port
-        )
-    }
-
-    fn get(&self, path: &str) -> Result<String> {
-        http(self.port, "GET", path, &self.headers(), "")
-    }
-
-    fn post(&self, path: &str, body: Value) -> Result<String> {
-        http(self.port, "POST", path, &self.headers(), &body.to_string())
-    }
-
-    fn workspaces(&self) -> Result<Vec<Value>> {
-        let resp = self.get("/workspaces")?;
-        assert_eq!(status(&resp), "HTTP/1.1 200 OK", "{resp}");
-        Ok(serde_json::from_str(body(&resp))?)
-    }
-
-    /// A workspace with the shell in `dir`, in the Laura server's home folder.
-    fn workspace(&self, dir: &Path) -> Result<(Kill, String)> {
-        Ok(laura_start(
-            dir,
-            &["--web", "--", PROGRAM],
-            Some(self.home.path()),
-        )?)
-    }
-
-    /// Start a workspace with the shell in `dir` through `POST /new`: its URL.
-    fn new_workspace(&self, dir: &Path) -> Result<(Stop, String)> {
-        let resp = self.post("/new", json!({"folder": dir, "program": PROGRAM}))?;
-        assert_eq!(status(&resp), "HTTP/1.1 200 OK", "{resp}");
-        let url = serde_json::from_str::<Value>(body(&resp))?["url"]
-            .as_str()
-            .expect("a URL")
-            .to_string();
-        let record = self.record(&url)?.expect("the workspace's record");
-        Ok((Stop(record["pid"].as_u64().expect("a pid")), url))
-    }
-
-    /// The row of the workspace at `url`.
-    fn record(&self, url: &str) -> Result<Option<Value>> {
-        Ok(self.workspaces()?.into_iter().find(|w| w["url"] == url))
-    }
-}
-
-/// Ends the workspace that the Laura server started, also when an assert fails.
-struct Stop(u64);
-
-impl Drop for Stop {
-    fn drop(&mut self) {
-        let pid = self.0.to_string();
-        let mut kill = if cfg!(windows) {
-            let mut c = std::process::Command::new("taskkill");
-            c.args(["/F", "/T", "/PID", &pid]);
-            c
-        } else {
-            let mut c = std::process::Command::new("kill");
-            c.args(["-9", &pid]);
-            c
-        };
-        let _ = kill.output();
-    }
-}
-
-/// Wait until `done` holds; fail after [`common::DEADLINE`].
-fn until(what: &str, mut done: impl FnMut() -> Result<bool>) -> Result<()> {
-    let start = Instant::now();
-    while !done()? {
-        assert!(start.elapsed() < common::DEADLINE, "timed out: {what}");
-        thread::sleep(Duration::from_millis(50));
-    }
-    Ok(())
-}
-
-/// A view of the workspace at `url`, as a browser tab opens it.
-fn view(url: &str) -> Result<Ws> {
-    let (port, token) = port_token(url);
-    let origin = format!("http://127.0.0.1:{port}");
-    Ok(connect_to(port, Some(&token), Some(&origin))?)
-}
+use serve_rig::*;
 
 #[test]
 fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
@@ -192,6 +51,15 @@ fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
     assert_eq!(body(&first), body(&page), "{first}");
     let wrong = http(s.port, "GET", "/workspaces", "X-Laura-Key: nope\r\n", "")?;
     assert_eq!(status(&wrong), "HTTP/1.1 401 Unauthorized", "{wrong}");
+    // The page's events take the key in the query: `EventSource` sends no header.
+    let events = http(s.port, "GET", "/events", &s.headers(), "")?;
+    assert_eq!(status(&events), "HTTP/1.1 401 Unauthorized", "{events}");
+    let events_wrong = http(s.port, "GET", "/events?t=nope", "", "")?;
+    assert_eq!(
+        status(&events_wrong),
+        "HTTP/1.1 401 Unauthorized",
+        "{events_wrong}"
+    );
     // A browser sends a cookie to every 127.0.0.1 port, so a cookie is no key.
     let cookie = format!("Cookie: laura_serve_{}={}\r\n", s.port, s.token);
     let cookie = http(s.port, "GET", "/workspaces", &cookie, "")?;
@@ -217,7 +85,17 @@ fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
 
     let version = format!("X-Laura-Version: {}\r\n", env!("CARGO_PKG_VERSION"));
     for resp in [
-        &none, &page, &first, &wrong, &cookie, &list, &new, &quit, &script,
+        &none,
+        &page,
+        &first,
+        &wrong,
+        &events,
+        &events_wrong,
+        &cookie,
+        &list,
+        &new,
+        &quit,
+        &script,
     ] {
         assert!(resp.contains(&version), "{resp}");
         assert!(!resp.contains("Set-Cookie"), "{resp}");
@@ -243,11 +121,15 @@ fn the_laura_server_shows_the_laura_logo() -> Result<()> {
     assert_eq!(status(&old), "HTTP/1.1 404 Not Found", "{old}");
     let page = http(s.port, "GET", "/", "", "")?;
     assert!(page.contains("<link rel=\"icon\" href=\"favicon.svg\" type=\"image/svg+xml\">"));
-    assert!(page.contains("src=\"logo.svg\" alt=\"Laura\" width=\"17\" height=\"17\""));
-    // The top bar shows the logo, then "Workspaces", with no "/" between them.
-    let css = http(s.port, "GET", "/style.css", "", "")?;
-    assert!(body(&css).contains(".crumb"), "{css}");
-    assert!(!body(&css).contains("content: \"/\""), "{css}");
+    // The rail's first button is the logo, which shows the Laura server's own page.
+    assert!(
+        page.contains(
+            "<button class=\"rl brand\" id=\"home\" title=\"The Laura server\">\
+             <img src=\"logo.svg\" alt=\"Laura\" width=\"20\" height=\"20\"></button>"
+        ),
+        "{page}"
+    );
+    assert!(!page.contains("id=\"top\""), "{page}");
     Ok(())
 }
 
@@ -275,263 +157,6 @@ fn a_workspace_shows_in_the_list_until_it_ends() -> Result<()> {
     // A workspace that ends with no time to delete its record: the row goes too.
     drop(ws);
     until("the row goes", || Ok(s.record(&url)?.is_none()))
-}
-
-/// #323: `Enter` in Folder submits the start form, as a click on Start workspace does.
-#[test]
-fn enter_in_the_folder_field_starts_the_workspace() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let dir = temp()?;
-    let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
-    // The Laura server serves the page on its own threads: the test has nothing to pump.
-    let c = client_rig::Client::launch(&chrome, &url, || {});
-    c.wait(
-        "the start form",
-        "!document.getElementById('signed').hidden",
-        || {},
-    );
-    c.eval(
-        "{ document.querySelector('[name=prog][value=cmd]').click(); \
-         const cmd = document.getElementById('cmd'); cmd.focus(); cmd.select() }",
-    )
-    .map_err(anyhow::Error::msg)?;
-    c.type_text(PROGRAM);
-    c.eval("{ const f = document.getElementById('folder'); f.focus(); f.select() }")
-        .map_err(anyhow::Error::msg)?;
-    c.type_text(&dir.path().to_string_lossy());
-    c.press(client_rig::ENTER);
-
-    let root = dir.path().canonicalize()?;
-    let mut started = None;
-    until("the new workspace's row", || {
-        started = s.workspaces()?.into_iter().find(|w| {
-            w["path"]
-                .as_str()
-                .and_then(|p| Path::new(p).canonicalize().ok())
-                .is_some_and(|p| p == root)
-        });
-        Ok(started.is_some())
-    })?;
-    let row = started.expect("the row");
-    let _stop = Stop(row["pid"].as_u64().expect("a pid"));
-    assert_eq!(row["program"], PROGRAM, "{row}");
-    Ok(())
-}
-
-/// The Laura server's page in Chrome, once it lists `n` workspaces.
-fn page_with(s: &Server, chrome: &Path, n: usize) -> client_rig::Client {
-    let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
-    let c = client_rig::Client::launch(chrome, &url, || {});
-    let rows = format!("document.querySelectorAll('#rows .sv-open').length === {n}");
-    c.wait("the list", &rows, || {});
-    c
-}
-
-/// Click **Open** in the row of the workspace in `dir`.
-fn open_row(c: &client_rig::Client, dir: &Path) {
-    let name = dir.file_name().expect("a name").to_string_lossy();
-    let js = format!(
-        "[...document.querySelectorAll('#rows li')].find(li => li.textContent.includes({name:?}))\
-         .querySelector('.sv-open .btn').click()"
-    );
-    c.eval(&js).expect("the row");
-}
-
-/// Wait until `js` is true in the frame of the workspace at `url`.
-fn in_frame(c: &client_rig::Client, url: &str, what: &str, js: &str) -> Result<()> {
-    until(what, || Ok(c.eval_in_frame(url, js) == Ok(json!(true))))
-}
-
-/// The framed web app that paints its shell.
-const PAINTED: &str = "document.getElementById('p0') !== null \
-    && document.getElementById('wlabel').textContent !== ''";
-
-/// #354: **Open** shows the workspace in a frame on the page, with no Laura logo in its top bar.
-#[test]
-fn open_shows_the_workspace_in_a_frame_on_the_page() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let dir = temp()?;
-    let (_ws, url) = s.workspace(dir.path())?;
-    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
-    let c = page_with(&s, &chrome, 1);
-    open_row(&c, dir.path());
-    in_frame(&c, &url, "the framed shell", PAINTED)?;
-    let brand = "!document.getElementById('brand').checkVisibility()";
-    assert_eq!(c.eval_in_frame(&url, brand), Ok(json!(true)));
-    let stage = "!document.getElementById('stage').hidden";
-    assert_eq!(c.eval(stage), Ok(json!(true)));
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #354: a pick in the pane selector of a framed workspace shows the other workspace on the page,
-/// and the first workspace's frame stays. Only the shown frame counts as a visit.
-#[test]
-fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let (dir_a, dir_b) = (temp()?, temp()?);
-    let (_a, url_a) = s.workspace(dir_a.path())?;
-    let (_b, url_b) = s.workspace(dir_b.path())?;
-    until("both rows", || Ok(s.workspaces()?.len() == 2))?;
-    let c = page_with(&s, &chrome, 2);
-    open_row(&c, dir_a.path());
-    in_frame(&c, &url_a, "the framed shell", PAINTED)?;
-    c.press(client_rig::CTRL_P);
-    let open = "!document.getElementById('popup').hidden";
-    in_frame(&c, &url_a, "the pane selector", open)?;
-    let name = dir_b.path().file_name().expect("a name").to_string_lossy();
-    c.type_text(&name);
-    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_b:?}");
-    in_frame(&c, &url_a, "the other workspace's row", &row)?;
-    c.press(client_rig::ENTER);
-    let shown = format!(
-        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
-            const on = fs.filter(f => !f.classList.contains('off')).map(f => f.src);
-            return on.length === 1 && on[0].startsWith({url_b:?})
-                && fs.some(f => f.src.startsWith({url_a:?})); }})()"
-    );
-    c.wait("the other workspace's frame", &shown, || {});
-    in_frame(&c, &url_b, "the other framed shell", PAINTED)?;
-    let first = |url: &str| -> Result<bool> { Ok(s.workspaces()?[0]["url"] == url) };
-    until("B first on the Laura server", || first(&url_b))?;
-
-    // The user comes back to the browser tab: each frame sees `visibilitychange`, but only B shows.
-    let visited = |s: &Server| -> Result<Value> {
-        Ok(s.record(&url_a)?.expect("A's row")["visited"].clone())
-    };
-    let before = visited(&s)?;
-    let fire = "document.dispatchEvent(new Event('visibilitychange')), true";
-    assert_eq!(c.eval_in_frame(&url_a, fire), Ok(json!(true)));
-    // Two resizes: A's frame sends its size after the visit, and Laura writes A's record in the
-    // turn that read the visit, before the turn that answers the second size.
-    let cols = "getComputedStyle(document.getElementById('p0')).getPropertyValue('--w')";
-    for width in [1000, 1100] {
-        let was = c.eval_in_frame(&url_a, cols).map_err(anyhow::Error::msg)?;
-        c.resize(width, 700);
-        let moved = format!("{cols} !== {was}");
-        in_frame(&c, &url_a, "A's layout at the new size", &moved)?;
-    }
-    assert_eq!(visited(&s)?, before, "the hidden frame visited A");
-
-    // Back to A's kept frame: A's visit moves A first.
-    c.press(client_rig::CTRL_P);
-    in_frame(&c, &url_b, "B's pane selector", open)?;
-    c.type_text(&dir_a.path().file_name().expect("a name").to_string_lossy());
-    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_a:?}");
-    in_frame(&c, &url_b, "A's row", &row)?;
-    c.press(client_rig::ENTER);
-    let back = format!(
-        "[...document.querySelectorAll('#stage iframe')].filter(f => !f.classList.contains('off'))\
-         .map(f => f.src).join().startsWith({url_a:?})"
-    );
-    c.wait("A's kept frame", &back, || {});
-    until("A first on the Laura server", || first(&url_a))?;
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #354: the browser tab shows the framed workspace's title, and its amber dot while it waits; the
-/// list brings back the page's own.
-#[cfg(unix)] // the shell rings the bell only on unix
-#[test]
-fn a_framed_workspace_that_waits_shows_the_wait_on_the_browser_tab() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let dir = temp()?;
-    let (_ws, url) = s.workspace(dir.path())?;
-    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
-    let c = page_with(&s, &chrome, 1);
-    open_row(&c, dir.path());
-    in_frame(
-        &c,
-        &url,
-        "the framed shell",
-        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
-    )?;
-    c.type_text("printf '\\007'");
-    c.press(client_rig::ENTER);
-    let name = dir.path().file_name().expect("a name").to_string_lossy();
-    let tab = format!(
-        "document.title === 'Laura · {name}' \
-         && document.querySelector('link[rel=icon]').href.startsWith('data:image/svg+xml,')"
-    );
-    c.wait("the wait on the browser tab", &tab, || {});
-
-    c.press(client_rig::CTRL_P);
-    in_frame(
-        &c,
-        &url,
-        "the pane selector",
-        "!document.getElementById('popup').hidden",
-    )?;
-    c.type_text("new workspace");
-    c.press(client_rig::ENTER);
-    let list = "!document.getElementById('signed').hidden && document.getElementById('stage').hidden \
-        && document.title === 'Laura · Workspaces' \
-        && document.querySelector('link[rel=icon]').href.endsWith('favicon.svg')";
-    c.wait("the list's own browser tab", list, || {});
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #354: a workspace that ends behind the shown one leaves the shown one on the page, and the
-/// list's refresh removes its frame.
-#[cfg(unix)] // the shell's loop is `sh`
-#[test]
-fn a_workspace_that_ends_in_a_hidden_frame_leaves_the_shown_one() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let (dir_a, dir_b) = (temp()?, temp()?);
-    let (_a, url_a) = s.workspace(dir_a.path())?;
-    let (_b, url_b) = s.workspace(dir_b.path())?;
-    until("both rows", || Ok(s.workspaces()?.len() == 2))?;
-    let c = page_with(&s, &chrome, 2);
-    open_row(&c, dir_a.path());
-    in_frame(
-        &c,
-        &url_a,
-        "A's framed shell",
-        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
-    )?;
-    // A's shell exits once the test writes `stop`, while B shows.
-    c.type_text("while [ ! -e stop ]; do sleep 0.05; done; exit");
-    c.press(client_rig::ENTER);
-    c.press(client_rig::CTRL_P);
-    in_frame(
-        &c,
-        &url_a,
-        "the pane selector",
-        "!document.getElementById('popup').hidden",
-    )?;
-    c.type_text(&dir_b.path().file_name().expect("a name").to_string_lossy());
-    let row = format!("document.querySelector('#prows .prow.on')?.dataset.url === {url_b:?}");
-    in_frame(&c, &url_a, "B's row", &row)?;
-    c.press(client_rig::ENTER);
-    in_frame(&c, &url_b, "B's framed shell", PAINTED)?;
-
-    std::fs::write(dir_a.path().join("stop"), "")?;
-    until("A ends", || Ok(s.record(&url_a)?.is_none()))?;
-    let only_b = format!(
-        "(() => {{ const fs = [...document.querySelectorAll('#stage iframe')];
-            return !document.getElementById('stage').hidden && fs.length === 1
-                && fs[0].src.startsWith({url_b:?}) && !fs[0].classList.contains('off'); }})()"
-    );
-    c.wait("B alone on the page", &only_b, || {});
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
 }
 
 /// #190: a workspace that crashed between the write of its record and the rename leaves a
@@ -679,13 +304,7 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
     let (_b, url_b) = s.workspace(dir_b.path())?;
     let mut view_a = view(&url_a)?;
     let mut view_b = view(&url_b)?;
-    let type_in = |view: &mut Ws, bytes: &[u8]| -> Result<()> {
-        let mut frame = 0u64.to_be_bytes().to_vec();
-        frame.extend(bytes);
-        send_msg(view, Message::binary(frame));
-        Ok(())
-    };
-    type_in(&mut view_a, b"printf '\\007'\r")?;
+    type_in(&mut view_a, b"printf '\\007'\r");
     until("A waits in the Laura server's list", || {
         while read(&mut view_a).is_some() {}
         Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == true))
@@ -697,7 +316,7 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
         })
     };
     workspaces_frame(&mut view_b, "A waits in B's list", waits)?;
-    type_in(&mut view_a, b"x")?;
+    type_in(&mut view_a, b"x");
     until("A no longer waits", || {
         while read(&mut view_a).is_some() {}
         Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == false))

@@ -967,9 +967,52 @@ body.ended #ws { opacity: .4; }
 /* Beside **Use this tab**, **Show the workspaces** is the second choice. */
 #continue:not([hidden]) ~ #showws { color: var(--fg); background: #fff; border-color: var(--line); }
 
-/* The Laura server's page (`serve.html`). The page scrolls, and the top bar is in the flow. */
-body.sv { height: auto; min-height: 100%; overflow: auto; display: flex; flex-direction: column; }
-.sv #top { position: static; flex: none; }
+/* The Laura server's page (`serve.html`). The page scrolls. `--appx` is where the page and the
+   workspace's frame start: after the rail, and after the side nav while it is pinned. */
+body.sv {
+  --railw: 52px; --navw: 252px; --appx: var(--railw);
+  height: auto; min-height: 100%; overflow: auto; display: flex; flex-direction: column; box-sizing: border-box;
+}
+body.sv.pinned { --appx: calc(var(--railw) + var(--navw)); }
+body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
+#rail {
+  position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: var(--railw); box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 10px;
+  background: #fbfbfc; border-right: 1px solid var(--line);
+}
+#rail[hidden] { display: none; }
+.rl {
+  position: relative; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 9px;
+  background: none; color: var(--mute); cursor: pointer;
+}
+.rl:hover { background: #eef0f4; color: var(--fg); }
+.rl.on { background: var(--acc-soft); color: var(--acc); }
+.rl.brand { margin-bottom: 8px; }
+.rl.brand img { width: 20px; height: 20px; }
+.rl .ic { width: 18px; height: 18px; }
+/* A workspace waits while the side nav is condensed: a dot on the Workspaces tab. */
+.rl .wd { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); border: 2px solid #fbfbfc; }
+#rail .grow { flex: 1; }
+/* Condensed, the side nav shows only while it floats over the page. */
+#navp {
+  position: fixed; z-index: 29; top: 0; bottom: 0; left: var(--railw); width: var(--navw); box-sizing: border-box;
+  display: none; flex-direction: column; padding: 12px 10px; background: #fbfbfc; border-right: 1px solid var(--line); overflow: auto;
+}
+:is(.sv.pinned, .sv.float) #navp:not([hidden]) { display: flex; }
+.sv.float #navp { box-shadow: 12px 0 40px rgb(16 24 40 / .12); }
+.nh { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px 10px; font-weight: 600; }
+.nh .mute { font: 500 12px var(--sans); }
+.nl { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.nr {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 16px; border: 0; border-radius: 8px;
+  background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;
+}
+.nr:hover { background: #eef0f4; }
+.nr.cur { background: var(--acc-soft); }
+.nr .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nr .t.none { font-weight: 400; color: var(--mute); }
+.ng + .ng { margin-top: 10px; }
+.ng .gh { padding: 4px 8px; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
 .sv main { max-width: 760px; width: 100%; box-sizing: border-box; margin: 14px auto 30px; padding: 0 20px; flex: 1; }
 .sv h1 { font-size: 20px; margin: 0 0 14px; }
 .sv h2 { font-size: 14px; margin: 26px 0 10px; }
@@ -1038,7 +1081,7 @@ body.sv { height: auto; min-height: 100%; overflow: auto; display: flex; flex-di
 .sv-footline[hidden] { display: none; }
 /* A workspace on the page, over the list. A hidden frame keeps its layout, so its shell keeps its
    size: `visibility`, not `display`. */
-#stage { position: fixed; inset: 0; z-index: 10; background: var(--bg); }
+#stage { position: fixed; inset: 0 0 0 var(--appx); z-index: 10; background: var(--bg); }
 #stage[hidden] { display: block; visibility: hidden; }
 #stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 #stage iframe.off { visibility: hidden; }

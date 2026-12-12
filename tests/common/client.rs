@@ -1,7 +1,7 @@
 //! The client tests' rig (#228): a page of Laura's in a headless Chrome of the test's, so a test
 //! presses the user's keys and reads what the page shows: the web app, which is the workspace's
 //! only view (a second view would take the workspace over), or the Laura server's page. Included
-//! with `#[path]` by `tests/client.rs` and `tests/serve.rs`.
+//! with `#[path]` by `tests/client.rs` and `tests/serve_page.rs`.
 //!
 //! The rig's JS reads the client's top-level names: see the note at the end of `state.js`.
 
@@ -457,7 +457,7 @@ impl Client {
     /// `eval` in the page's child frame whose URL starts with `prefix`, in a world of its own: `js`
     /// reads the frame's DOM, not its page's names. A frame on another port of 127.0.0.1 is the same
     /// site, so it runs in the page's process and the page's session reaches it.
-    #[allow(dead_code)] // only `tests/serve.rs` shows a workspace in a frame
+    #[allow(dead_code)] // only `tests/serve_page.rs` shows a workspace in a frame
     pub fn eval_in_frame(&self, prefix: &str, js: &str) -> Result<Value, String> {
         let cdp = &self.browser.cdp;
         let tree = cdp

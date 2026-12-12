@@ -1,6 +1,7 @@
 //! The Laura server (#94): `laura --serve` lists the running workspaces at one fixed address and
-//! starts new ones. The Laura server owns no workspace and forwards no frames: each workspace
-//! keeps its own port and token, and the Laura server's page links to it.
+//! starts new ones. The Laura server owns no workspace and forwards none of a workspace's
+//! traffic: each workspace keeps its own port and token. The Laura server's page shows each
+//! workspace in a frame beside the rail, and `GET /events` pushes the list to the page.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -316,7 +317,8 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
     let page = "text/html; charset=utf-8";
     let path = req.path.as_str();
     match (req.method.as_str(), path) {
-        // The page holds no workspace: it asks `/workspaces`, and shows how to start Laura on 401.
+        // The page holds no workspace: it asks `/workspaces` and listens to `/events`, and shows how
+        // to start Laura on 401.
         // The page shows a workspace in a frame: any workspace's port.
         ("GET", "/") => {
             let csp = http::csp("http://127.0.0.1:*", "'none'");
@@ -331,10 +333,11 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
             | "/fonts/Inter.woff2"
             | "/fonts/JetBrainsMono.woff2",
         ) => asset(&mut stream, path),
+        ("GET", "/events") => events(stream, &req, s),
         ("GET" | "POST", "/workspaces" | "/dirs" | "/new" | "/quit") if !authed => {
             text(&mut stream, "401 Unauthorized", "")
         }
-        ("GET", "/workspaces") => workspaces(&mut stream),
+        ("GET", "/workspaces") => json_reply(&mut stream, &listed()),
         ("GET", "/dirs") => list_dirs(&mut stream, &req),
         // A second check: only the Laura server's own page starts or stops a process.
         ("POST", "/new" | "/quit") if !http::our_origin(header(&req.head, "Origin"), s.port) => {
@@ -380,13 +383,53 @@ fn asset(stream: &mut TcpStream, path: &str) -> Result<()> {
 }
 
 /// The running workspaces, each with its folder as the page shows it.
-fn workspaces(stream: &mut TcpStream) -> Result<()> {
+fn listed() -> Value {
     let mut list = live();
     for w in &mut list {
         let shown = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
         w["path"] = std::mem::replace(&mut w["root"], shown.into());
     }
-    json_reply(stream, &Value::Array(list))
+    Value::Array(list)
+}
+
+/// How often `/events` reads the records, as `WebServer::watch` does.
+const EVENTS_TICK: Duration = Duration::from_secs(2);
+
+/// The list, pushed to the page each time it changes (server-sent events), until the page goes.
+/// `EventSource` sends no header, so the key comes in the query, as a workspace's view takes it.
+fn events(mut stream: TcpStream, req: &Req, s: &Server) -> Result<()> {
+    let key = req.param("t").and_then(http::pct_decode);
+    if !key.is_some_and(|k| http::same(k.as_bytes(), s.token.as_bytes())) {
+        return text(&mut stream, "401 Unauthorized", "");
+    }
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+         X-Laura-Version: {VERSION}\r\nCache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\nReferrer-Policy: {}\r\n\
+         Content-Security-Policy: {}\r\n\r\n",
+        http::REFERRER_POLICY,
+        *http::CSP,
+    )?;
+    tracing::debug!("the page's events opened");
+    let mut last = String::new();
+    loop {
+        let list = listed().to_string();
+        // A comment line when nothing changed: the write after a page closes fails, so the thread
+        // ends within two ticks.
+        let sent = if list == last {
+            stream.write_all(b":\n\n")
+        } else {
+            tracing::trace!(bytes = list.len(), "sent the list");
+            write!(stream, "data: {list}\n\n")
+        };
+        if let Err(e) = sent {
+            tracing::debug!(error = %e, "the page's events closed");
+            return Ok(());
+        }
+        last = list;
+        std::thread::sleep(EVENTS_TICK);
+    }
 }
 
 /// The folders below the typed `path`, for the page's folder field.
