@@ -200,7 +200,7 @@ The rail at the left of the page holds the Laura logo, the **Workspaces** tab an
 - Click a row in the side nav to show its workspace on the page.
 - Select the Laura logo to show **Start a workspace** and **Running** again.
 - Select the pin at the bottom of the rail to pin the side nav beside the page. Select the pin again to condense the side nav to the rail.
-- While the side nav is condensed, Laura shows the side nav over the page while the pointer is on the rail or on the side nav. Select **Workspaces** on the rail to show or hide the side nav without the pointer.
+- While the side nav is condensed, Laura shows the side nav over the page while the pointer is on the rail or on the side nav. Select **Workspaces** on the rail to show or hide the side nav without the pointer. Laura hides that side nav when you move the focus out of the rail and the side nav.
 
 The side nav starts condensed. The browser keeps the pin for the Laura server's address, so the side nav stays pinned or condensed after a reload.
 

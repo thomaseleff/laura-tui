@@ -253,12 +253,22 @@ $("rail").onmouseenter = () => {
   sideNav = "floating";
   paintChrome();
 };
-const unfloat = e => {
-  if (sideNav !== "floating" || e.relatedTarget?.closest?.("#rail, #navp")) return;
+const unfloat = () => {
+  if (sideNav !== "floating") return;
   sideNav = "condensed";
   paintChrome();
 };
-$("rail").onmouseleave = $("navp").onmouseleave = unfloat;
+$("rail").onmouseleave = $("navp").onmouseleave = e => e.relatedTarget?.closest?.("#rail, #navp") || unfloat();
+// A side nav that `Enter` on Workspaces showed has no pointer to leave it: `Esc`, a focus outside
+// the rail and the side nav, or a click in the shown workspace (the page's window blurs) hides it.
+$("rail").onkeydown = $("navp").onkeydown = e => {
+  if (e.key !== "Escape" || sideNav !== "floating") return;
+  // The focus stays on a button that shows.
+  if ($("navp").contains(document.activeElement)) $("wstab").focus();
+  unfloat();
+};
+addEventListener("focusin", e => e.target.closest?.("#rail, #navp") || unfloat());
+addEventListener("blur", unfloat);
 
 // The folder browser: `cwd` is the folder it lists, and `sel` is the selected row's folder.
 // `loading` is the last `nav`: Use this folder waits for it and uses the folder that shows.

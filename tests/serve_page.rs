@@ -108,6 +108,16 @@ fn reload(c: &client_rig::Client) {
     c.wait("the page again", again, || {});
 }
 
+/// The center of the page's element `id`, in CSS px from the viewport's top left.
+fn center(c: &client_rig::Client, id: &str) -> Result<(f64, f64)> {
+    let js = format!(
+        "(() => {{ const r = document.getElementById({id:?}).getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+    );
+    let v = c.eval(&js).map_err(anyhow::Error::msg)?;
+    Ok((v[0].as_f64().expect("x"), v[1].as_f64().expect("y")))
+}
+
 /// Wait until `js` is true in the frame of the workspace at `url`.
 fn in_frame(c: &client_rig::Client, url: &str, what: &str, js: &str) -> Result<()> {
     until(what, || Ok(c.eval_in_frame(url, js) == Ok(json!(true))))
@@ -449,16 +459,7 @@ fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
     };
     let s = Server::start()?;
     let c = page_with(&s, &chrome, 0);
-    let center = c
-        .eval(
-            "(() => { const r = document.getElementById('wstab').getBoundingClientRect();
-                return [r.x + r.width / 2, r.y + r.height / 2]; })()",
-        )
-        .map_err(anyhow::Error::msg)?;
-    let (x, y) = (
-        center[0].as_f64().expect("x"),
-        center[1].as_f64().expect("y"),
-    );
+    let (x, y) = center(&c, "wstab")?;
     let shown = "[document.getElementById('navp').checkVisibility(), \
         document.getElementById('wstab').getAttribute('aria-expanded')]";
     c.hover(x, y);
@@ -468,6 +469,36 @@ fn the_workspaces_tab_shows_the_side_nav() -> Result<()> {
         .map_err(anyhow::Error::msg)?;
     c.press(client_rig::ENTER);
     assert_eq!(c.eval(shown), Ok(json!([false, "false"])));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #355: the side nav that `Enter` on the rail's **Workspaces** showed hides on `Esc`, and on a
+/// click in the shown workspace, as no pointer leaves it.
+#[test]
+fn a_floating_side_nav_closes_when_the_focus_leaves() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    let shown = "document.getElementById('navp').checkVisibility()";
+    c.eval("document.getElementById('wstab').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
+    assert_eq!(c.eval(shown), Ok(json!(true)));
+    c.press(client_rig::ESCAPE);
+    assert_eq!(c.eval(shown), Ok(json!(false)));
+    c.press(client_rig::ENTER);
+    assert_eq!(c.eval(shown), Ok(json!(true)));
+    let (x, y) = center(&c, "stage")?;
+    c.click(x, y);
+    c.wait("the side nav hides", &format!("!{shown}"), || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
