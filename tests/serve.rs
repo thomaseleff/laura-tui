@@ -719,6 +719,48 @@ fn the_pin_holds_after_a_reload() -> Result<()> {
     Ok(())
 }
 
+/// #359: a kept frame whose view moved to another tab takes the view back when the page shows the
+/// frame again, with no click on **Use this tab**.
+#[test]
+fn a_kept_frame_takes_its_view_back() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    c.eval("document.getElementById('home').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.wait("the list", "document.getElementById('stage').hidden", || {});
+    let mut other = view(&url)?;
+    let overlay = "!document.getElementById('overlay').hidden";
+    until("the kept frame's overlay", || {
+        while read(&mut other).is_some() {}
+        Ok(c.eval_in_frame(&url, overlay) == Ok(json!(true)))
+    })?;
+    open_row(&c, dir.path());
+    let mut moved = false;
+    until("the other view moved", || {
+        // Laura closes the moved view: a closed socket reads `Closed` each time.
+        while let Some(f) = read(&mut other).filter(|f| !matches!(f, Frame::Closed)) {
+            moved |= f.is("moved");
+        }
+        Ok(moved)
+    })?;
+    in_frame(
+        &c,
+        &url,
+        "the frame without its overlay",
+        "document.getElementById('overlay').hidden",
+    )?;
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #190: a workspace that crashed between the write of its record and the rename leaves a
 /// `<pid>.tmp`; the list deletes it once it is old, and leaves one that is being written.
 #[test]
