@@ -43,7 +43,7 @@ async function load() {
   if (!res.ok) return show("gate");
   $("version").textContent = `Laura ${res.headers.get("X-Laura-Version") ?? ""}`;
   show("signed");
-  events ??= listen();
+  if (!document.hidden) events ??= listen();
   apply(await res.text());
 }
 
@@ -55,6 +55,14 @@ function listen() {
   es.onerror = load;
   return es;
 }
+
+// A browser opens at most 6 connections to one address, and a stream holds one until it closes: a
+// hidden page closes its stream, and gets the list again when it shows.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return load();
+  events?.close();
+  events = null;
+});
 
 // The list as Laura sent it: the frames of the workspaces that ended go, and the rows paint.
 function apply(text) {

@@ -761,6 +761,39 @@ fn a_kept_frame_takes_its_view_back() -> Result<()> {
     Ok(())
 }
 
+/// #355: a page in a hidden browser tab closes its list stream, so the page does not hold one of
+/// the browser's connections to the Laura server, and reads the list again when it shows. Headless
+/// Chrome reports every page visible, so the test sets `document.hidden`.
+#[test]
+fn a_hidden_page_closes_its_list_stream() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let c = page_with(&s, &chrome, 0);
+    let reads = "performance.getEntriesByType('resource')\
+        .filter(e => new URL(e.name).pathname === '/workspaces').length";
+    let before = c.eval(reads).map_err(anyhow::Error::msg)?;
+    assert_eq!(c.eval("events !== null"), Ok(json!(true)));
+    let set = |hidden: bool| {
+        c.eval(&format!(
+            "Object.defineProperty(document, 'hidden', {{ value: {hidden}, configurable: true }});
+             document.dispatchEvent(new Event('visibilitychange'))"
+        ))
+        .map_err(anyhow::Error::msg)
+    };
+    set(true)?;
+    assert_eq!(c.eval("events === null"), Ok(json!(true)));
+    set(false)?;
+    c.wait(
+        "the list read again, and the stream",
+        &format!("{reads} > {before} && events !== null"),
+        || {},
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #190: a workspace that crashed between the write of its record and the rename leaves a
 /// `<pid>.tmp`; the list deletes it once it is old, and leaves one that is being written.
 #[test]

@@ -208,7 +208,7 @@ On the Laura server's page, the workspace fills the page beside the rail, and it
 
 While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, and the list's row shows `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
 
-Laura updates the list on the page within 2 seconds of each change, with no reload. A workspace that ended leaves the list.
+While the page shows, Laura updates the list on the page within 2 seconds of each change, with no reload. A page in a hidden browser tab gets the list again when the tab shows. A workspace that ended leaves the list.
 
 ### Stop the Laura server
 
