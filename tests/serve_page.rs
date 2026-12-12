@@ -15,7 +15,11 @@ mod rig;
 #[allow(dead_code)] // each crate uses part of the Laura server's rig
 mod serve_rig;
 
+use std::io;
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
+use std::thread;
 
 use common::Result;
 use serde_json::{Value, json};
@@ -649,6 +653,127 @@ fn a_hidden_page_closes_its_list_stream() -> Result<()> {
         &format!("{reads} > {before} && events !== null"),
         || {},
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #355: a list read that fails while the network is down shows the stopped card; the stream that
+/// connects again takes the stopped card away, so it does not hide the list. Chrome's offline mode
+/// keeps an open stream, so the page goes through a proxy that drops its connections.
+#[test]
+fn the_list_shows_again_when_its_stream_connects_after_a_drop() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let p = Proxy::start(s.port)?;
+    let url = format!("http://127.0.0.1:{}/?t={}", p.port, s.token);
+    let c = client_rig::Client::launch(&chrome, &url, || {});
+    c.wait(
+        "the list",
+        "document.querySelector('#rows li') !== null",
+        || {},
+    );
+    p.down(true);
+    c.wait(
+        "the stopped card",
+        "document.getElementById('stopped').checkVisibility()",
+        || {},
+    );
+    p.down(false);
+    // `EventSource` connects again after about 3 s.
+    c.wait(
+        "the list again",
+        "!document.getElementById('signed').hidden && document.getElementById('stopped').hidden",
+        || {},
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A TCP proxy to the Laura server, as a network that drops: while it is down, the proxy ends each
+/// connection and closes each new one.
+struct Proxy {
+    port: u16,
+    /// Down, and each connection, both sides.
+    state: Arc<Mutex<(bool, Vec<TcpStream>)>>,
+}
+
+impl Proxy {
+    fn start(to: u16) -> Result<Proxy> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let state = Arc::new(Mutex::new((false, vec![])));
+        let st = Arc::clone(&state);
+        thread::spawn(move || {
+            for page in listener.incoming().flatten() {
+                let mut st = st.lock().expect("the proxy's state");
+                let up = match st.0 {
+                    false => TcpStream::connect(("127.0.0.1", to)),
+                    true => Err(io::ErrorKind::ConnectionRefused.into()),
+                };
+                let Ok(up) = up else {
+                    // Closed: the page reads no reply.
+                    let _ = page.shutdown(Shutdown::Both);
+                    continue;
+                };
+                for (from, to) in [(&page, &up), (&up, &page)] {
+                    let (mut from, mut to) = (
+                        from.try_clone().expect("a clone"),
+                        to.try_clone().expect("a clone"),
+                    );
+                    thread::spawn(move || {
+                        // The copy ends when either side closes: the error says which.
+                        let _ = io::copy(&mut from, &mut to);
+                        let _ = from.shutdown(Shutdown::Both);
+                        let _ = to.shutdown(Shutdown::Both);
+                    });
+                }
+                st.1.extend([page, up]);
+            }
+        });
+        Ok(Proxy { port, state })
+    }
+
+    fn down(&self, down: bool) {
+        let mut st = self.state.lock().expect("the proxy's state");
+        st.0 = down;
+        for c in st.1.drain(..) {
+            // A connection that already closed has nothing to end.
+            let _ = c.shutdown(Shutdown::Both);
+        }
+    }
+}
+
+/// #355: a stop that the Laura server answers with an error keeps the list: the Laura server
+/// still runs.
+#[test]
+fn a_failed_stop_keeps_the_list() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let c = page_with(&s, &chrome, 0);
+    c.eval(
+        "(() => {
+            const fetch = window.fetch;
+            window.fetch = (url, opts) => new URL(url, location).pathname === '/quit'
+                ? Promise.resolve(new Response('', { status: 403 }))
+                : fetch(url, opts);
+        })()",
+    )
+    .map_err(anyhow::Error::msg)?;
+    let reads = "performance.getEntriesByType('resource')\
+        .filter(e => new URL(e.name).pathname === '/workspaces').length";
+    let before = c.eval(reads).map_err(anyhow::Error::msg)?;
+    c.eval(
+        "document.getElementById('stopSrv').click(); document.getElementById('stopYes').click()",
+    )
+    .map_err(anyhow::Error::msg)?;
+    c.wait("the list read again", &format!("{reads} > {before}"), || {});
+    let shown =
+        "document.getElementById('stopped').hidden && !document.getElementById('signed').hidden";
+    c.wait("the list", shown, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

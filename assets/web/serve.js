@@ -59,6 +59,9 @@ function listen() {
   const es = new EventSource(`/events?t=${encodeURIComponent(key)}`);
   es.onmessage = e => apply(e.data);
   es.onerror = load;
+  // A list read that failed while the stream was down showed the stopped card; the stream that
+  // connects again shows that the Laura server runs.
+  es.onopen = () => $("stopped").hidden || show("signed");
   return es;
 }
 
@@ -385,7 +388,10 @@ $("stopSrv").onclick = () => ask(true);
 $("stopNo").onclick = () => ask(false);
 $("stopYes").onclick = async () => {
   ask(false);
-  try { await api("/quit", { method: "POST" }); } catch {}
+  let res = null;
+  try { res = await api("/quit", { method: "POST" }); } catch {}
+  // An error reply: the Laura server still runs. No reply: it stopped before it answered.
+  if (res && !res.ok) return load();
   show("stopped");
 };
 
