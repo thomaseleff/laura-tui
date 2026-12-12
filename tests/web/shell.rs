@@ -388,7 +388,7 @@ fn a_bell_in_an_editor_pane_does_not_make_the_workspace_wait() -> Result<()> {
     Ok(())
 }
 
-/// The bytes a paste writes, read raw by `cat -v`; ConPTY reads the markers itself, so unix only.
+/// The bytes a paste writes, read by `cat -v`; ConPTY reads the markers itself, so unix only.
 #[cfg(unix)]
 #[test]
 fn a_paste_reaches_the_shell_bracketed() -> Result<()> {

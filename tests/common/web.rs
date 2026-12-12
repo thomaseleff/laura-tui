@@ -54,9 +54,10 @@ pub fn shell() -> portable_pty::CommandBuilder {
 }
 
 /// A shell that copies each byte Laura writes to its screen and runs none of it, once it shows
-/// `ready`: a shell that runs a pasted block can print an error inside the echo of the block's next
-/// line (#350). `cat` is `cat`, or `cat -v`, which shows an ESC as `^[`. On Windows, `cmd.exe`
-/// echoes a line only as it reads it, so its errors come after the line.
+/// `ready` (the terminal still turns a `\r` into `\n`): a shell that runs a pasted block can print
+/// an error inside the echo of the block's next line (#350). `cat` is `cat`, or `cat -v`, which
+/// shows an ESC as `^[`. On Windows, `cmd.exe` echoes a line only as it reads it, so its errors
+/// come after the line.
 pub fn copier(cat: &str) -> portable_pty::CommandBuilder {
     if cfg!(windows) {
         let mut cmd = portable_pty::CommandBuilder::new("cmd.exe");
@@ -64,8 +65,12 @@ pub fn copier(cat: &str) -> portable_pty::CommandBuilder {
         return cmd;
     }
     let mut cmd = portable_pty::CommandBuilder::new("/bin/sh");
-    // -icanon: no limit on a line's length; the output still turns each \n into \r\n.
-    cmd.args(["-c", &format!("stty -echo -icanon; echo ready; {cat}")]);
+    // -icanon: no limit on a line's length; -isig -ixon -iexten: a quoted control byte reaches
+    // cat. The output still turns each \n into \r\n.
+    cmd.args([
+        "-c",
+        &format!("stty -echo -icanon -isig -ixon -iexten; echo ready; {cat}"),
+    ]);
     cmd
 }
 
