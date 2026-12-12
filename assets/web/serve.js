@@ -43,8 +43,12 @@ async function load() {
   if (!res.ok) return show("gate");
   $("version").textContent = `Laura ${res.headers.get("X-Laura-Version") ?? ""}`;
   show("signed");
-  if (!document.hidden) events ??= listen();
-  apply(await res.text());
+  const text = await res.text();
+  // The stream sends the whole list when it connects: an open stream has a newer list than this
+  // reply, and a stream opened after this paint sends one too.
+  if (events) return;
+  apply(text);
+  if (!document.hidden) events = listen();
 }
 
 // Laura pushes each change of the list. `EventSource` sends no header, so the key goes in the

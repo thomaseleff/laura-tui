@@ -853,21 +853,99 @@ fn a_hidden_page_closes_its_list_stream() -> Result<()> {
         .filter(e => new URL(e.name).pathname === '/workspaces').length";
     let before = c.eval(reads).map_err(anyhow::Error::msg)?;
     assert_eq!(c.eval("events !== null"), Ok(json!(true)));
-    let set = |hidden: bool| {
-        c.eval(&format!(
-            "Object.defineProperty(document, 'hidden', {{ value: {hidden}, configurable: true }});
-             document.dispatchEvent(new Event('visibilitychange'))"
-        ))
-        .map_err(anyhow::Error::msg)
-    };
-    set(true)?;
+    set_hidden(&c, true)?;
     assert_eq!(c.eval("events === null"), Ok(json!(true)));
-    set(false)?;
+    set_hidden(&c, false)?;
     c.wait(
         "the list read again, and the stream",
         &format!("{reads} > {before} && events !== null"),
         || {},
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// Show or hide the page: headless Chrome reports every page visible, so set `document.hidden`.
+fn set_hidden(c: &client_rig::Client, hidden: bool) -> Result<()> {
+    c.eval(&format!(
+        "Object.defineProperty(document, 'hidden', {{ value: {hidden}, configurable: true }});
+         document.dispatchEvent(new Event('visibilitychange'))"
+    ))
+    .map_err(anyhow::Error::msg)?;
+    Ok(())
+}
+
+/// Hold the body of the page's next `/workspaces` reply: `__hold()` releases the body, and
+/// `__held` settles once the page has the body.
+const HOLD: &str = "(() => {
+    const fetch = window.fetch;
+    window.__hold = null;
+    window.fetch = async (...args) => {
+        const res = await fetch(...args);
+        if (new URL(res.url).pathname !== '/workspaces') return res;
+        window.fetch = fetch;
+        const text = res.text.bind(res);
+        const gate = new Promise(r => (window.__hold = r));
+        res.text = () => (window.__held = gate.then(text));
+        return res;
+    };
+})()";
+
+/// Release the held body, and wait until the page's `load` has used the body.
+const RELEASE: &str = "(async () => {
+    window.__hold();
+    await window.__held;
+    await new Promise(r => setTimeout(r));
+})()";
+
+/// #355: a list read that the page sent before a change, and that comes after the stream's newer
+/// list, keeps the newer list; after the page shows again, the page opens its stream only once it
+/// paints the list it read, so the stream's first list comes after that older read.
+#[cfg(unix)] // the shell rings the bell only on unix
+#[test]
+fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let waits = "!!document.querySelector('#navp .nr .wdot.w')";
+    assert_eq!(c.eval(waits), Ok(json!(false)));
+
+    // The user clicks the Laura logo: the page reads the list, before the bell.
+    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    c.eval("document.getElementById('home').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.wait("the held list read", "window.__hold !== null", || {});
+    let mut v = view(&url)?;
+    type_in(&mut v, b"printf '\\007'\r");
+    c.wait(
+        "the stream's wait",
+        waits,
+        || {
+            while read(&mut v).is_some() {}
+        },
+    );
+    c.eval(RELEASE).map_err(anyhow::Error::msg)?;
+    assert_eq!(c.eval(waits), Ok(json!(true)), "the older read's list");
+
+    // The page shows again: its list read comes, and only then its stream.
+    set_hidden(&c, true)?;
+    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    set_hidden(&c, false)?;
+    c.wait("the held list read", "window.__hold !== null", || {});
+    assert_eq!(
+        c.eval("events === null"),
+        Ok(json!(true)),
+        "a stream before the read"
+    );
+    c.eval(RELEASE).map_err(anyhow::Error::msg)?;
+    c.wait("the stream", "events !== null", || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
