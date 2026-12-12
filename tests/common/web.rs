@@ -389,10 +389,14 @@ impl Rig {
     #[track_caller]
     pub fn shell_shows(&mut self, text: &str) {
         let start = Instant::now();
-        while !self.tab.pty.with_screen(|s| s.contents()).contains(text) {
+        loop {
+            let screen = self.tab.pty.with_screen(|s| s.contents());
+            if screen.contains(text) {
+                return;
+            }
             assert!(
                 start.elapsed() < crate::common::DEADLINE,
-                "shell never showed {text}"
+                "shell never showed {text}:\n{screen}"
             );
             self.pump();
             thread::sleep(Duration::from_millis(10));
