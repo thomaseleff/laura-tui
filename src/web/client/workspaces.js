@@ -33,7 +33,11 @@ addEventListener("message", e => {
   // view to the other tab. **Use this tab** shows when a newer view, in another tab, took this
   // workspace.
   if (!$("overlay").hidden && !$("continue").hidden) useThisTab();
-  else visit();
+  else {
+    visit();
+    // A hidden frame lost its inner focus, so the page's focus on the iframe reaches nothing (#369).
+    followFocus(true);
+  }
 });
 
 // Load another workspace, or the Laura server's page, in this tab; `tab` opens a new tab. The
