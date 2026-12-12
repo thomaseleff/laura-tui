@@ -14,12 +14,17 @@ export let leaving = false;
 // nav show the other workspaces and their waits, so the top bar has no logo, no menu and no dot.
 export const framed = new URLSearchParams(location.search).has("framed");
 
+// The Laura server's page, the one origin a frame posts to and trusts: `frame-ancestors`
+// (`serve::origins`) lets only that page frame the web app. `server` is always the 127.0.0.1 URL.
+// shortcut: a browser without ancestorOrigins (Firefox before 148) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
+const pageOrigin = () => location.ancestorOrigins?.[0] ?? new URL(server).origin;
+
 // Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
 // the page builds is the shown one.
 export let shown = true;
 
 addEventListener("message", e => {
-  if (e.source !== parent || !server || e.origin !== new URL(server).origin) return;
+  if (e.source !== parent || !server || e.origin !== pageOrigin()) return;
   if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
   shown = e.data.shown;
   if (!shown) return;
@@ -39,7 +44,7 @@ export function go(url, tab) {
   // The user leaves for another workspace.
   if (ui.press) ui.press.acted = true;
   if (tab) return window.open(url, "_blank");
-  if (framed && server) return parent.postMessage({ open: url }, new URL(server).origin);
+  if (framed && server) return parent.postMessage({ open: url }, pageOrigin());
   leaving = !draft();
   location.assign(url);
 }
@@ -71,7 +76,7 @@ export function paintTitle() {
   document.title = `Laura · ${$("wlabel").textContent}`;
   const href = layout?.waiting && waitIcon || plainIcon;
   if (icon.href !== href) icon.href = href;  // the same href again makes the browser fetch the icon again
-  if (framed && server) parent.postMessage({ title: document.title, icon: href }, new URL(server).origin);
+  if (framed && server) parent.postMessage({ title: document.title, icon: href }, pageOrigin());
 }
 
 // The workspace switcher: the session label and the folder, or the folder name in grey before the

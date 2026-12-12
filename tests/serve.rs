@@ -243,7 +243,8 @@ fn only_the_laura_servers_page_can_frame_a_workspace() -> Result<()> {
     assert!(csp(&page).ends_with("; frame-ancestors 'none'"), "{page}");
 
     let s = Server::start_in(home)?;
-    let origin = format!("http://127.0.0.1:{}", s.port);
+    // At either host that Laura accepts for the Laura server's page (#360).
+    let origin = format!("http://127.0.0.1:{0} http://localhost:{0}", s.port);
     let served = s.get("/")?;
     assert!(
         csp(&served).contains("; frame-src http://127.0.0.1:*;"),

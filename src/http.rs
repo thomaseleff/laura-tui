@@ -282,12 +282,13 @@ pub(crate) fn foreign_subresource(head: &str) -> bool {
         && !header(head, "Sec-Fetch-Mode").is_some_and(|m| m.eq_ignore_ascii_case("navigate"))
 }
 
+/// The hosts a page of Laura's servers loads at; #163 adds its hosts here.
+pub(crate) const PAGE_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
+
 /// Whether `origin` is the page that the server on `port` serves. Checked against our own address:
 /// under DNS rebinding, Host carries the attacker's domain.
 pub(crate) fn our_origin(origin: Option<&str>, port: u16) -> bool {
-    origin.is_some_and(|o| {
-        o == format!("http://127.0.0.1:{port}") || o == format!("http://localhost:{port}")
-    })
+    origin.is_some_and(|o| PAGE_HOSTS.iter().any(|h| o == format!("http://{h}:{port}")))
 }
 
 /// Whether a response leaves its connection open for the client's next request.

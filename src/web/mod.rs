@@ -30,7 +30,7 @@ use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_th
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
-use crate::serve::{live, origin, record_path, workspaces_dir};
+use crate::serve::{live, origins, record_path, workspaces_dir};
 use crate::tab::Error;
 use crate::{Panel, Rect, Tab, UserAction, view};
 
@@ -1182,7 +1182,7 @@ fn answer(
     match ASSETS.iter().find(|(p, ..)| *p == path) {
         // Only the Laura server's page may frame the web app.
         Some(("/", mime, body)) => {
-            let ancestors = origin().unwrap_or_else(|| "'none'".into());
+            let ancestors = origins().unwrap_or_else(|| "'none'".into());
             let csp = crate::http::csp("'self'", &ancestors);
             respond_framed(stream, "200 OK", Some((mime, body)), conn, &csp)
         }
@@ -1244,7 +1244,7 @@ fn respond_file(
     let policy = if page_root {
         // Only the page itself is a frame: its other files skip the probe for the Laura server.
         let server = if mime.starts_with("text/html") {
-            origin().map(|o| format!(" {o}")).unwrap_or_default()
+            origins().map(|o| format!(" {o}")).unwrap_or_default()
         } else {
             String::new()
         };
