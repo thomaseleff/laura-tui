@@ -74,7 +74,12 @@ fn enter_in_the_folder_field_starts_the_workspace() -> Result<()> {
 /// The Laura server's page in Chrome, once it shows its first list with `n` workspaces: `#rows`
 /// holds a row, the empty list's or a workspace's, only after the page paints a list.
 fn page_with(s: &Server, chrome: &Path, n: usize) -> client_rig::Client {
-    let url = format!("http://127.0.0.1:{}/?t={}", s.port, s.token);
+    page_on(s, chrome, n, "127.0.0.1")
+}
+
+/// `page_with`, with the page at `host`.
+fn page_on(s: &Server, chrome: &Path, n: usize, host: &str) -> client_rig::Client {
+    let url = format!("http://{host}:{}/?t={}", s.port, s.token);
     let c = client_rig::Client::launch(chrome, &url, || {});
     let rows = format!(
         "document.querySelector('#rows li') !== null \
@@ -250,6 +255,39 @@ fn new_workspace_in_the_pane_selector_shows_the_start_form_ready() -> Result<()>
         && document.activeElement?.id === 'folder'
         && document.activeElement.selectionStart === 0
         && document.activeElement.selectionEnd === document.activeElement.value.length";
+    c.wait("the start form with the focus in Folder", ready, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #360: at `localhost`, the page frames a workspace, takes its title and gives it the keyboard,
+/// and **New workspace…** in its pane selector shows the start form, as at 127.0.0.1.
+#[test]
+fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_on(&s, &chrome, 1, "localhost");
+    open_row(&c, dir.path());
+    // Chrome puts a frame from another site in its own process, out of `eval_in_frame`'s reach, so
+    // the test reads only the page. The title comes from the framed web app once it paints.
+    let name = dir.path().file_name().expect("a name").to_string_lossy();
+    c.wait(
+        "the workspace's title on the browser tab",
+        &format!("document.title === 'Laura · {name}'"),
+        || {},
+    );
+
+    // The frame knows the Laura server once it sends its title, so its pane selector has the row.
+    c.press(client_rig::CTRL_P);
+    c.type_text("new workspace");
+    c.press(client_rig::ENTER);
+    let ready = "document.getElementById('stage').hidden
+        && document.activeElement?.id === 'folder'";
     c.wait("the start form with the focus in Folder", ready, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())

@@ -159,6 +159,14 @@ addEventListener("message", e => {
   if (!f) return;
   if (typeof e.data?.title === "string") {
     const icon = e.data.icon;
+    // A frame from another site, as from the page at localhost (#360), drops the focus that
+    // `showWorkspace` gave it before it loaded: its first message gives it again. `focus` alone does
+    // nothing on the iframe that the page still counts as focused.
+    const sameSite = new URL(f.src).hostname === location.hostname;
+    if (!sameSite && !f.tab && isShown(f) && document.activeElement === f) {
+      f.blur();
+      f.focus();
+    }
     f.tab = { title: e.data.title, icon: typeof icon === "string" && icon.startsWith("data:image/svg+xml,") ? icon : undefined };
     if (isShown(f)) paintTab(f);
     // The frame now knows the Laura server, so it takes the answer.
@@ -172,7 +180,8 @@ addEventListener("message", e => {
     url = new URL(e.data?.open);
   } catch {}
   if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
-  if (url.origin === location.origin) showStart();
+  // This page's own URL, at 127.0.0.1 or at localhost (#360): workspaces are on other ports.
+  if (url.port === location.port) showStart();
   else showWorkspace(e.data.open);
 });
 
