@@ -424,7 +424,8 @@ fn the_side_nav_lists_the_workspaces_by_folder() -> Result<()> {
     Ok(())
 }
 
-/// #356: `+` on the rail shows the start form with the focus in Folder, over a shown workspace;
+/// #356: `+` on the rail shows the start form with the focus in Folder, and with no error or
+/// folder browser of the last start, over a shown workspace;
 /// the new workspace shows in its own frame, and the one that showed before stays live.
 #[test]
 fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
@@ -436,6 +437,26 @@ fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
     let (_a, url_a) = s.workspace(dir_a.path())?;
     until("A's row", || Ok(s.record(&url_a)?.is_some()))?;
     let c = page_with(&s, &chrome, 1);
+    // A failed start and an open folder browser, which `+` must not keep.
+    let (x, y) = center(&c, "folder")?;
+    c.hover(x, y);
+    c.click(x, y);
+    // Any insert into a path gives a missing folder.
+    c.type_text("/no-such-folder");
+    c.press(client_rig::ENTER);
+    c.wait(
+        "the start's error",
+        "!document.getElementById('err').hidden",
+        || {},
+    );
+    let (x, y) = center(&c, "browse")?;
+    c.hover(x, y);
+    c.click(x, y);
+    c.wait(
+        "the folder browser",
+        "!document.getElementById('fb').hidden",
+        || {},
+    );
     c.eval("document.getElementById('pin').click()")
         .map_err(anyhow::Error::msg)?;
     nav_row(&c, dir_a.path());
@@ -445,7 +466,8 @@ fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
     c.hover(x, y);
     c.click(x, y);
     let form = "document.getElementById('stage').hidden \
-        && document.activeElement?.id === 'folder'";
+        && document.activeElement?.id === 'folder' \
+        && document.getElementById('err').hidden && document.getElementById('fb').hidden";
     assert_eq!(c.eval(form), Ok(json!(true)));
     // Folder's text is selected, so the typed folder replaces it.
     c.type_text(&dir_b.path().to_string_lossy());

@@ -129,9 +129,11 @@ function showList() {
 }
 
 // A request to start a workspace (`+`, or New workspace… in a frame): the start form, ready for
-// a folder.
+// a folder, with no error or folder browser of the last start.
 function showStart() {
   showList();
+  $("err").hidden = true;
+  browse(false);
   $("folder").focus();
   $("folder").select();
 }
