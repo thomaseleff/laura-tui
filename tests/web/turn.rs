@@ -254,7 +254,7 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     layout_when(&mut rig, &mut ws, "no stay", |l| l["stay"] == false);
     let acted = rig.act(
         &mut ws,
-        stay(json!({"act": "reply", "text": "echo unknown-reply"})),
+        stay(json!({"act": "reply", "text": "unknown-reply"})),
     );
     assert_eq!(acted["ok"], true, "{acted}");
     assert_eq!(rig.tab.focus, 0, "the reply moved the focus to the shell");
@@ -265,10 +265,7 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     layout_when(&mut rig, &mut ws, "stay", |l| l["stay"] == true);
     rig.drive(&["say", "Go?"]);
     layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    let acted = rig.act(
-        &mut ws,
-        stay(json!({"act": "reply", "text": "echo stay-reply"})),
-    );
+    let acted = rig.act(&mut ws, stay(json!({"act": "reply", "text": "stay-reply"})));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("stay-reply");
     layout_when(

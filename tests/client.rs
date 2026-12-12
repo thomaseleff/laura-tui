@@ -2058,6 +2058,8 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         "the field's focus",
         "document.activeElement?.id === 'reply'",
     );
+    // On Windows the shell is cmd.exe, which runs each line: `echo` keeps cmd's "is not
+    // recognized" line out of the count, and `echo done` gives the marker line.
     c.type_text("echo once-reply");
     c.press(ENTER);
     c.press(ENTER);
@@ -2917,14 +2919,14 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         "the field's height",
         "document.getElementById('reply').offsetHeight",
     );
-    c.type_text("echo stay-one");
+    c.type_text("stay-one");
     c.press(SHIFT_ENTER);
-    c.type_text("echo stay-two");
+    c.type_text("stay-two");
     c.until(
         &mut r,
         "two lines in a taller field",
         &format!(
-            "document.getElementById('reply').value === 'echo stay-one\\necho stay-two' \
+            "document.getElementById('reply').value === 'stay-one\\nstay-two' \
              && document.getElementById('reply').offsetHeight > {one}"
         ),
     );

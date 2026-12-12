@@ -331,8 +331,8 @@ fn a_review_quotes_a_long_line_in_short() -> Result<()> {
     Ok(())
 }
 
-/// #332: an ESC in a quoted line can't end the paste early, so the rest of the block doesn't reach
-/// the prompt as keystrokes. The shell echoes an ESC as `^[`: only Laura's own end marker shows.
+/// #332: an ESC in a quoted line can't end the paste early, so the rest of the block stays in the
+/// paste. `cat -v` shows an ESC as `^[`: only Laura's own end marker shows.
 #[test]
 fn a_review_quote_cannot_end_the_paste() -> Result<()> {
     let mut rig = Rig::cat("cat -v")?;
