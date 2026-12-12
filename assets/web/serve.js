@@ -26,8 +26,10 @@ let list = [], sent = "", known = null, events = null;
 // condensed rail. The browser keeps the pin for the Laura server's address.
 let sideNav = store.get("laura-pin") === "pin" ? "pinned" : "condensed";
 
-// One of the three screens: the list, how to start Laura (no key), or the stopped card.
+// One of the three screens: the list, how to start Laura (no key), or the stopped card. The gate
+// and the stopped card show over the page, so a shown workspace goes behind them.
 function show(screen) {
+  if (screen !== "signed") hideStage();
   $("signed").hidden = $("footline").hidden = $("rail").hidden = $("navp").hidden = screen !== "signed";
   $("gate").hidden = screen !== "gate";
   $("stopped").hidden = screen !== "stopped";
@@ -109,11 +111,16 @@ function showWorkspace(url) {
   f.focus();
 }
 
-function showList() {
+// Each frame stays live behind the list.
+function hideStage() {
   for (const f of frames.values()) f.classList.add("off");
   $("stage").hidden = true;
   frames.forEach(tell);
   paintTab(null);
+}
+
+function showList() {
+  hideStage();
   paintChrome();
   load();
 }

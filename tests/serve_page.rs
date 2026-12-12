@@ -512,6 +512,30 @@ fn a_floating_side_nav_closes_when_the_focus_leaves() -> Result<()> {
     Ok(())
 }
 
+/// #355: the stopped card shows when the Laura server stops while the page shows a workspace.
+#[test]
+fn the_stopped_card_shows_over_a_shown_workspace() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    open_row(&c, dir.path());
+    in_frame(&c, &url, "the framed shell", PAINTED)?;
+    s.post("/quit", json!({}))?;
+    c.wait(
+        "the stopped card",
+        "document.getElementById('stopped').checkVisibility() \
+         && document.getElementById('stage').hidden",
+        || {},
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #355: a change of the list keeps the keyboard focus on the same button of the same workspace,
 /// in the side nav and in the list.
 #[test]
