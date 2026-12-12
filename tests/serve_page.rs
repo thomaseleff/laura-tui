@@ -227,43 +227,10 @@ fn a_pick_in_a_frame_shows_the_other_workspace_on_the_page() -> Result<()> {
 }
 
 /// #356: **New workspace…** in a framed workspace's pane selector shows the start form with the
-/// focus in Folder and its text selected, as `+` on the rail does.
+/// focus in Folder and its text selected, as `+` on the rail does. #369: a second **Open** of the
+/// kept frame gives the keystrokes to the shell again, after the hidden frame lost its inner focus.
 #[test]
 fn new_workspace_in_the_pane_selector_shows_the_start_form_ready() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let dir = temp()?;
-    let (_ws, url) = s.workspace(dir.path())?;
-    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
-    let c = page_with(&s, &chrome, 1);
-    open_row(&c, dir.path());
-    in_frame(&c, &url, "the framed shell", PAINTED)?;
-    c.press(client_rig::CTRL_P);
-    let open = "!document.getElementById('popup').hidden";
-    in_frame(&c, &url, "the pane selector", open)?;
-    c.type_text("new workspace");
-    let row = format!(
-        "(() => {{ const r = document.querySelector('#prows .prow.on');
-            return !!r && new URL(r.dataset.url).origin === 'http://127.0.0.1:{}'; }})()",
-        s.port
-    );
-    in_frame(&c, &url, "the New workspace row", &row)?;
-    c.press(client_rig::ENTER);
-    let ready = "document.getElementById('stage').hidden
-        && document.activeElement?.id === 'folder'
-        && document.activeElement.selectionStart === 0
-        && document.activeElement.selectionEnd === document.activeElement.value.length";
-    c.wait("the start form with the focus in Folder", ready, || {});
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #369: a second **Open** of a kept frame gives the keystrokes to the shell again, after the hidden
-/// frame lost its inner focus.
-#[test]
-fn a_second_open_gives_the_keystrokes_to_the_shell() -> Result<()> {
     let Some((chrome, _one)) = browser_rig::chrome() else {
         return Ok(());
     };
@@ -291,7 +258,9 @@ fn a_second_open_gives_the_keystrokes_to_the_shell() -> Result<()> {
     in_frame(&c, &url, "the New workspace row", &row)?;
     c.press(client_rig::ENTER);
     let ready = "document.getElementById('stage').hidden
-        && document.activeElement?.id === 'folder'";
+        && document.activeElement?.id === 'folder'
+        && document.activeElement.selectionStart === 0
+        && document.activeElement.selectionEnd === document.activeElement.value.length";
     c.wait("the start form with the focus in Folder", ready, || {});
 
     open_row(&c, dir.path());
@@ -313,7 +282,8 @@ fn a_second_open_gives_the_keystrokes_to_the_shell() -> Result<()> {
 }
 
 /// #360: at `localhost`, the page frames a workspace, takes its title and gives it the keyboard,
-/// and **New workspace…** in its pane selector shows the start form, as at 127.0.0.1.
+/// and **New workspace…** in its pane selector shows the start form, as at 127.0.0.1. #369: a
+/// second **Open** gives the keystrokes to the shell again, in a frame from another site.
 #[test]
 fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
     let Some((chrome, _one)) = browser_rig::chrome() else {
@@ -347,42 +317,6 @@ fn the_page_at_localhost_shows_a_workspace_in_a_frame() -> Result<()> {
     let ready = "document.getElementById('stage').hidden
         && document.activeElement?.id === 'folder'";
     c.wait("the start form with the focus in Folder", ready, || {});
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #369: at `localhost`, where the frame is from another site, a second **Open** gives the
-/// keystrokes to the shell again.
-#[test]
-fn a_second_open_at_localhost_gives_the_keystrokes_to_the_shell() -> Result<()> {
-    let Some((chrome, _one)) = browser_rig::chrome() else {
-        return Ok(());
-    };
-    let s = Server::start()?;
-    let dir = temp()?;
-    let (_ws, url) = s.workspace(dir.path())?;
-    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
-    let c = page_on(&s, &chrome, 1, "localhost");
-    open_row(&c, dir.path());
-    in_frame(
-        &c,
-        &url,
-        "the framed shell",
-        &format!("{PAINTED} && !!document.activeElement?.closest('#p0 .term')"),
-    )?;
-    let name = dir.path().file_name().expect("a name").to_string_lossy();
-    // The frame knows the Laura server once it sends its title, so its pane selector has the row.
-    c.wait(
-        "the workspace's title on the browser tab",
-        &format!("document.title === 'Laura · {name}'"),
-        || {},
-    );
-    c.press(client_rig::CTRL_P);
-    c.type_text("new workspace");
-    c.press(client_rig::ENTER);
-    let ready = "document.getElementById('stage').hidden
-        && document.activeElement?.id === 'folder'";
-    c.wait("the start form with the focus in Folder", ready, || {});
 
     open_row(&c, dir.path());
     in_frame(
@@ -391,7 +325,8 @@ fn a_second_open_at_localhost_gives_the_keystrokes_to_the_shell() -> Result<()> 
         "the shell's focus again",
         "!!document.activeElement?.closest('#p0 .term')",
     )?;
-    c.press(client_rig::ENTER); // see `a_second_open_gives_the_keystrokes_to_the_shell`
+    c.press(client_rig::ENTER); // see `new_workspace_in_the_pane_selector_shows_the_start_form_ready`
+    // The frame's world can't read the shell's buffer, so the shell writes a file.
     c.type_text("echo x> xq");
     c.press(client_rig::ENTER);
     until("the shell's file", || Ok(dir.path().join("xq").exists()))?;
