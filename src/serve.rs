@@ -1,6 +1,7 @@
 //! The Laura server (#94): `laura --serve` lists the running workspaces at one fixed address and
-//! starts new ones. The Laura server owns no workspace and forwards no frames: each workspace
-//! keeps its own port and token, and the Laura server's page links to it.
+//! starts new ones. The Laura server owns no workspace and forwards none of a workspace's
+//! traffic: each workspace keeps its own port and token. The Laura server's page shows each
+//! workspace in a frame beside the rail, and `GET /events` pushes the list to the page.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
