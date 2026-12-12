@@ -283,6 +283,12 @@ fn a_second_open_gives_the_keystrokes_to_the_shell() -> Result<()> {
     let open = "!document.getElementById('popup').hidden";
     in_frame(&c, &url, "the pane selector", open)?;
     c.type_text("new workspace");
+    let row = format!(
+        "(() => {{ const r = document.querySelector('#prows .prow.on');
+            return !!r && new URL(r.dataset.url).origin === 'http://127.0.0.1:{}'; }})()",
+        s.port
+    );
+    in_frame(&c, &url, "the New workspace row", &row)?;
     c.press(client_rig::ENTER);
     let ready = "document.getElementById('stage').hidden
         && document.activeElement?.id === 'folder'";
