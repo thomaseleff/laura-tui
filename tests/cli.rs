@@ -145,6 +145,23 @@ fn ready_marks_the_tab_and_returns_the_layout() -> Result<()> {
     Ok(())
 }
 
+/// A reused PID can't repeat an old process's default session name: the name embeds the
+/// process nonce, as the socket name does.
+#[test]
+fn the_default_session_name_embeds_the_process_nonce() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["ready"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let journal = std::path::PathBuf::from(v["journal"].as_str().unwrap());
+    let stem = journal.file_stem().unwrap().to_str().unwrap();
+    let seg = format!("-{:x}-", laura::tab::process_nonce());
+    assert!(
+        stem.contains(&seg),
+        "session {stem} must embed nonce segment {seg}"
+    );
+    Ok(())
+}
+
 #[test]
 fn ready_outside_a_workspace_fails() -> Result<()> {
     Command::cargo_bin("laura")?
