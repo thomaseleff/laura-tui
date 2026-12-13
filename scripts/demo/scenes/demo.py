@@ -90,12 +90,12 @@ async def scene(user, agent, camera, other):
     # The user starts the demo's workspace from the Laura server's page.
     await camera.pause(1500)
     await camera.shot("start")
-    await user.click("#folder")
+    await user.click(user.top.locator("#folder"))
     await user.press("Control+a")
     await user.type("~/hello-api")
-    await user.click(user.page.locator("[name=prog]").nth(1))
-    await user.click("#go")
-    await user.page.wait_for_selector("#p0 .xterm", timeout=15000)
+    await user.click(user.top.locator("[name=prog]").nth(1))
+    await user.click(user.top.locator("#go"))
+    await user.page.locator("#p0 .xterm").wait_for(timeout=15000)
     await agent.ready()
     await camera.pause(800)
     await user.type("/laura:demo")
@@ -371,7 +371,7 @@ async def scene(user, agent, camera, other):
         "a debug dashboard, a diff review, and a data analysis report."
     )
     # The demo ends on the Laura server's page, where the other workspace now waits for the user.
-    await user.click("#brand")
-    await user.page.locator("#rows .sv-wait").wait_for()
+    await user.click(user.top.locator("#brand"))
+    await user.top.locator("#rows .sv-wait").wait_for()
     await camera.pause(3000)
     await camera.shot("server")

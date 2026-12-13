@@ -169,9 +169,23 @@ class Agent:
         await self.write(path, text.replace(old, new, 1))
 
 
-class User:
+class Framed:
+    """The Laura server's page shows the workspace in a frame: locators go to the shown workspace's
+    frame, and the keyboard, the mouse and the overlay go to the page."""
+
+    FRAME = ("locator", "frame_locator", "get_by_label", "get_by_text", "get_by_role")
+
     def __init__(self, page):
-        self.page, self.ptr = page, (640, 400)
+        self._page, self._frame = page, page.frame_locator("#stage iframe:not(.off)")
+
+    def __getattr__(self, n):
+        return getattr(self._frame if n in self.FRAME else self._page, n)
+
+
+class User:
+    # `page` looks in the shown workspace; `top` is the Laura server's page, with the rail and the side nav.
+    def __init__(self, page):
+        self.top, self.page, self.ptr = page, Framed(page), (640, 400)
 
     async def click(self, locator):
         if isinstance(locator, str):
@@ -262,7 +276,7 @@ class User:
             # get the first letter. On a page with no element at the cursor, `c` turns on comment mode.
             await self.page.locator(f"{BOXES}, .cmhint").filter(visible=True).first.wait_for()
         elif was_open and key == "Enter":
-            await self.page.wait_for_selector(BOXES, state="detached")
+            await self.page.locator(BOXES).first.wait_for(state="detached")
         await self.page.wait_for_timeout(BEAT)
 
     async def type(self, text, keys=False):
