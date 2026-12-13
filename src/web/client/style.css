@@ -595,8 +595,10 @@ kbd {
 /* The page's cursor thread or comment box floats below the cursor's element (`place` in pages.js). */
 :is(.pane:has(> iframe), .pane.browser) .rows {
   top: var(--fy, 0px); left: var(--fx, 0px); right: auto; bottom: auto; z-index: 2;
-  width: min(470px, calc(100% - 2 * var(--cw) - 16px)); max-height: calc(100% - 3 * var(--ch) - 16px);
+  width: min(290px, calc(100% - 2 * var(--cw) - 16px)); max-height: calc(100% - 3 * var(--ch) - 16px);
 }
+/* The comment box's row (`.fa`) needs more room than a thread alone. */
+:is(.pane:has(> iframe), .pane.browser) .rows:has(.fa) { width: min(470px, calc(100% - 2 * var(--cw) - 16px)); }
 :is(.pane:has(> iframe), .pane.browser) .inl { width: auto; margin: 0; }
 :is(.pane:has(> iframe), .pane.browser) .inl .card { margin: 0; box-shadow: var(--shadow); }
 /* A page's header has the comment-mode tool in place of the comment tool. */
@@ -761,7 +763,7 @@ kbd {
    width in Inter, which Laura serves, so the width is the same on each OS. The page's card (470px)
    holds the row also for an edit, which sits past the note's avatar. */
 .fa .fhint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
-.fa .sep { margin-right: auto; }
+.fa .sep { margin: 0 auto; }
 @container (width < 412px) {
   .fa .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
   .fa .sep { display: none; }

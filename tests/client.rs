@@ -1312,7 +1312,8 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
 }
 
 /// The comment box shows `verb`, with its `Ctrl+Enter` hint and its buttons inside the card, and
-/// the hint clear of the buttons. On `one_row`, the hint, a bar and the buttons share one row;
+/// the hint clear of the buttons. On `one_row`, the hint and the buttons share one row, with a bar
+/// in the middle between them;
 /// otherwise the hint sits under the buttons, with no bar.
 #[track_caller]
 fn box_row_fits(c: &Client, r: &mut Rig, verb: &str, one_row: bool) {
@@ -1334,7 +1335,8 @@ fn box_row_fits(c: &Client, r: &mut Rig, verb: &str, one_row: bool) {
            btns = [...d.querySelectorAll('.fa .btn')].map(b => b.getBoundingClientRect()), \
            mid = (h.top + h.bottom) / 2, \
            row = btns.every(b => b.top <= mid && mid <= b.bottom) && sep.checkVisibility() \
-             && h.right <= p.left && p.right <= btns[0].left, \
+             && h.right <= p.left && p.right <= btns[0].left \
+             && Math.abs((p.left - h.right) - (btns[0].left - p.right)) <= 1, \
            under = btns.every(b => b.bottom <= h.top) && !sep.checkVisibility(); \
          return inside(h) && btns.every(inside) && btns.every(clear) && ({one_row} ? row : under); }})()"
     ));
@@ -1351,7 +1353,7 @@ const AT_COLS: &str = "Math.max(...layout.panes.map(p => p.x + p.w)) \
 
 /// #352, #375: on an HTML page the comment box shows its `Ctrl+Enter` hint, a bar and its buttons on
 /// one row, for a comment, a reply and an edit. In a narrow pane, the hint goes under the buttons,
-/// with no bar.
+/// with no bar. A thread card with no box keeps its 290 px width.
 #[test]
 fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1403,7 +1405,17 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.press(C);
     box_row_fits(&c, &mut r, "Save", true);
     c.press(ESCAPE);
-    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+    c.until(
+        &mut r,
+        "the thread card, with no box",
+        "!layout.draft && !acts.length && !!document.querySelector('#p1 .rows .card.on') \
+         && !document.querySelector('#p1 .fa')",
+    );
+    assert_eq!(
+        c.eval("document.querySelector('#p1 .rows').getBoundingClientRect().width <= 290"),
+        Ok(json!(true)),
+        "a thread card with no box keeps its width"
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
