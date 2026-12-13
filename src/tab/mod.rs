@@ -413,6 +413,12 @@ pub fn process_nonce() -> u64 {
     })
 }
 
+/// A name Laura mints for a workspace (its socket, its default session): the nonce keeps a
+/// reused PID from repeating an old process's name.
+pub(crate) fn minted_name(n: u64) -> String {
+    format!("laura-{}-{:x}-{n}", std::process::id(), process_nonce())
+}
+
 /// Delete a panel's backing file if it's a Laura-owned runtime temp (e.g. a `laura tail` spool).
 fn remove_if_temp(path: &str) {
     if is_runtime_temp(path) {
@@ -521,12 +527,7 @@ impl Tab {
     /// the host's spool dir, spawn the PTY.
     pub fn spawn(mut cmd: CommandBuilder, rows: u16, cols: u16) -> Result<Tab> {
         let n = TAB_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let socket = format!(
-            "laura-{}-{:x}-{}.sock",
-            std::process::id(),
-            process_nonce(),
-            n
-        );
+        let socket = format!("{}.sock", minted_name(n));
         let (rx, hooks, listener) = protocol::serve(&socket)?;
         cmd.env("LAURA_TAB", &socket);
         cmd.env("LAURA_RUNTIME", runtime_dir());

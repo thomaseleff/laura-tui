@@ -159,7 +159,7 @@ enum Cmd {
     Layout,
     /// Mark this workspace as hosting an agent (enables inline review submission). Prints the journal path, the experimental features on, and the layout (JSON).
     Ready {
-        /// Name the journal session (default: `laura-<pid>-<n>`).
+        /// Name the journal session (default: `laura-<pid>-<nonce>-<n>`).
         #[arg(long)]
         session: Option<String>,
         /// Attribute journal events to this agent name, and name the shell after it.
