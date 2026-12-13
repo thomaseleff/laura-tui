@@ -152,7 +152,7 @@ export function closeSelector(id) {
   paintHint();
 }
 
-// As in the TUI, typed digits focus their pane at once when no other id or file name could follow.
+// As in the TUI, typed digits focus their pane at once when no other pane's id or name could follow. The folder's files do not count.
 pq.addEventListener("input", () => {
   const q = pq.value.trim();
   if (/^\d+$/.test(q)) {
