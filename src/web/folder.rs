@@ -22,12 +22,17 @@ fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
     // git lists a file with a merge conflict once per side.
     files.sort_unstable();
     files.dedup();
-    files.truncate(MOST);
+    // git lists a deleted tracked file, a submodule and a nested repository, and the walk a link to
+    // a folder or a broken link: the pane selector lists only what `open_path` opens.
     files
+        .into_iter()
+        .filter(|f| root.join(f).is_file())
+        .take(MOST)
+        .collect()
 }
 
-/// The files below `root` without git: no hidden name (`.git`, `.env`) and no link to a folder,
-/// which could loop. Ends at the next folder once `stop` is set.
+/// The files below `root` without git, but no hidden name (`.git`, `.env`). Does not enter a link
+/// to a folder, which could loop; `list` drops the link. Ends at the next folder once `stop` is set.
 fn walk(root: &Path, stop: &AtomicBool) -> Vec<String> {
     let mut files = Vec::new();
     let mut dirs = vec![String::new()];
