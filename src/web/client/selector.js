@@ -24,7 +24,7 @@ let files = [];
 
 export function onFiles(f) {
   files = f;
-  if (on("selector")) paintSelector();
+  if (on("selector")) paintSelector(true);
 }
 
 // The most file rows the pane selector shows: the user types more of the name to find the rest.
@@ -105,23 +105,26 @@ function spaceRow(w) {
 // come first, so `Ctrl+P` then `Enter` focuses a pane; then the folder's files; then the other
 // workspaces whose session label or folder holds the query, then **New workspace…** with a Laura
 // server.
-export function paintSelector() {
+export function paintSelector(keep = false) {
   const ps = matches(), q = pq.value.trim().toLowerCase();
   const fs = fileMatches(q).map(fileRow);
   const others = spaces.filter(w => !w.current && `${spaceLabel(w)} ${w.root}`.toLowerCase().includes(q)).map(spaceRow);
   if (server && "new workspace".includes(q)) others.push(spaceRow());
-  ui.row = Math.max(0, Math.min(ui.row, ps.length + fs.length + others.length - 1));
+  const rows = ps.map(paneRow), all = [...rows, ...fs, ...others];
+  // Laura's frames add and remove rows: keep the selected row by what it opens, not by its index.
+  const was = keep && $("prows").querySelector(".prow.on")?.dataset;
+  const same = was ? all.findIndex(r => ["id", "path", "url"].every(k => r.dataset[k] === was[k])) : -1;
+  if (same >= 0) ui.row = same;
+  ui.row = Math.max(0, Math.min(ui.row, all.length - 1));
   const head = text => {
     const h = document.createElement("div");
     h.className = "ph";
     h.textContent = text;
     return h;
   };
-  const rows = ps.map(paneRow);
   const empty = document.createElement("div");
   empty.className = "empty";
   empty.textContent = "Nothing matches.";
-  const all = [...rows, ...fs, ...others];
   all[ui.row]?.classList.add("on");
   // The headings show only with a Files or Workspaces section, so the panes alone look as before.
   const section = (name, rs) => (rs.length ? [head(name), ...rs] : []);

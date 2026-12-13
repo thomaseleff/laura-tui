@@ -108,7 +108,7 @@ export function paintSwitcher() {
   }
   if (!menu) closeMenu();
   else if (!$("menu").hidden) paintMenu();
-  if (on("selector")) paintSelector();
+  if (on("selector")) paintSelector(true);
 }
 
 $("brand").hidden = framed;
