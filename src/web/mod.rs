@@ -520,14 +520,17 @@ impl WebServer {
             return true;
         };
         let turn = self.read_inbound(&mut v, tab);
+        // The view goes, so `send_frames` does not run `FolderFiles::pick` again to stop the walk.
         if turn.closed {
             tab.end_modes();
+            self.folder.close();
             return !turn.quit;
         }
         self.send_frames(&mut v, tab, changed || turn.acted);
         if let Some(why) = v.ended {
             tracing::debug!(%why, "Laura dropped the view");
             tab.end_modes();
+            self.folder.close();
         } else {
             self.view = Some(v);
         }

@@ -83,11 +83,7 @@ impl FolderFiles {
     /// pane selector, or the thread still reads.
     pub(super) fn pick(&mut self, tab: &Tab, root: &Path) -> Option<&Arc<str>> {
         if tab.overlay() != Some(Overlay::Selector) {
-            if self.frame.is_some() || self.pending.is_some() {
-                // Stops a walk still running, and drops its receiver.
-                self.stop.store(true, Relaxed);
-                *self = FolderFiles::default();
-            }
+            self.close();
             return None;
         }
         if self.frame.is_none() && self.pending.is_none() {
@@ -114,5 +110,13 @@ impl FolderFiles {
             }
         }
         self.frame.as_ref()
+    }
+
+    /// Stops a walk still running, and drops its receiver.
+    pub(super) fn close(&mut self) {
+        if self.frame.is_some() || self.pending.is_some() {
+            self.stop.store(true, Relaxed);
+            *self = FolderFiles::default();
+        }
     }
 }
