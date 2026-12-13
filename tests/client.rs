@@ -3079,7 +3079,8 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
 }
 
 /// #375: the Reply field's text takes the field's full width, also in a narrow window, and the
-/// field's keystrokes sit under the text, with a bar between `Ctrl+Enter` and `Enter`.
+/// field's keystrokes sit under the text. In a narrow window the two hints stack, each whole, with
+/// no bar; in a wide window they share one line, with a bar between `Ctrl+Enter` and `Enter`.
 #[test]
 fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -3114,19 +3115,33 @@ fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
     c.type_text(long);
     c.until(
         &mut r,
-        "the long reply on the field's width, with the keystrokes and their bar under it",
+        "the long reply on the field's width, with the two hints under it, one under the other",
         &format!(
             "document.getElementById('reply').value === '{long}' \
              && (() => {{ const f = document.querySelector('#sayc .reply'), s = getComputedStyle(f), \
                   inner = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), \
                   b = f.getBoundingClientRect(), t = document.getElementById('reply').getBoundingClientRect(), \
                   k = f.querySelector('.keys').getBoundingClientRect(), \
-                  sep = f.querySelector('.stay .sep'), p = sep.getBoundingClientRect(), \
-                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()); \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  hs = [...f.querySelectorAll('.stay > span')].map(e => e.getBoundingClientRect()); \
                 return t.width >= 0.9 * inner && k.top >= t.bottom \
                   && b.left <= k.left && k.right <= b.right && k.bottom <= b.bottom \
-                  && sep.checkVisibility() && k1.right <= p.left \
-                  && (p.right <= k2.left || p.bottom <= k2.top); }})()"
+                  && !f.querySelector('.stay .sep').checkVisibility() && k1.bottom <= k2.top \
+                  && hs.every(h => h.height < 24 && h.right <= k.right); }})()"
+        ),
+    );
+    c.resize(1280, 800);
+    c.until(
+        &mut r,
+        "the two hints on one line, with the bar between them",
+        &format!(
+            "{AT_COLS} && (() => {{ const f = document.querySelector('#sayc .reply'), \
+                  p = f.querySelector('.stay .sep').getBoundingClientRect(), \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  mid = k => (k.top + k.bottom) / 2; \
+                return f.querySelector('.stay .sep').checkVisibility() \
+                  && k2.top < mid(k1) && mid(k1) < k2.bottom && k1.top < mid(k2) && mid(k2) < k1.bottom \
+                  && k1.right <= p.left && p.right <= k2.left; }})()"
         ),
     );
     assert_eq!(c.errors(), json!([]));
