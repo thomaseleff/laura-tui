@@ -1,7 +1,7 @@
 //! The pane selector's files (#353): outside git, Laura walks the folder and leaves out the hidden
 //! names and a link to a folder; in git, Laura leaves out a tracked file deleted from disk; in a
-//! folder that git ignores, Laura walks the folder. Its own test binary, because it changes the
-//! process's folder.
+//! folder that git ignores, Laura walks the folder, and keeps the first 50,000 files by name. Its
+//! own test binary, because it changes the process's folder.
 
 mod common;
 #[path = "common/web.rs"]
@@ -65,5 +65,16 @@ fn the_pane_selector_lists_only_files_on_disk() -> Result<()> {
     std::fs::write(dir.path().join(".gitignore"), "*")?;
     git(dir.path(), &["rm", "-q", "--cached", "gone.md"])?;
     assert_eq!(files(&mut rig, &mut ws), json!(["a.txt", "sub/b.md"]));
+
+    // A folder past 50,000 files keeps the first ones by name: `big/` before `sub/`.
+    std::fs::create_dir(dir.path().join("big"))?;
+    for i in 0..50_000 {
+        std::fs::write(dir.path().join(format!("big/{i:05}.txt")), "")?;
+    }
+    let listed = files(&mut rig, &mut ws);
+    let listed = listed.as_array().expect("a list of files");
+    assert_eq!(listed.len(), 50_000);
+    assert!(listed.contains(&json!("a.txt")));
+    assert!(!listed.contains(&json!("sub/b.md")));
     Ok(())
 }

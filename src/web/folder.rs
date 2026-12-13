@@ -13,7 +13,8 @@ use crate::Tab;
 use crate::gitdiff;
 use crate::tab::Overlay;
 
-/// shortcut: a bigger folder lists only its first 50,000 files; page the list when a user needs more.
+/// shortcut: a bigger folder lists only its first 50,000 files by name, folder by folder; page the
+/// list when a user needs more.
 const MOST: usize = 50_000;
 
 /// The folder's files, from `root`, with `/` between names. The walk, and the check of git's files
@@ -40,34 +41,38 @@ fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 /// to a folder, which could loop; `list` drops the link. Ends at the next folder once `stop` is set.
 fn walk(root: &Path, stop: &AtomicBool) -> Vec<String> {
     let mut files = Vec::new();
-    let mut dirs = vec![String::new()];
-    while let Some(dir) = dirs.pop() {
+    // `(path, is_dir)`; a folder pushes its entries in reverse name order, so the walk takes the
+    // paths in name order and `MOST` keeps the first ones.
+    let mut stack = vec![(String::new(), true)];
+    while let Some((path, is_dir)) = stack.pop() {
+        if !is_dir {
+            files.push(path);
+            if files.len() >= MOST {
+                break;
+            }
+            continue;
+        }
         if stop.load(Relaxed) {
             break;
         }
-        let Ok(read) = std::fs::read_dir(root.join(&dir)) else {
+        let Ok(read) = std::fs::read_dir(root.join(&path)) else {
             continue;
         };
         let mut entries: Vec<_> = read.flatten().collect();
-        entries.sort_by_key(|e| e.file_name());
+        entries.sort_by_key(|e| std::cmp::Reverse(e.file_name()));
         for e in entries {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with('.') {
                 continue;
             }
-            let path = if dir.is_empty() {
+            let child = if path.is_empty() {
                 name
             } else {
-                format!("{dir}/{name}")
+                format!("{path}/{name}")
             };
             // `DirEntry::file_type` does not follow a link.
-            match e.file_type() {
-                Ok(t) if t.is_dir() => dirs.push(path),
-                Ok(_) => files.push(path),
-                Err(_) => {}
-            }
-            if files.len() >= MOST {
-                return files;
+            if let Ok(t) = e.file_type() {
+                stack.push((child, t.is_dir()));
             }
         }
     }
