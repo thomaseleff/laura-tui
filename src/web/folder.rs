@@ -4,6 +4,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use serde_json::json;
@@ -15,9 +16,9 @@ use crate::tab::Overlay;
 /// shortcut: a bigger folder lists only its first 50,000 files; page the list when a user needs more.
 const MOST: usize = 50_000;
 
-/// The folder's files, from `root`, with `/` between names.
-fn list(root: &Path) -> Vec<String> {
-    let mut files = gitdiff::ls_files(root).unwrap_or_else(|| walk(root));
+/// The folder's files, from `root`, with `/` between names. A walk ends early once `stop` is set.
+fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
+    let mut files = gitdiff::ls_files(root).unwrap_or_else(|| walk(root, stop));
     // git lists a file with a merge conflict once per side.
     files.sort_unstable();
     files.dedup();
@@ -26,11 +27,14 @@ fn list(root: &Path) -> Vec<String> {
 }
 
 /// The files below `root` without git: no hidden name (`.git`, `.env`) and no link to a folder,
-/// which could loop.
-fn walk(root: &Path) -> Vec<String> {
+/// which could loop. Ends at the next folder once `stop` is set.
+fn walk(root: &Path, stop: &AtomicBool) -> Vec<String> {
     let mut files = Vec::new();
     let mut dirs = vec![String::new()];
     while let Some(dir) = dirs.pop() {
+        if stop.load(Relaxed) {
+            break;
+        }
         let Ok(read) = std::fs::read_dir(root.join(&dir)) else {
             continue;
         };
@@ -65,6 +69,8 @@ fn walk(root: &Path) -> Vec<String> {
 pub(super) struct FolderFiles {
     frame: Option<Arc<str>>,
     pending: Option<Receiver<Arc<str>>>,
+    /// Set when the pane selector closes, so a walk of a big folder does not run on.
+    stop: Arc<AtomicBool>,
 }
 
 impl FolderFiles {
@@ -72,15 +78,19 @@ impl FolderFiles {
     /// pane selector, or the thread still reads.
     pub(super) fn pick(&mut self, tab: &Tab, root: &Path) -> Option<&Arc<str>> {
         if tab.overlay() != Some(Overlay::Selector) {
-            // Drops the receiver: a thread still reading finds no one to send to.
-            *self = FolderFiles::default();
+            if self.frame.is_some() || self.pending.is_some() {
+                // Stops a walk still running, and drops its receiver.
+                self.stop.store(true, Relaxed);
+                *self = FolderFiles::default();
+            }
             return None;
         }
         if self.frame.is_none() && self.pending.is_none() {
             let (tx, rx) = channel();
             let root = root.to_path_buf();
+            let stop = self.stop.clone();
             crate::log::spawn("folder-files", move || {
-                let frame = json!({"t": "files", "files": list(&root)}).to_string();
+                let frame = json!({"t": "files", "files": list(&root, &stop)}).to_string();
                 // An error: the pane selector closed while the thread read.
                 let _ = tx.send(frame.into());
             });
