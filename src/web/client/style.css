@@ -846,7 +846,7 @@ kbd {
 .sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
 /* The say's card: the shell button alone on the bottom line, a frame around it while a long say
    shows. A wrapper, not the button, so the card can hold more than a button may. 252px: the
-   narrowest card whose Reply field holds `Enter Send and show the shell` whole. */
+   narrowest card whose Reply row holds `Enter Send and show the shell` whole. */
 .sayc { display: contents; }
 .sayc:has(> .sbtn.long) {
   display: flex; flex-direction: column; align-self: end; width: min(max(56vw, 252px), 640px); margin-bottom: 2px; box-sizing: border-box;
@@ -867,19 +867,17 @@ kbd {
   display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
 }
 .sbtn.long .said > * { display: block; }
-/* The open say's Reply field, under the say: the text on the field's full width, its keystrokes
-   under it: on one line with a bar, or one under the other in a narrow card. */
-.sayc .reply {
-  display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; padding: 5px 10px;
-  border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: text;
-}
+/* The open say's Reply field, under the say, and its keystrokes under the field's border, as the
+   comment box's row: on one line with a bar, or one under the other in a narrow card. */
+.sayc .reply { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; }
 .sayc .reply[hidden] { display: none; }
-.sayc .reply:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines. */
+/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines (plus padding and border). */
 .sayc .reply textarea {
-  flex: none; min-width: 0; max-height: 12em; padding: 0; border: 0; outline: none; resize: none; overflow: auto;
-  font: 13px/1.5 var(--sans); color: var(--fg); background: none;
+  flex: none; box-sizing: border-box; min-width: 0; max-height: calc(12em + 12px); padding: 5px 10px;
+  border: 1px solid var(--line); border-radius: 8px; outline: none; resize: none; overflow: auto;
+  font: 13px/1.5 var(--sans); color: var(--fg); background: #fff;
 }
+.sayc .reply textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 .sayc .reply .keys { color: var(--mute); font-size: 12px; container-type: inline-size; }
 /* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
 .sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }

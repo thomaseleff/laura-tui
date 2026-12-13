@@ -246,7 +246,7 @@ $("reply").addEventListener("mousedown", e => draft() && (e.preventDefault(), fo
 $("reply").addEventListener("focus", () => paintHint());
 $("reply").addEventListener("blur", () => paintHint());
 // The field grows with its lines; its CSS caps the height.
-const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight}px`));
+const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight + f.offsetHeight - f.clientHeight}px`));
 $("reply").addEventListener("input", e => fitReply(e.target));
 
 // The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it;

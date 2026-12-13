@@ -3091,7 +3091,8 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
 }
 
 /// #375: the Reply field's text takes the field's full width, also in a narrow window, and the
-/// field's keystrokes sit under the text. In a narrow window the two hints stack, each whole, with
+/// field's keystrokes sit under the field's border, as in the comment box. A field of wrapped
+/// lines grows with them, with no scrollbar. In a narrow window the two hints stack, each whole, with
 /// no bar; in a wide window they share one line, with a bar between `Ctrl+Enter` and `Enter`.
 #[test]
 fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
@@ -3127,16 +3128,18 @@ fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
     c.type_text(long);
     c.until(
         &mut r,
-        "the long reply on the field's width, with the two hints under it, one under the other",
+        "the long reply on the field's width, with no scrollbar, and the two hints under its border, one under the other",
         &format!(
             "document.getElementById('reply').value === '{long}' \
              && (() => {{ const f = document.querySelector('#sayc .reply'), s = getComputedStyle(f), \
                   inner = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), \
-                  b = f.getBoundingClientRect(), t = document.getElementById('reply').getBoundingClientRect(), \
+                  b = f.getBoundingClientRect(), ta = document.getElementById('reply'), t = ta.getBoundingClientRect(), \
                   k = f.querySelector('.keys').getBoundingClientRect(), \
                   [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
                   hs = [...f.querySelectorAll('.stay > span')].map(e => e.getBoundingClientRect()); \
                 return t.width >= 0.9 * inner && k.top >= t.bottom \
+                  && parseFloat(getComputedStyle(ta).borderBottomWidth) > 0 && s.borderBottomStyle === 'none' \
+                  && ta.scrollHeight <= ta.clientHeight \
                   && b.left <= k.left && k.right <= b.right && k.bottom <= b.bottom \
                   && !f.querySelector('.stay .sep').checkVisibility() && k1.bottom <= k2.top \
                   && hs.every(h => h.height < 24 && h.right <= k.right); }})()"
