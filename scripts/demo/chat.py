@@ -29,10 +29,20 @@ ORANGE, GREEN, YELLOW = "\x1b[38;5;173m", "\x1b[32m", "\x1b[38;5;214m"
 CSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 lock = threading.RLock()
 state = {"ready": False, "reviews": []}
+# The session of `laura ready`, for the hooks that Claude Code's `laura` plugin sends.
+hooked = {"session": None}
+
+
+def hook(event):
+    # As the `laura` plugin's hooks: the agent's turn, so the Reply field offers Ctrl+Enter.
+    if hooked["session"]:
+        body = json.dumps({"hook_event_name": event, "session_id": hooked["session"]}).encode()
+        subprocess.run([BIN, "hook"], input=body, capture_output=True)
+
+
 # Each entry is [kind, text, out]. The kind is user, agent or tool. Out is the output of a tool, or None until the tool stops.
 entries = []
-# top is the first chat line on screen while a long reply scrolls, or None to show the end of the chat.
-ui = {"inp": "", "paste": None, "pastes": 0, "top": None}
+ui = {"inp": "", "paste": None, "pastes": 0}
 
 # Raw input keeps the paste markers, the line breaks of a review, and `\r` for Enter. draw() writes `\r\n` itself.
 tty.setraw(0)
@@ -50,10 +60,10 @@ def wrap(text, width, first, rest):
 
 
 def render(width):
-    # Returns the chat lines, the footer, and the first line of the last agent reply.
-    reply = None
+    # Returns the chat lines and the footer.
     body = [f" {ORANGE}✻{RST} Welcome to Claude Code!", "", f"   cwd: ~/{os.path.basename(os.getcwd())}"]
-    n = len(" ✻ Welcome to Claude Code!") + 2
+    # The card fits its longest line, such as a long cwd.
+    n = max(len(re.sub(r"\x1b\[[\d;]*m", "", b)) for b in body) + 2
     lines = ["╭" + "─" * n + "╮"]
     lines += ["│" + b + " " * (n - len(re.sub(r"\x1b\[[\d;]*m", "", b))) + "│" for b in body]
     lines.append("╰" + "─" * n + "╯")
@@ -62,7 +72,6 @@ def render(width):
         if kind == "user":
             lines += [DIM + ln + RST for ln in wrap(text, width, "> ", "  ")]
         elif kind == "agent":
-            reply = len(lines)
             lines += wrap(text, width, "● ", "  ")
         else:
             head = wrap(text, width, "● ", "  ")
@@ -81,22 +90,21 @@ def render(width):
     field[-1] += " " * (len(inp) - len(inp.rstrip(" "))) + "\x1b[7m \x1b[27m"
     rule = DIM + "─" * width + RST
     auto = f"  {YELLOW}⏵⏵ auto mode on{RST}{DIM} (shift+tab to cycle){RST}"
-    return lines, ["", rule, *field, rule, auto, ""], reply
+    return lines, ["", rule, *field, rule, auto, ""]
 
 
 def view():
     cols, rows = shutil.get_terminal_size()
     # Use one column less than the width, so that a full line does not wrap.
-    lines, footer, reply = render(cols - 1)
-    return lines, footer, reply, max(rows - len(footer), 0)
+    lines, footer = render(cols - 1)
+    return lines, footer, max(rows - len(footer), 0)
 
 
 def draw():
     with lock:
-        chat, footer, _, room = view()
-        # The footer stays at the bottom. Above it, show the chat up to the end, or up to the scroll position of a long reply.
-        end = len(chat) if ui["top"] is None else min(ui["top"] + room, len(chat))
-        lines = [*chat[max(end - room, 0) : end], *footer]
+        chat, footer, room = view()
+        # The footer stays at the bottom. Above it, show the end of the chat.
+        lines = [*chat[max(len(chat) - room, 0) :], *footer]
         sys.stdout.write("\x1b[H" + "\x1b[K\r\n".join(lines) + "\x1b[K\x1b[J")
         sys.stdout.flush()
 
@@ -105,7 +113,6 @@ def add(kind, text, out=None):
     entry = [kind, text, out]
     with lock:
         entries.append(entry)
-        ui["top"] = None
         draw()
     return entry
 
@@ -127,21 +134,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/say":
-            with lock:
-                entries.append(["agent", body["text"], None])
-                chat, _, reply, room = view()
-                # A reply taller than the drawer shows from its first line. record.py shows the end with /scroll.
-                below = len(chat) - reply - room
-                ui["top"] = reply if below > 0 else None
-                draw()
-            self.reply({"below": max(below, 0)})
-        elif self.path == "/scroll":
-            with lock:
-                ui["top"] = None
-                draw()
-            self.reply({})
-        elif self.path == "/ask":
+        if self.path == "/ask":
             # A question that needs the user: the bell marks the workspace as waiting.
             add("agent", body["text"])
             with lock:
@@ -150,9 +143,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.reply({})
         elif self.path == "/tool":
             add("tool", f"{body['name']}({body['arg']})", body["out"])
+            hook("PostToolUse")
+            self.reply({})
+        elif self.path == "/stop":
+            hook("Stop")
             self.reply({})
         elif self.path == "/run":
             args, pipe = body["args"], body.get("pipe")
+            if args[:1] == ["ready"] and "--session" in args:
+                hooked["session"] = args[args.index("--session") + 1]
             cmd = "laura " + " ".join(args)
             entry = add("tool", f"Bash({body.get('shown') or (f'{pipe} | {cmd}' if pipe else cmd)})")
             # A pipe runs a real command, so that a tail pane shows the command's output as it runs.
@@ -162,6 +161,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with lock:
                 entry[2] = err if p.returncode else out or "(No content)"
                 draw()
+            hook("PostToolUse")
             self.reply({"code": p.returncode, "out": out, "err": err})
         else:
             self.send_error(404)
@@ -221,12 +221,13 @@ while chunk := os.read(0, 4096):
                 state["reviews"].append(ui["paste"])
                 entries.append(["user", clean(ui["paste"]), None])
                 ui["paste"] = None
+                threading.Thread(target=hook, args=("UserPromptSubmit",), daemon=True).start()
             elif c == b"\r" and ui["inp"]:
                 entries.append(["user", ui["inp"], None])
                 ui["inp"] = ""
+                threading.Thread(target=hook, args=("UserPromptSubmit",), daemon=True).start()
             elif c == b"\x7f":
                 ui["inp"] = ui["inp"][:-1]
             elif c >= b" ":
                 ui["inp"] += c.decode("latin-1")
-            ui["top"] = None
             draw()

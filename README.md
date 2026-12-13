@@ -9,10 +9,8 @@ Your agent can open the file you're discussing, the plan you're following, the d
 > [!TIP]
 > **New:**
 >
-> - The agent tells you what it did with [`laura say`](docs/cli.md#commands). Laura shows the agent's latest say on the shell button. To answer, type in the say's Reply field and press `Enter`. See [The drawer](docs/navigation.md#the-drawer).
-> - In the comment box, press `Ctrl+Enter` to submit that one thread at once. See [Typing a comment or review body](docs/navigation.md#typing-a-comment-or-review-body).
-> - Laura lists each `laura` command, each say and each inline review of the agent's session in the drawer's History. Click a row, and Laura shows its command again. See [The History and the shell](docs/navigation.md#the-history-and-the-shell).
-> - While Laura reads the folder, Laura shows gray placeholder cards in the project at a glance. See [The drawer](docs/navigation.md#the-drawer).
+> - The Laura server's page shows each workspace beside a side nav, which lists the running workspaces by folder and marks each one that waits for you. Select **+** on the rail to start another workspace on the same page. See [The Laura server](docs/workspace.md#the-laura-server).
+> - In the pane selector (`Ctrl+P`), type a file's name to find a file in the workspace's folder, then press `Enter` to open the file in a pane. See [Open a file from the pane selector](docs/navigation.md#open-a-file-from-the-pane-selector).
 
 **Laura lets you:**
 
