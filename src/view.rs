@@ -282,6 +282,8 @@ pub enum Hint {
     Panes,
     /// The web app's pane selector with a workspace's row selected.
     Workspace,
+    /// The web app's pane selector with a file's row selected.
+    File,
     /// No popup or draft: the focused pane's keystrokes.
     Pane,
     /// The web app's comment mode on an HTML page.
@@ -397,6 +399,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             ("Ctrl+Enter", "new tab"),
             ("Esc", "close"),
         ],
+        Hint::File => vec![("↑ ↓", "select"), ("Enter", "open"), ("Esc", "close")],
         Hint::Panes => vec![
             ("Enter", "focus"),
             ("", "type an id to focus at once"),

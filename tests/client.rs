@@ -1421,6 +1421,38 @@ fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     Ok(())
 }
 
+/// #353: the pane selector finds a file in Laura's folder by part of its name, and `Enter` opens
+/// it in a new pane.
+#[test]
+fn the_pane_selector_opens_a_file_from_the_folder() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.press(CTRL_P);
+    c.until(
+        &mut r,
+        "the pane selector, with the focus",
+        "!document.getElementById('popup').hidden && document.activeElement?.id === 'pq'",
+    );
+    c.type_text("rust-toolchain");
+    c.until(
+        &mut r,
+        "the file's row, selected",
+        "document.querySelector('#prows .prow.on')?.dataset.path === 'rust-toolchain.toml'",
+    );
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the file in a focused pane, and the pane selector closed",
+        "document.getElementById('popup').hidden && !acts.length
+         && layout.panes.some(p => p.id === layout.focus && p.path === 'rust-toolchain.toml')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #245: `Ctrl+H` under the pane selector shows the help in its place, as in the TUI.
 #[test]
 fn ctrl_h_under_the_pane_selector_shows_the_help() -> Result<()> {

@@ -205,3 +205,30 @@ fn a_new_view_ends_the_modes() -> Result<()> {
     assert!(layout["draft"].is_null(), "{layout}");
     Ok(())
 }
+
+/// #353: each time the pane selector opens, Laura sends the folder's files that git lists, without
+/// the ignored ones.
+#[test]
+fn the_pane_selector_lists_the_folders_files() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    for _ in 0..2 {
+        rig.act(&mut ws, json!({"act": "overlay", "overlay": "selector"}));
+        let f = rig
+            .until(&mut ws, "the files frame", |f| f.is("files"))
+            .json();
+        let files: Vec<&str> = f["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            files.contains(&"Cargo.toml") && files.contains(&"src/lib.rs"),
+            "{files:?}"
+        );
+        assert!(!files.iter().any(|p| p.starts_with("target/")), "{files:?}");
+        rig.act(&mut ws, json!({"act": "overlay", "overlay": null}));
+    }
+    Ok(())
+}

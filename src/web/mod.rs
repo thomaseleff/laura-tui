@@ -34,9 +34,11 @@ use crate::serve::{live, origins, record_path, workspaces_dir};
 use crate::tab::Error;
 use crate::{Panel, Rect, Tab, UserAction, view};
 
+mod folder;
 mod frames;
 mod glance;
 mod html;
+use folder::FolderFiles;
 use frames::{Canvas, layout_json, send_browsers, send_history, send_panes};
 use glance::Glance;
 use html::tag_lines;
@@ -254,6 +256,8 @@ struct View {
     framed: HashSet<PaneId>,
     /// The last `glance` frame.
     glance: Option<String>,
+    /// The last `files` frame, while the pane selector is open.
+    files: Option<Arc<str>>,
     /// The History's count (`Tab::history`) at the last `history` frame, and the rows the view holds.
     history: Option<(u64, usize)>,
     focus: PaneId,
@@ -275,6 +279,7 @@ impl View {
             browsers: HashMap::new(),
             framed: HashSet::new(),
             glance: None,
+            files: None,
             history: None,
             focus,
             area: Rect::default(),
@@ -351,6 +356,8 @@ pub struct WebServer {
     canvas: StartCanvas,
     /// The file route of Laura's folder, which the README on the canvas loads its images from.
     root_base: String,
+    /// The files in `root` that the pane selector lists.
+    folder: FolderFiles,
 }
 
 impl WebServer {
@@ -405,6 +412,7 @@ impl WebServer {
                 .map(drawer_pct),
             canvas: StartCanvas::default(),
             root_base,
+            folder: FolderFiles::default(),
         })
     }
 
@@ -707,6 +715,7 @@ impl WebServer {
         let canvas = self.canvas.pick(tab, &self.root, &self.root_base);
         // Before `layout`, so the canvas shows with its cards once Laura has read them.
         send_canvas(v, canvas, self.canvas.frame());
+        send_files(v, self.folder.pick(tab, &self.root));
         // Before `layout`, so the drawer that turns to the History shows its rows.
         send_history(v, tab);
         let drawer = drawer_frame(self.drawer, canvas);
@@ -990,6 +999,19 @@ fn send_canvas(v: &mut View, canvas: Option<Canvas>, glance: Option<&String>) {
     {
         v.send(Outbound::Text(g.clone()));
         v.glance = Some(g.clone());
+    }
+}
+
+/// The folder's `files` frame, once each time the pane selector opens: the view forgets its frame
+/// while the selector is closed.
+fn send_files(v: &mut View, files: Option<&Arc<str>>) {
+    match files {
+        Some(f) if !v.files.as_ref().is_some_and(|s| Arc::ptr_eq(s, f)) => {
+            v.send(Outbound::Text(f.to_string()));
+            v.files = Some(f.clone());
+        }
+        Some(_) => {}
+        None => v.files = None,
     }
 }
 

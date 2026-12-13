@@ -1,0 +1,103 @@
+//! The files in the workspace's folder that the pane selector lists: the files git tracks or would
+//! add, else each file below the folder but the hidden ones. A thread reads the list each time the
+//! pane selector opens, and the view gets it in a `files` frame.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+
+use serde_json::json;
+
+use crate::Tab;
+use crate::gitdiff;
+use crate::tab::Overlay;
+
+/// shortcut: a bigger folder lists only its first 50,000 files; page the list when a user needs more.
+const MOST: usize = 50_000;
+
+/// The folder's files, from `root`, with `/` between names.
+fn list(root: &Path) -> Vec<String> {
+    let mut files = gitdiff::ls_files(root).unwrap_or_else(|| walk(root));
+    // git lists a file with a merge conflict once per side.
+    files.sort_unstable();
+    files.dedup();
+    files.truncate(MOST);
+    files
+}
+
+/// The files below `root` without git: no hidden name (`.git`, `.env`) and no link to a folder,
+/// which could loop.
+fn walk(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    let mut dirs = vec![String::new()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(read) = std::fs::read_dir(root.join(&dir)) else {
+            continue;
+        };
+        let mut entries: Vec<_> = read.flatten().collect();
+        entries.sort_by_key(|e| e.file_name());
+        for e in entries {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with('.') {
+                continue;
+            }
+            let path = if dir.is_empty() {
+                name
+            } else {
+                format!("{dir}/{name}")
+            };
+            // `DirEntry::file_type` does not follow a link.
+            match e.file_type() {
+                Ok(t) if t.is_dir() => dirs.push(path),
+                Ok(_) => files.push(path),
+                Err(_) => {}
+            }
+            if files.len() >= MOST {
+                return files;
+            }
+        }
+    }
+    files
+}
+
+/// The `files` frame while the pane selector is open, read again each time it opens.
+#[derive(Default)]
+pub(super) struct FolderFiles {
+    frame: Option<Arc<str>>,
+    pending: Option<Receiver<Arc<str>>>,
+}
+
+impl FolderFiles {
+    /// The `files` frame, once the thread has read the list of `root`; `None` while `tab` shows no
+    /// pane selector, or the thread still reads.
+    pub(super) fn pick(&mut self, tab: &Tab, root: &Path) -> Option<&Arc<str>> {
+        if tab.overlay() != Some(Overlay::Selector) {
+            // Drops the receiver: a thread still reading finds no one to send to.
+            *self = FolderFiles::default();
+            return None;
+        }
+        if self.frame.is_none() && self.pending.is_none() {
+            let (tx, rx) = channel();
+            let root = root.to_path_buf();
+            crate::log::spawn("folder-files", move || {
+                let frame = json!({"t": "files", "files": list(&root)}).to_string();
+                // An error: the pane selector closed while the thread read.
+                let _ = tx.send(frame.into());
+            });
+            self.pending = Some(rx);
+        }
+        if let Some(rx) = &self.pending {
+            match rx.try_recv() {
+                Err(TryRecvError::Empty) => {}
+                Ok(f) => (self.frame, self.pending) = (Some(f), None),
+                Err(TryRecvError::Disconnected) => {
+                    tracing::warn!("the thread that reads the folder's files ended");
+                    // An empty list, so the selector opens without a thread each turn.
+                    self.frame = Some(json!({"t": "files", "files": []}).to_string().into());
+                    self.pending = None;
+                }
+            }
+        }
+        self.frame.as_ref()
+    }
+}

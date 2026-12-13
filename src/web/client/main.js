@@ -7,7 +7,7 @@ import { forgetDrawer, onLayout, paintGlance, resetFocus } from "./panes.js";
 import { onAgent, onBrowser, onFrame, onShot, paintMarks } from "./browser-pane.js";
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
 import { frameOf, onPage, onPane, place, setCommentMode } from "./pages.js";
-import { paintHelp } from "./selector.js";
+import { onFiles, paintHelp } from "./selector.js";
 import { framed, go, paintSwitcher, showOverlay } from "./workspaces.js";
 import { onHistory } from "./history.js";
 // The keydown listener and the window's other listeners.
@@ -67,6 +67,9 @@ export function connect() {
         break;
       case "glance":
         paintGlance(m);
+        break;
+      case "files":
+        onFiles(m.files);
         break;
       case "history":
         onHistory(m);
