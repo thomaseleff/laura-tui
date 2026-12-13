@@ -1,6 +1,7 @@
 //! The pane selector's files (#353): outside git, Laura walks the folder and leaves out the hidden
-//! names and a link to a folder; in git, Laura leaves out a tracked file deleted from disk. Its own
-//! test binary, because it changes the process's folder.
+//! names and a link to a folder; in git, Laura leaves out a tracked file deleted from disk; in a
+//! folder that git ignores, Laura walks the folder. Its own test binary, because it changes the
+//! process's folder.
 
 mod common;
 #[path = "common/web.rs"]
@@ -59,5 +60,10 @@ fn the_pane_selector_lists_only_files_on_disk() -> Result<()> {
     let listed = listed.as_array().expect("a list of files");
     assert!(listed.contains(&json!("a.txt")), "{listed:?}");
     assert!(!listed.contains(&json!("gone.md")), "{listed:?}");
+
+    // git lists no file, so Laura walks the folder.
+    std::fs::write(dir.path().join(".gitignore"), "*")?;
+    git(dir.path(), &["rm", "-q", "--cached", "gone.md"])?;
+    assert_eq!(files(&mut rig, &mut ws), json!(["a.txt", "sub/b.md"]));
     Ok(())
 }

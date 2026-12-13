@@ -1,6 +1,6 @@
 //! The files in the workspace's folder that the pane selector lists: the files git tracks or would
-//! add, else each file below the folder but the hidden ones. A thread reads the list each time the
-//! pane selector opens, and the view gets it in a `files` frame.
+//! add, else (also when git lists none) each file below the folder but the hidden ones. A thread
+//! reads the list each time the pane selector opens, and the view gets it in a `files` frame.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -18,7 +18,10 @@ const MOST: usize = 50_000;
 
 /// The folder's files, from `root`, with `/` between names. A walk ends early once `stop` is set.
 fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
-    let mut files = gitdiff::ls_files(root).unwrap_or_else(|| walk(root, stop));
+    // git lists nothing in a folder that a repository ignores: walk it.
+    let mut files = gitdiff::ls_files(root)
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| walk(root, stop));
     // git lists a file with a merge conflict once per side.
     files.sort_unstable();
     files.dedup();

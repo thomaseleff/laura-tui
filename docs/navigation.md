@@ -32,7 +32,7 @@ The pane selector finds a file in the folder that Laura started in, also a file 
 2. Type part of the file's path, such as `navig` for `docs/navigation.md`. Laura lists the panes first, then the files under **Files**.
 3. Select the file with `↑` and `↓`, and press `Enter`. Laura opens the file in a new pane, as `laura open` does.
 
-In a git repository, Laura lists the files that git tracks or would add, without the files that `.gitignore` names. In another folder, Laura lists every file, without the hidden files and folders, whose names start with `.`. Laura lists only the files on disk: no folder, and no file that you deleted. Laura lists no file until you type, and lists no file that a pane shows already: the pane's row finds it. The pane selector shows at most 50 files: type more of the path to find another file.
+In a git repository, Laura lists the files that git tracks or would add, without the files that `.gitignore` names. When git lists no file, for example in a folder that the repository's `.gitignore` names, Laura lists the files as in another folder. In another folder, Laura lists every file, without the hidden files and folders, whose names start with `.`. Laura lists only the files on disk: no folder, and no file that you deleted. Laura lists no file until you type, and lists no file that a pane shows already: the pane's row finds it. The pane selector shows at most 50 files: type more of the path to find another file.
 
 The browser keeps some keystrokes, so Laura never receives them. On Windows and Linux, the browser keeps `Ctrl+W`, `Ctrl+T`, `Ctrl+N` and `Ctrl+Tab`. On macOS, the browser keeps only `Ctrl+Tab`.
 
