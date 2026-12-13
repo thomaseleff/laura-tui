@@ -16,7 +16,8 @@ use crate::tab::Overlay;
 /// shortcut: a bigger folder lists only its first 50,000 files; page the list when a user needs more.
 const MOST: usize = 50_000;
 
-/// The folder's files, from `root`, with `/` between names. A walk ends early once `stop` is set.
+/// The folder's files, from `root`, with `/` between names. The walk, and the check of git's files
+/// on disk, end early once `stop` is set.
 fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
     // git lists nothing in a folder that a repository ignores: walk it.
     let mut files = gitdiff::ls_files(root)
@@ -29,6 +30,7 @@ fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
     // a folder or a broken link: the pane selector lists only what `open_path` opens.
     files
         .into_iter()
+        .take_while(|_| !stop.load(Relaxed))
         .filter(|f| root.join(f).is_file())
         .take(MOST)
         .collect()
