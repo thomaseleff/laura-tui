@@ -1312,9 +1312,11 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
 }
 
 /// The comment box shows `verb`, with its `Ctrl+Enter` hint and its buttons inside the card, and
-/// the hint clear of the buttons.
+/// the hint clear of the buttons. On `one_row`, the hint and the buttons share one row, with a bar
+/// in the middle between them;
+/// otherwise the hint sits under the buttons, with no bar.
 #[track_caller]
-fn box_row_fits(c: &Client, r: &mut Rig, verb: &str) {
+fn box_row_fits(c: &Client, r: &mut Rig, verb: &str, one_row: bool) {
     c.until(
         r,
         &format!("the {verb} box"),
@@ -1323,25 +1325,35 @@ fn box_row_fits(c: &Client, r: &mut Rig, verb: &str) {
              && document.querySelector('.draft .btn.pri')?.textContent.startsWith('{verb}')"
         ),
     );
-    let fit = c.eval(
-            "(() => { const d = document.querySelector('.draft'), \
-               card = d.closest('.card').getBoundingClientRect(), \
-               h = d.querySelector('.fhint').getBoundingClientRect(), \
-               clear = b => h.right <= b.left || b.right <= h.left || h.bottom <= b.top || b.bottom <= h.top, \
-               inside = e => e.left >= card.left && e.right <= card.right, \
-               btns = [...d.querySelectorAll('.fa .btn')].map(b => b.getBoundingClientRect()); \
-             return inside(h) && btns.every(inside) && btns.every(clear); })()",
+    let fit = c.eval(&format!(
+        "(() => {{ const d = document.querySelector('.draft'), \
+           card = d.closest('.card').getBoundingClientRect(), \
+           h = d.querySelector('.fhint').getBoundingClientRect(), \
+           sep = d.querySelector('.fa .sep'), p = sep.getBoundingClientRect(), \
+           clear = b => h.right <= b.left || b.right <= h.left || h.bottom <= b.top || b.bottom <= h.top, \
+           inside = e => e.left >= card.left && e.right <= card.right, \
+           btns = [...d.querySelectorAll('.fa .btn')].map(b => b.getBoundingClientRect()), \
+           mid = (h.top + h.bottom) / 2, \
+           row = btns.every(b => b.top <= mid && mid <= b.bottom) && sep.checkVisibility() \
+             && h.right <= p.left && p.right <= btns[0].left \
+             && Math.abs((p.left - h.right) - (btns[0].left - p.right)) <= 1, \
+           under = btns.every(b => b.bottom <= h.top) && !sep.checkVisibility(); \
+         return inside(h) && btns.every(inside) && btns.every(clear) && ({one_row} ? row : under); }})()"
+    ));
+    assert_eq!(
+        fit,
+        Ok(json!(true)),
+        "the {verb} box's row fits (one row: {one_row})"
     );
-    assert_eq!(fit, Ok(json!(true)), "the {verb} box's row fits");
 }
 
 /// The panes' layout reaches the page's `--cols`.
 const AT_COLS: &str = "Math.max(...layout.panes.map(p => p.x + p.w)) \
                        === +document.documentElement.style.getPropertyValue('--cols')";
 
-/// #352: on an HTML page the comment box is narrow, and its `Ctrl+Enter` hint takes its own line
-/// above the buttons, for a comment, a reply and an edit. In a pane too narrow for both buttons on
-/// one line, the main button takes its own line under Cancel.
+/// #352, #375: on an HTML page the comment box shows its `Ctrl+Enter` hint, a bar and its buttons on
+/// one row, for a comment, a reply and an edit. In a narrow pane, the hint goes under the buttons,
+/// with no bar. A thread card with no box keeps its 290 px width.
 #[test]
 fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1362,7 +1374,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.focus(&mut r, 1);
 
     c.press(C);
-    box_row_fits(&c, &mut r, "Comment");
+    box_row_fits(&c, &mut r, "Comment", true);
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
 
@@ -1377,7 +1389,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
     c.press(C);
-    box_row_fits(&c, &mut r, "Comment");
+    box_row_fits(&c, &mut r, "Comment", false);
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
     c.resize(1280, 800);
@@ -1385,15 +1397,25 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
     c.press(C);
-    box_row_fits(&c, &mut r, "Reply");
+    box_row_fits(&c, &mut r, "Reply", true);
     c.type_text("Mine");
     c.press(ENTER);
     c.until(&mut r, "the reply", "!layout.draft && !acts.length");
 
     c.press(C);
-    box_row_fits(&c, &mut r, "Save");
+    box_row_fits(&c, &mut r, "Save", true);
     c.press(ESCAPE);
-    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+    c.until(
+        &mut r,
+        "the thread card, with no box",
+        "!layout.draft && !acts.length && !!document.querySelector('#p1 .rows .card.on') \
+         && !document.querySelector('#p1 .fa')",
+    );
+    assert_eq!(
+        c.eval("document.querySelector('#p1 .rows').getBoundingClientRect().width <= 290"),
+        Ok(json!(true)),
+        "a thread card with no box keeps its width"
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -3068,10 +3090,12 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// In a narrow window, the Reply field's keystrokes move under the field, so the field keeps the
-/// width to type in.
+/// #375: the Reply field's text takes the field's full width, also in a narrow window, and the
+/// field's keystrokes sit under the field's border, as in the comment box. A field of wrapped
+/// lines grows with them, with no scrollbar. In a narrow window the two hints stack, each whole, with
+/// no bar; in a wide window they share one line, with a bar between `Ctrl+Enter` and `Enter`.
 #[test]
-fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
+fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -3084,14 +3108,56 @@ fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
     assert!(r.hook(&json.to_string()).status.success());
     c.resize(400, 800);
     r.drive(&["say", "Run the tests?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field, with Ctrl+Enter, at the page's size",
+        &format!(
+            "layout.stay && layout.said && !acts.length && {AT_COLS} \
+             && document.querySelector('#sayc .stay').checkVisibility() \
+             && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
+        ),
+    ));
+    c.click(field.0, field.1);
     c.until(
         &mut r,
-        "a Reply field wider than 100px, with its keystrokes inside the field's row",
-        "layout.stay && layout.said \
-         && document.querySelector('#sayc .stay').checkVisibility() \
-         && document.getElementById('reply').getBoundingClientRect().width > 100 \
-         && document.querySelector('#sayc .reply .keys').getBoundingClientRect().right \
-            <= document.querySelector('#sayc .reply').getBoundingClientRect().right",
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    let long = "Yes, run the whole suite, then the client tests again under load";
+    c.type_text(long);
+    c.until(
+        &mut r,
+        "the long reply on the field's width, with no scrollbar, and the two hints under its border, one under the other",
+        &format!(
+            "document.getElementById('reply').value === '{long}' \
+             && (() => {{ const f = document.querySelector('#sayc .reply'), s = getComputedStyle(f), \
+                  inner = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), \
+                  b = f.getBoundingClientRect(), ta = document.getElementById('reply'), t = ta.getBoundingClientRect(), \
+                  k = f.querySelector('.keys').getBoundingClientRect(), \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  hs = [...f.querySelectorAll('.stay > span')].map(e => e.getBoundingClientRect()); \
+                return t.width >= 0.9 * inner && k.top >= t.bottom \
+                  && parseFloat(getComputedStyle(ta).borderBottomWidth) > 0 && s.borderBottomStyle === 'none' \
+                  && ta.scrollHeight <= ta.clientHeight \
+                  && b.left <= k.left && k.right <= b.right && k.bottom <= b.bottom \
+                  && !f.querySelector('.stay .sep').checkVisibility() && k1.bottom <= k2.top \
+                  && hs.every(h => h.height < 24 && h.right <= k.right); }})()"
+        ),
+    );
+    c.resize(1280, 800);
+    c.until(
+        &mut r,
+        "the two hints on one line, with the bar between them",
+        &format!(
+            "{AT_COLS} && (() => {{ const f = document.querySelector('#sayc .reply'), \
+                  p = f.querySelector('.stay .sep').getBoundingClientRect(), \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  mid = k => (k.top + k.bottom) / 2; \
+                return f.querySelector('.stay .sep').checkVisibility() \
+                  && k2.top < mid(k1) && mid(k1) < k2.bottom && k1.top < mid(k2) && mid(k2) < k1.bottom \
+                  && k1.right <= p.left && p.right <= k2.left; }})()"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

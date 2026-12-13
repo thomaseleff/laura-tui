@@ -597,6 +597,8 @@ kbd {
   top: var(--fy, 0px); left: var(--fx, 0px); right: auto; bottom: auto; z-index: 2;
   width: min(290px, calc(100% - 2 * var(--cw) - 16px)); max-height: calc(100% - 3 * var(--ch) - 16px);
 }
+/* The comment box's row (`.fa`) needs more room than a thread alone. */
+:is(.pane:has(> iframe), .pane.browser) .rows:has(.fa) { width: min(470px, calc(100% - 2 * var(--cw) - 16px)); }
 :is(.pane:has(> iframe), .pane.browser) .inl { width: auto; margin: 0; }
 :is(.pane:has(> iframe), .pane.browser) .inl .card { margin: 0; box-shadow: var(--shadow); }
 /* A page's header has the comment-mode tool in place of the comment tool. */
@@ -752,13 +754,20 @@ kbd {
 .card textarea:focus, .pop textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 .pop textarea:read-only { color: var(--mute); background: #f8f8fa; }
 .btn.pri:disabled { opacity: .6; cursor: default; }
-.fa { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.fa { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; container-type: inline-size; }
 .fa .btn { padding: 3px 9px; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; }
-/* The buttons wrap as one group, so on a narrow card the hint, not the main button, takes its own line;
-   on a card too narrow for both, the main button goes under Cancel. */
-.fa .fbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
-/* The comment box names `Ctrl+Enter` before its buttons. */
-.fa .fhint { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
+/* The buttons wrap as one group; on a card too narrow for both, the main button goes under Cancel. */
+.fa .fbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* The comment box names `Ctrl+Enter` before its buttons, on one row with a bar between; in a card
+   too narrow for the row, the hint goes under the buttons, with no bar. 412px: the Comment row's
+   width in Inter, which Laura serves, so the width is the same on each OS. The page's card (470px)
+   holds the row also for an edit, which sits past the note's avatar. */
+.fa .fhint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
+.fa .sep { margin: 0 auto; }
+@container (width < 412px) {
+  .fa .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
+  .fa .sep { display: none; }
+}
 .fa .btn.pri kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
 .pop {
   position: absolute; top: calc(3 * var(--ch)); right: 8px; z-index: 30; width: 360px; max-width: calc(100% - 16px);
@@ -836,10 +845,11 @@ kbd {
 .sbtn:not(.long) .gt { display: none; }
 .sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
 /* The say's card: the shell button alone on the bottom line, a frame around it while a long say
-   shows. A wrapper, not the button, so the card can hold more than a button may. */
+   shows. A wrapper, not the button, so the card can hold more than a button may. 252px: the
+   narrowest card whose Reply row holds `Enter Send and show the shell` whole. */
 .sayc { display: contents; }
 .sayc:has(> .sbtn.long) {
-  display: flex; flex-direction: column; align-self: end; width: min(56vw, 640px); margin-bottom: 2px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-self: end; width: min(max(56vw, 252px), 640px); margin-bottom: 2px; box-sizing: border-box;
   background: #fff; border: 1px solid var(--acc-line); border-radius: 14px; box-shadow: var(--shadow);
 }
 /* A long say grows upward from the bottom line as a card: the name and the keystroke on top, the
@@ -857,20 +867,26 @@ kbd {
   display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
 }
 .sbtn.long .said > * { display: block; }
-/* The open say's Reply field, under the say. */
-.sayc .reply {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 10px 12px 28px; padding: 4px 6px 4px 10px;
-  border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: text;
-}
+/* The open say's Reply field, under the say, and its keystrokes under the field's border, as the
+   comment box's row: on one line with a bar, or one under the other in a narrow card. */
+.sayc .reply { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; }
 .sayc .reply[hidden] { display: none; }
-.sayc .reply:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines. */
+/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines (plus padding and border). */
 .sayc .reply textarea {
-  flex: 1 1 12em; min-width: 0; max-height: 12em; padding: 0; border: 0; outline: none; resize: none; overflow: auto;
-  font: 13px/1.5 var(--sans); color: var(--fg); background: none;
+  flex: none; box-sizing: border-box; min-width: 0; max-height: calc(12em + 12px); padding: 5px 10px;
+  border: 1px solid var(--line); border-radius: 8px; outline: none; resize: none; overflow: auto;
+  font: 13px/1.5 var(--sans); color: var(--fg); background: #fff;
 }
-/* In a narrow card, the keystrokes move under the field, so the field keeps its width. */
-.sayc .reply .keys { color: var(--mute); font-size: 12px; }
+.sayc .reply textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+.sayc .reply .keys { color: var(--mute); font-size: 12px; container-type: inline-size; }
+/* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
+.sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }
+.sayc .reply .stay > span { white-space: nowrap; }
+/* 312px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
+@container (width < 312px) {
+  .sayc .reply .stay:not([hidden]) { flex-direction: column; align-items: flex-start; }
+  .sayc .reply .stay .sep { display: none; }
+}
 .sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -880,7 +896,8 @@ kbd {
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
 #hint > * { flex: none; }
-#hint .sep { width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
+/* A bar between two keystroke hints side by side: the hint line, the Reply field, the comment box. */
+.sep { display: inline-block; flex: none; vertical-align: middle; width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
 #hint .off { display: flex; align-items: center; gap: 6px; opacity: .45; }
 /* A dimmed keystroke's reason, above the bottom line, in the look of `[data-tip]`. */
 .htip {
