@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>hello-world</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --green: #1f9d55; --green-d: #17803f; --fg: #1f2933; --mut: #667085; --bd: #e4e7ec; --bg: #f5f7f9; }
+  body { margin: 0; font: 15px/1.5 Inter, system-ui, sans-serif; color: var(--fg); background: var(--bg); }
+  header { display: flex; align-items: center; gap: .6rem; padding: .8rem 1.5rem; background: #fff; border-bottom: 1px solid var(--bd); font: 600 14px ui-monospace, monospace; }
+  .dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--green); }
+  main { max-width: 34rem; margin: 2.5rem auto; background: #fff; border: 1px solid var(--bd); border-radius: 12px; padding: 1.6rem; box-shadow: 0 1px 3px rgba(16, 24, 40, .06); }
+  h1 { font-size: 1.25rem; margin: 0 0 .3rem; }
+  p { color: var(--mut); margin: 0 0 1.2rem; }
+  button { font: 600 14px Inter, system-ui, sans-serif; color: #fff; background: var(--green); border: 0; border-radius: 8px; padding: .6rem 1.1rem; cursor: pointer; }
+  button:hover { background: var(--green-d); }
+  .out { margin-top: 1.2rem; border: 1px solid var(--bd); border-radius: 8px; background: var(--bg); }
+  .label { font: 600 11px ui-monospace, monospace; text-transform: uppercase; letter-spacing: .05em; color: var(--mut); padding: .5rem .8rem; border-bottom: 1px solid var(--bd); }
+  #message { margin: 0; padding: .8rem; font: 13px ui-monospace, monospace; }
+  h2#message { font: 700 1.6rem Inter, system-ui, sans-serif; color: var(--green-d); }
+</style>
+</head>
+<body>
+<header><span class="dot"></span>hello-world</header>
+<main>
+  <h1>Hello world</h1>
+  <p>Click the button for the greeting.</p>
+  <button id="hello">Say hello</button>
+  <div class="out">
+    <div class="label">Message</div>
+    <pre id="message">No message yet.</pre>
+  </div>
+</main>
+<script>
+  document.getElementById("hello").onclick = async () => {
+    const r = await fetch("/");
+    document.getElementById("message").textContent = await r.text();
+  };
+</script>
+</body>
+</html>

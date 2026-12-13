@@ -1,19 +1,13 @@
-# hello-api
+# Tutorial
 
-A small API that greets each visitor by name.
+A `hello-world` tutorial: a small app with one page that says hello.
 
-## Run
+## Getting started
 
-```bash
-python app.py
-curl "http://127.0.0.1:8766/hello?name=Ada"
-```
+1. Start the app:
 
-The API answers `Hello, Ada!`. Add `&lang=es` for `Hola, Ada!`.
+   ```bash
+   python app.py
+   ```
 
-## Files
-
-- `hello.py`: the `greet` function.
-- `app.py`: the API, which logs each request.
-- `page.html`: a page that greets the name you type.
-- `plan.md`: the plan for the next change.
+2. Open http://127.0.0.1:8000/hello.html and click **Say hello**.

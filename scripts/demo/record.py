@@ -74,7 +74,7 @@ OVERLAY = """addEventListener("DOMContentLoaded", () => {
 BOXES = ".draft textarea, .pop.review textarea"
 TYPE_DELAY = 75
 BEAT = 600
-LABELS = {"Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Control+Enter": "Ctrl+Enter", "Escape": "Esc", "ArrowDown": "↓", "ArrowUp": "↑",
+LABELS = {"Control+a": "Ctrl+A", "Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Control+Enter": "Ctrl+Enter", "Escape": "Esc", "ArrowDown": "↓", "ArrowUp": "↑",
           "Control+Shift+ArrowUp": "Ctrl+Shift+↑", "Control+Shift+ArrowDown": "Ctrl+Shift+↓"}
 
 
@@ -103,29 +103,24 @@ class Agent:
                 raise TimeoutError("the chat stub never showed its prompt")
             await asyncio.sleep(0.2)
 
-    async def workspace(self, name, title):
-        # Another workspace, with its own chat stub, so that the workspace switcher has a list.
-        repo = self.repo.parent / name
-        repo.mkdir()
+    async def workspace(self, session, title):
+        # Another workspace in the same folder, with its own chat stub, so that the side nav lists both under one folder.
         port = free_port()
-        await asyncio.to_thread(self.start, repo, port, repo.parent.parent / f"{name}.log")
-        other = Agent(port, repo, self.page, self.start)
+        await asyncio.to_thread(self.start, self.repo, port, self.repo.parent.parent / f"{session}.log")
+        other = Agent(port, self.repo, self.page, self.start)
         await other.ready()
-        await other.laura("ready", "--session", name, "--agent", "claude", "--title", title)
+        await other.laura("ready", "--session", session, "--agent", "claude", "--title", title)
         return other
 
     async def say(self, text):
-        below = (await self._call("/say", {"text": text}))["below"]
-        # The end of the agent's turn, as the `laura` plugin's Stop hook.
+        # The chat shows the say's first line, as Claude Code shows a long command.
+        first = text.split("\n", 1)[0].replace("**", "")
+        await self.laura("say", text, shown=f'laura say "{first}…"')
+        # The end of the agent's turn, as the `laura` plugin's Stop hook, so that the Reply field offers Ctrl+Enter.
         await self._call("/stop", {})
-        # Hold the reply for approximately 480 words a minute, so that the viewer can skim the reply. The bar shows the time that remains.
-        ms = max(1000, 125 * len(text.split()))
+        # Hold the say for approximately 480 words a minute, so that the viewer can skim the say. The bar shows the time that remains.
+        ms = max(1500, 125 * len(text.split()))
         await self.page.evaluate("ms => window.__wait(ms)", ms)
-        if below:
-            # The chat stub shows a reply taller than the drawer from its first line. Show the end at half the hold.
-            await self.page.wait_for_timeout(ms / 2)
-            await self._call("/scroll", {})
-            ms /= 2
         await self.page.wait_for_timeout(ms)
 
     async def ask(self, text):
@@ -277,7 +272,7 @@ class User:
             # The box gets the focus after one beat. If the user types before that, the box does not
             # get the first letter. On a page with no element at the cursor, `c` turns on comment mode.
             await self.page.locator(f"{BOXES}, .cmhint").filter(visible=True).first.wait_for()
-        elif was_open and key == "Enter":
+        elif was_open and key in ("Enter", "Control+Enter"):
             await self.page.locator(BOXES).first.wait_for(state="detached")
         await self.page.wait_for_timeout(BEAT)
 
@@ -314,7 +309,7 @@ def load_scene(path):
 
 
 def make_home(scene, scene_path, home):
-    repo = home / "hello-api"
+    repo = home / "hello-world-tutorial"
     fixtures = getattr(scene, "FIXTURES", None)
     if fixtures:
         shutil.copytree(scene_path.parent / fixtures, repo)

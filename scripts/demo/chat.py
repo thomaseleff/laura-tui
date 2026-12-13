@@ -42,8 +42,7 @@ def hook(event):
 
 # Each entry is [kind, text, out]. The kind is user, agent or tool. Out is the output of a tool, or None until the tool stops.
 entries = []
-# top is the first chat line on screen while a long reply scrolls, or None to show the end of the chat.
-ui = {"inp": "", "paste": None, "pastes": 0, "top": None}
+ui = {"inp": "", "paste": None, "pastes": 0}
 
 # Raw input keeps the paste markers, the line breaks of a review, and `\r` for Enter. draw() writes `\r\n` itself.
 tty.setraw(0)
@@ -61,8 +60,7 @@ def wrap(text, width, first, rest):
 
 
 def render(width):
-    # Returns the chat lines, the footer, and the first line of the last agent reply.
-    reply = None
+    # Returns the chat lines and the footer.
     body = [f" {ORANGE}✻{RST} Welcome to Claude Code!", "", f"   cwd: ~/{os.path.basename(os.getcwd())}"]
     # The card fits its longest line, such as a long cwd.
     n = max(len(re.sub(r"\x1b\[[\d;]*m", "", b)) for b in body) + 2
@@ -74,7 +72,6 @@ def render(width):
         if kind == "user":
             lines += [DIM + ln + RST for ln in wrap(text, width, "> ", "  ")]
         elif kind == "agent":
-            reply = len(lines)
             lines += wrap(text, width, "● ", "  ")
         else:
             head = wrap(text, width, "● ", "  ")
@@ -93,22 +90,21 @@ def render(width):
     field[-1] += " " * (len(inp) - len(inp.rstrip(" "))) + "\x1b[7m \x1b[27m"
     rule = DIM + "─" * width + RST
     auto = f"  {YELLOW}⏵⏵ auto mode on{RST}{DIM} (shift+tab to cycle){RST}"
-    return lines, ["", rule, *field, rule, auto, ""], reply
+    return lines, ["", rule, *field, rule, auto, ""]
 
 
 def view():
     cols, rows = shutil.get_terminal_size()
     # Use one column less than the width, so that a full line does not wrap.
-    lines, footer, reply = render(cols - 1)
-    return lines, footer, reply, max(rows - len(footer), 0)
+    lines, footer = render(cols - 1)
+    return lines, footer, max(rows - len(footer), 0)
 
 
 def draw():
     with lock:
-        chat, footer, _, room = view()
-        # The footer stays at the bottom. Above it, show the chat up to the end, or up to the scroll position of a long reply.
-        end = len(chat) if ui["top"] is None else min(ui["top"] + room, len(chat))
-        lines = [*chat[max(end - room, 0) : end], *footer]
+        chat, footer, room = view()
+        # The footer stays at the bottom. Above it, show the end of the chat.
+        lines = [*chat[max(len(chat) - room, 0) :], *footer]
         sys.stdout.write("\x1b[H" + "\x1b[K\r\n".join(lines) + "\x1b[K\x1b[J")
         sys.stdout.flush()
 
@@ -117,7 +113,6 @@ def add(kind, text, out=None):
     entry = [kind, text, out]
     with lock:
         entries.append(entry)
-        ui["top"] = None
         draw()
     return entry
 
@@ -139,21 +134,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/say":
-            with lock:
-                entries.append(["agent", body["text"], None])
-                chat, _, reply, room = view()
-                # A reply taller than the drawer shows from its first line. record.py shows the end with /scroll.
-                below = len(chat) - reply - room
-                ui["top"] = reply if below > 0 else None
-                draw()
-            self.reply({"below": max(below, 0)})
-        elif self.path == "/scroll":
-            with lock:
-                ui["top"] = None
-                draw()
-            self.reply({})
-        elif self.path == "/ask":
+        if self.path == "/ask":
             # A question that needs the user: the bell marks the workspace as waiting.
             add("agent", body["text"])
             with lock:
@@ -249,5 +230,4 @@ while chunk := os.read(0, 4096):
                 ui["inp"] = ui["inp"][:-1]
             elif c >= b" ":
                 ui["inp"] += c.decode("latin-1")
-            ui["top"] = None
             draw()
