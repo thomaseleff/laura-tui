@@ -112,8 +112,8 @@ async def scene(user, agent, camera, other):
     await agent.say(
         "**[1 / 3] Tutorial - Plan with your agent**\n\nI just drafted a plan and brought it up as "
         "a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app."
-        "\n\nI left you a question on the plan. Press **c** to reply, then **Shift+S** and **Ctrl+Enter** to "
-        "submit your reply as an inline review."
+        "\n\nI left you a question on the plan. Focus the pane and select L11, then press **c** to reply. Press "
+        "**Shift+S** and **Ctrl+Enter** to submit your reply as an inline review."
     )
     await camera.shot("10-plan-say")
     await user.goto_line(doc, 11)
@@ -142,7 +142,7 @@ async def scene(user, agent, camera, other):
     await agent.laura("close", doc)
     await agent.say(
         "**[2 / 3] Tutorial - Review with your agent**\n\nI implemented the code changes and "
-        "brought up the diff for you to review. Press **d** to close the diff view and see "
+        "brought up the diff for you to review. Focus the pane and press **d** to close the diff view and see "
         "the whole file, with its changed lines tinted.\n\nNext, I'll start the Python API and open the `Hello World` "
         "tutorial app to view and test the running app live with you. Send **Next** to continue."
     )

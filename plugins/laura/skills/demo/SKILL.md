@@ -183,7 +183,7 @@ laura comment 11 "Should the message say Hello World, or Hello, World! with a co
 >
 > I just drafted a plan and brought it up as a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app.
 >
-> I left you a question on the plan. Press **c** to reply, then **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
+> I left you a question on the plan. Focus the pane and select L11, then press **c** to reply. Press **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
 
 _Then **wait** for the `[laura review · …]` block. If your partner sends `Next` instead, reply: "Submit your inline review with `Shift+S` (or refresh with `Ctrl+R` to skip it), then continue."_
 
@@ -221,16 +221,16 @@ def get_greeting():
 serve({"/": get_greeting})
 EOF
 CODE=$(laura open "$D/app.py" --diff --no-focus)
-laura close "$DOC"   # the focus moves to the diff
+laura close "$DOC"   # in the web app, the focus moves to the diff
 ```
 
-_Use the greeting that your partner chose in step 1. If `git` did not commit the tutorial, open the file with `CODE=$(laura open "$D/app.py" --no-focus)` instead, and leave out the sentence "Press **d** …"._
+_Use the greeting that your partner chose in step 1. If `git` did not commit the tutorial, open the file with `CODE=$(laura open "$D/app.py" --no-focus)` instead, and leave out the sentence "Focus the pane and press **d** …"._
 
 **Say:**
 
 > **[2 / 3] Tutorial - Review with your agent**
 >
-> I implemented the code changes and brought up the diff for you to review. Press **d** to close the diff view and see the whole file, with its changed lines tinted.
+> I implemented the code changes and brought up the diff for you to review. Focus the pane and press **d** to close the diff view and see the whole file, with its changed lines tinted.
 >
 > Next, I'll start the Python API and open the `Hello World` tutorial app to view and test the running app live with you. Send **Next** to continue.
 
@@ -265,7 +265,7 @@ while laura highlight '#hello' --pane "$P" 2>&1 | grep -q "is still loading"; do
 
 _If `laura open <url>` or `laura highlight` returns another error, tell your partner, and continue as with no `browser_url`._
 
-_Then close the pane of `app.py`, so that the focus moves to the page, or to the log with no `browser_url`:_
+_Then close the pane of `app.py`. In the web app, the focus moves to the page, or to the log with no `browser_url`:_
 
 ```bash
 laura close "$CODE"
@@ -315,7 +315,7 @@ for i in 1 2 3; do curl -s http://127.0.0.1:8000/; echo; sleep 1; done
 >
 > I started the app and pulled up the logs in a pane. I asked the app for the greeting three times, and the logs show each request.
 >
-> Just like any pane in the workspace, press **c** on a line to comment.
+> Just like any pane in the workspace, focus the pane and press **c** on a line to comment.
 >
 > Send **Next** to wrap up with a walkthrough on navigating multiple workspaces.
 
