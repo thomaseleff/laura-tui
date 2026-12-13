@@ -11,7 +11,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 | Keystroke | What Laura does |
 |---|---|
-| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
+| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). While the shell is a pane, Laura moves the focus to the shell, and back to the pane that you used last. |
 | `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
@@ -23,6 +23,16 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 - Click a pane to focus it, and click a line in a file pane to move the cursor to it.
 - Drag to select text. Laura copies the selection when you release the button, without the line-number gutter.
 - Each row of the pane selector shows the pane's state, such as **New**, **Frozen**, **Unsaved** or `N unsubmitted`.
+
+### Open a file from the pane selector
+
+The pane selector finds a file in the folder that Laura started in, also a file that no pane shows. To open the file:
+
+1. Press `Ctrl+P`.
+2. Type part of the file's path, such as `navig` for `docs/navigation.md`. Laura lists the panes first, then the files under **Files**.
+3. Select the file with `↑` and `↓`, and press `Enter`. Laura opens the file in a new pane, as `laura open` does.
+
+In a git repository, Laura lists the files that git tracks or would add, without the files that `.gitignore` names. When git lists no file, for example in a folder that the repository's `.gitignore` names, Laura lists the files as in another folder. In another folder, Laura lists every file, without the hidden files and folders, whose names start with `.`. Laura lists only the files on disk: no folder, and no file that you deleted. Laura lists no file until you type, and lists no file that a pane shows already: the pane's row finds it. The pane selector shows at most 50 files: type more of the path to find another file.
 
 The browser keeps some keystrokes, so Laura never receives them. On Windows and Linux, the browser keeps `Ctrl+W`, `Ctrl+T`, `Ctrl+N` and `Ctrl+Tab`. On macOS, the browser keeps only `Ctrl+Tab`.
 
@@ -188,7 +198,7 @@ While another workspace waits for you, the workspace switcher shows an amber dot
 - To close the list, press `Esc` or click outside the list.
 - While a comment box is open, the browser asks before it leaves the workspace, so you do not lose the comment.
 
-The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes** and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
+The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
 
 What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 

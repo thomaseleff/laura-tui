@@ -42,6 +42,12 @@ export function clearRetryNotice() {
   if (noticeRetry) (notice = ""), (noticeRetry = false), paintNotice();
 }
 
+// The pane selector's hint follows the selected row's kind: a workspace, a file or a pane.
+function rowHint(h) {
+  const r = $("prows").querySelector(".prow.on")?.dataset;
+  return r?.url ? h.workspace : r?.path ? h.file : h.mode;
+}
+
 export function paintHint() {
   const h = layout?.hints;
   if (!h) return;
@@ -57,7 +63,7 @@ export function paintHint() {
   // Laura's `mode` hint is its first mode's with a hint; until Laura's reply to a new mode, the pane's.
   const by = {
     quit: h.mode, locked: h.mode, draft: h.mode, menu: h.workspace,
-    selector: $("prows").querySelector(".prow.on")?.dataset.url ? h.workspace : h.mode,
+    selector: rowHint(h),
   };
   const m = modes().find(k => k in by), pairs = (m && by[m]) ?? own;
   const groups = (pairs ?? []).map(([k, label], i) => {

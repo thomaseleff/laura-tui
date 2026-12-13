@@ -71,6 +71,7 @@ pub(super) fn layout_json(
         // The first mode on with a hint; `null`: the pane's.
         "mode": view::mode_hint(tab).map(|h| view::hint(tab, h)),
         "workspace": view::hint(tab, view::Hint::Workspace),
+        "file": view::hint(tab, view::Hint::File),
         "comment_mode": view::hint(tab, view::Hint::CommentMode),
         "browser_typing": view::hint(tab, view::Hint::BrowserTyping),
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),

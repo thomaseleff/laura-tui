@@ -1,6 +1,6 @@
 // The pane selector (`Ctrl+P`) and the help (`Ctrl+H`).
 
-import { $, draft, layout, on, setOverlay, ui } from "./state.js";
+import { $, act, draft, layout, on, setOverlay, ui } from "./state.js";
 import { ic } from "./head.js";
 import { focusPane, followFocus, steps, unseen } from "./panes.js";
 import { kbds, paintHint } from "./bottom.js";
@@ -16,6 +16,71 @@ function matches() {
   const q = pq.value.trim().toLowerCase(), id = p => String(p.id) === q;
   return layout.panes.filter(p => p.name.toLowerCase().includes(q) || (p.path ?? "").toLowerCase().includes(q) || String(p.id).startsWith(q))
     .sort((a, b) => id(b) - id(a));
+}
+
+// The files in the workspace's folder, from Laura's `files` frame, which comes each time the pane
+// selector opens.
+let files = [];
+
+export function onFiles(f) {
+  files = f;
+  if (on("selector")) paintSelector(true);
+}
+
+// The most file rows the pane selector shows: the user types more of the name to find the rest.
+const FILE_ROWS = 50;
+
+// The files whose path holds the query, but a file that a pane shows: its pane's row finds it.
+// An empty query lists no file, so the panes and the workspaces show as before.
+function fileMatches(q) {
+  if (!q) return [];
+  const shown = new Set(layout.panes.map(p => (p.path ?? "").replaceAll("\\", "/")));
+  const hits = [];
+  for (const f of files) {
+    if (f.toLowerCase().includes(q) && !shown.has(f)) hits.push(f);
+    if (hits.length === FILE_ROWS) break;
+  }
+  return hits;
+}
+
+// A row of the pane selector's Files section: a file in the folder that no pane shows.
+function fileRow(path) {
+  const b = document.createElement("button");
+  b.className = "prow";
+  b.dataset.path = path;
+  b.innerHTML = `<span class="pid"></span>${ic("file")}<span class="name"></span><span class="mute"></span>`;
+  b.querySelector(".name").textContent = path.slice(path.lastIndexOf("/") + 1);
+  b.querySelector(".mute").textContent = path;
+  return b;
+}
+
+// A row of the pane selector's Panes section, with the pane header's chips.
+function paneRow(p) {
+  const b = document.createElement("button");
+  b.className = "prow";
+  b.dataset.id = p.id;
+  b.innerHTML = `<span class="pid"></span>${ic(p.id === 0 ? "term" : p.icon ?? "file")}`
+    + '<span class="name"></span><span class="mute"></span><span class="grow"></span>';
+  b.querySelector(".pid").textContent = p.id;
+  b.querySelector(".name").textContent = p.name;
+  b.querySelector(".mute").textContent = p.path ?? "";
+  const chip = (kind, text) => {
+    const c = document.createElement("span");
+    c.className = `chip ${kind}`;
+    c.textContent = text;
+    b.append(c);
+    return c;
+  };
+  if (unseen.has(p.id)) chip("new", "New");
+  if (p.paused) chip("", "Paused");
+  if (p.frozen) chip("warn", "Frozen");
+  if (p.unsaved) chip("warn", "Unsaved");
+  if (p.highlight) chip("hlc", "Highlight");
+  if (p.threads) {
+    chip("", `${p.threads} unsubmitted`)
+      .insertAdjacentHTML("afterbegin", avs(($("p" + p.id)?.threads ?? []).flatMap(authors)));
+  }
+  return b;
 }
 
 // A row of the pane selector's Workspaces section: another workspace, or the Laura server's page.
@@ -37,53 +102,34 @@ function spaceRow(w) {
 }
 
 // Each row shows the header's chips. Static markup; the frame's strings go in as text. The panes
-// come first, so `Ctrl+P` then `Enter` focuses a pane; then the other workspaces whose session
-// label or folder holds the query, then **New workspace…** with a Laura server.
-export function paintSelector() {
+// come first, so `Ctrl+P` then `Enter` focuses a pane; then the folder's files; then the other
+// workspaces whose session label or folder holds the query, then **New workspace…** with a Laura
+// server.
+export function paintSelector(keep = false) {
   const ps = matches(), q = pq.value.trim().toLowerCase();
+  const fs = fileMatches(q).map(fileRow);
   const others = spaces.filter(w => !w.current && `${spaceLabel(w)} ${w.root}`.toLowerCase().includes(q)).map(spaceRow);
   if (server && "new workspace".includes(q)) others.push(spaceRow());
-  ui.row = Math.max(0, Math.min(ui.row, ps.length + others.length - 1));
+  const rows = ps.map(paneRow), all = [...rows, ...fs, ...others];
+  // Laura's frames add and remove rows: keep the selected row by what it opens, not by its index.
+  const was = keep && $("prows").querySelector(".prow.on")?.dataset;
+  const same = was ? all.findIndex(r => ["id", "path", "url"].every(k => r.dataset[k] === was[k])) : -1;
+  if (same >= 0) ui.row = same;
+  ui.row = Math.max(0, Math.min(ui.row, all.length - 1));
   const head = text => {
     const h = document.createElement("div");
     h.className = "ph";
     h.textContent = text;
     return h;
   };
-  const rows = ps.map(p => {
-    const b = document.createElement("button");
-    b.className = "prow";
-    b.dataset.id = p.id;
-    b.innerHTML = `<span class="pid"></span>${ic(p.id === 0 ? "term" : p.icon ?? "file")}`
-      + '<span class="name"></span><span class="mute"></span><span class="grow"></span>';
-    b.querySelector(".pid").textContent = p.id;
-    b.querySelector(".name").textContent = p.name;
-    b.querySelector(".mute").textContent = p.path ?? "";
-    const chip = (kind, text) => {
-      const c = document.createElement("span");
-      c.className = `chip ${kind}`;
-      c.textContent = text;
-      b.append(c);
-      return c;
-    };
-    if (unseen.has(p.id)) chip("new", "New");
-    if (p.paused) chip("", "Paused");
-    if (p.frozen) chip("warn", "Frozen");
-    if (p.unsaved) chip("warn", "Unsaved");
-    if (p.highlight) chip("hlc", "Highlight");
-    if (p.threads) {
-      chip("", `${p.threads} unsubmitted`)
-        .insertAdjacentHTML("afterbegin", avs(($("p" + p.id)?.threads ?? []).flatMap(authors)));
-    }
-    return b;
-  });
   const empty = document.createElement("div");
   empty.className = "empty";
   empty.textContent = "Nothing matches.";
-  const all = [...rows, ...others];
   all[ui.row]?.classList.add("on");
-  // The headings show only with a Workspaces section, so one workspace alone looks as before.
-  const parts = others.length ? [...(rows.length ? [head("Panes"), ...rows] : []), head("Workspaces"), ...others] : rows;
+  // The headings show only with a Files or Workspaces section, so the panes alone look as before.
+  const section = (name, rs) => (rs.length ? [head(name), ...rs] : []);
+  const parts = fs.length || others.length
+    ? [...section("Panes", rows), ...section("Files", fs), ...section("Workspaces", others)] : rows;
   $("prows").replaceChildren(...(all.length ? parts : [empty]));
   all[ui.row]?.scrollIntoView({ block: "nearest" });
   paintHint();
@@ -109,7 +155,7 @@ export function closeSelector(id) {
   paintHint();
 }
 
-// As in the TUI, typed digits focus their pane at once when no other id or file name could follow.
+// As in the TUI, typed digits focus their pane at once when no other pane's id or name could follow. The folder's files do not count.
 pq.addEventListener("input", () => {
   const q = pq.value.trim();
   if (/^\d+$/.test(q)) {
@@ -121,9 +167,15 @@ pq.addEventListener("input", () => {
   paintSelector();
 });
 
-// A pane's row focuses the pane. A workspace's row loads the workspace, in a new tab with `tab`.
+// A pane's row focuses the pane. A file's row opens the file, as `laura open` does. A workspace's row
+// loads the workspace, in a new tab with `tab`.
 export function pickRow(b, tab) {
   if (!b) return;
+  if (b.dataset.path) {
+    // The act goes first, so Laura closes the overlay on the new focus, as `closeSelector` does.
+    act({ act: "open_path", pane: 0, path: b.dataset.path });
+    return closeSelector();
+  }
   if (!b.dataset.url) return closeSelector(+b.dataset.id);
   closeSelector();
   go(b.dataset.url, tab);

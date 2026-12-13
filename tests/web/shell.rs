@@ -218,6 +218,33 @@ fn closing_the_last_pane_ends_the_wait() -> Result<()> {
     Ok(())
 }
 
+/// #353: a file that the user opens from the pane selector takes the focus before the selector
+/// closes, so the close doesn't end the shell's wait.
+#[cfg(unix)]
+#[test]
+fn a_file_opened_from_the_pane_selector_keeps_the_wait() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.tab.pty.write(b"printf '\\007'\r")?;
+    layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);
+    rig.act(&mut ws, json!({"act": "overlay", "overlay": "selector"}));
+    // One turn, as `pickRow`'s two frames can reach Laura: no `pump` between the open and the close.
+    for action in [
+        UserAction::OpenPath {
+            path,
+            line: None,
+            diff: false,
+        },
+        UserAction::Overlay { overlay: None },
+    ] {
+        rig.tab.act(action).map_err(|e| anyhow!(e))?;
+    }
+    assert!(rig.tab.waiting(), "the selector's close ended the wait");
+    layout_when(&mut rig, &mut ws, "file pane", |l| l["focus"] == 1);
+    Ok(())
+}
+
 /// #190: before `laura ready`, the web app's hint line keeps `c` and `Shift+S`, which the client
 /// dims, and has no `laura ready` note.
 #[cfg(unix)]

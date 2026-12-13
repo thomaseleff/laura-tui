@@ -1,6 +1,6 @@
 # The web app
 
-Rules for `src/web/`: the web app's server (`mod.rs`, `frames.rs`, `html.rs`, `glance.rs`) and its client (`client/`). The root [`AGENTS.md`](../../AGENTS.md) holds the rules for all of Laura.
+Rules for `src/web/`: the web app's server (`mod.rs`, `frames.rs`, `html.rs`, `glance.rs`, `folder.rs`) and its client (`client/`). The root [`AGENTS.md`](../../AGENTS.md) holds the rules for all of Laura.
 
 ## Client modules
 
@@ -15,7 +15,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
 - `pages.js`: a file pane's rows and pages, comment mode, and a page's pins.
-- `selector.js`: the pane selector and the help.
+- `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
 - `keys.js`: the keydown listener, one function for each mode and each kind of pane, and the window's paste, copy and resize.
 - `workspaces.js`: the workspace switcher, its menu, the browser tab, and the overlay.
 - `main.js`: `connect`, which hands each frame to its module, and the start.
@@ -42,6 +42,7 @@ Laura sends these frames to the view:
 | `workspaces` | The running workspaces, when the list changes | the thread in `WebServer::watch` | `paintSwitcher` |
 | `layout` | The panes, their rects, the focus, the `modes` on and the open `draft`, the hint line (with `hints.mode`, the first mode's), the status bar, the `canvas` while no pane but the shell is open, the drawer's height with its `drawer_fit`, the drawer's view (`drawer_view`: `history` or `shell`) and whether it is open (`drawer_open`, `Tab::drawer_open`), and the `splits` the user drags (`Tab::handles`) | `layout_json` (`frames.rs`) | `onLayout` |
 | `glance` | The project at a glance: the README as HTML, the git changes or latest commit, and the recent sessions, when the thread that reads it finishes, and again each time the canvas comes back. Until then the client shows skeleton cards | `send_canvas` (`mod.rs`), from `Glance` (`glance.rs`) | `paintGlance` |
+| `files` | The files in the workspace's folder, which the pane selector finds, each time the pane selector opens. Until then the pane selector lists the panes and the workspaces | `send_files` (`mod.rs`), from `FolderFiles` (`folder.rs`) | `onFiles` |
 | `history` | The History's rows (`Row::json` in `tab/history.rs`) from `from` on, after the rows the client holds; `from` 0 replaces the list. Each row's `kind`, its time `at`, a command's `verb`, `target` and `replay` (whether a click shows it again), and a say's HTML, when a row changes | `send_history` (`frames.rs`) | `onHistory` |
 | `pane` | A file pane's rows as HTML, in full | `send_panes` (`frames.rs`) | `onPane` |
 | `rows` | Only the rows of a file pane that changed | `send_panes` (`frames.rs`) | `onPane` |

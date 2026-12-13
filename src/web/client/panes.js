@@ -441,7 +441,7 @@ export function onLayout(m) {
   paintTitle();
   paintNotice();
   // A pane that closes or freezes changes the pane selector's rows.
-  if (on("selector")) paintSelector();
+  if (on("selector")) paintSelector(true);
 }
 
 // The canvas while no pane but the shell is open: *Get started*, the project at a glance or the calm canvas, under the
