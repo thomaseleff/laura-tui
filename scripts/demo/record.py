@@ -74,7 +74,7 @@ OVERLAY = """addEventListener("DOMContentLoaded", () => {
 BOXES = ".draft textarea, .pop.review textarea"
 TYPE_DELAY = 75
 BEAT = 600
-LABELS = {"Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Escape": "Esc", "ArrowDown": "↓", "ArrowUp": "↑",
+LABELS = {"Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Control+Enter": "Ctrl+Enter", "Escape": "Esc", "ArrowDown": "↓", "ArrowUp": "↑",
           "Control+Shift+ArrowUp": "Ctrl+Shift+↑", "Control+Shift+ArrowDown": "Ctrl+Shift+↓"}
 
 
@@ -116,6 +116,8 @@ class Agent:
 
     async def say(self, text):
         below = (await self._call("/say", {"text": text}))["below"]
+        # The end of the agent's turn, as the `laura` plugin's Stop hook.
+        await self._call("/stop", {})
         # Hold the reply for approximately 480 words a minute, so that the viewer can skim the reply. The bar shows the time that remains.
         ms = max(1000, 125 * len(text.split()))
         await self.page.evaluate("ms => window.__wait(ms)", ms)
