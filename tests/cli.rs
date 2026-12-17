@@ -333,9 +333,7 @@ fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
     let log = logs.join(format!("laura-{}.log", child.0.id()));
     let start = Instant::now();
     while !std::fs::read_to_string(&log).is_ok_and(|s| {
-        s.contains("accepted a connection")
-            && s.contains("closed before its head")
-            && s.contains("no full head within 5 s")
+        s.contains("closed before its head") && s.contains("no full head within 5 s")
     }) {
         assert!(
             start.elapsed() < common::DEADLINE,
@@ -346,6 +344,39 @@ fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
     }
     let log = std::fs::read_to_string(&log)?;
     assert!(!log.contains("the connection ended"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn a_port_check_writes_no_debug_line() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    // The workspace's `watch` thread checks every workspace's port every 2 s, its own too.
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "trace".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| s.contains("a port check")) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no port check: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    // No view connects, so a `debug` line from a listener's thread would be the check's.
+    let log = std::fs::read_to_string(&log)?;
+    let debug = log.lines().find(|l| {
+        let w: Vec<_> = l.split_whitespace().take(3).collect();
+        w.get(1) == Some(&"DEBUG") && matches!(w.get(2), Some(&"http" | &"http-accept"))
+    });
+    assert!(debug.is_none(), "{log}");
     Ok(())
 }
 

@@ -132,9 +132,19 @@ pub(crate) fn listen(port: u16) -> Result<TcpListener> {
     })
 }
 
+/// The head that `answers` sends, so a listener tells the check from a real connection: a browser
+/// always sends `Host`, so no real request matches it.
+const CHECK: &[u8] = b"HEAD /laura-check HTTP/1.1\r\n\r\n";
+
 /// Whether a process listens on `127.0.0.1:port`.
 pub(crate) fn answers(port: u16) -> bool {
-    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(200)).is_ok()
+    let to = Duration::from_millis(200);
+    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), to) else {
+        return false;
+    };
+    // The port answered whether or not the listener took the bytes.
+    let _ = s.write_all(CHECK);
+    true
 }
 
 /// `n` random bytes as hex.
@@ -181,11 +191,17 @@ pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Peek a request's head, so tungstenite can still read it for a websocket: the head, or `None`
-/// when the client closes or stalls, or sends a head over `MAX_HEAD` (answered 431).
+/// when the client closes or stalls, sends a head over `MAX_HEAD` (answered 431), or is `answers`'s
+/// check.
 pub(crate) fn peek_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     let head = peek_head_bytes(stream)?;
-    if let Some(h) = &head {
-        tracing::debug!(request = %request_line(h), "request");
+    match &head {
+        Some(h) if h == CHECK => {
+            tracing::trace!("a port check");
+            return Ok(None);
+        }
+        Some(h) => tracing::debug!(request = %request_line(h), "request"),
+        None => {}
     }
     Ok(head)
 }
