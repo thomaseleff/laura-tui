@@ -215,7 +215,7 @@ fn serve(port: u16, open: bool) -> Result<()> {
 
 /// Serve each connection on `listener` until the Laura server stops.
 fn accept(listener: &std::net::TcpListener, server: &std::sync::Arc<Server>) {
-    for stream in listener.incoming().filter_map(crate::log::accepted) {
+    for stream in listener.incoming().filter_map(crate::log::accepted_http) {
         let server = server.clone();
         // A thread per connection: a socket that sends nothing can't block the rest.
         crate::log::spawn("serve-http", move || {
