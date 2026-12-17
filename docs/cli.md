@@ -304,7 +304,7 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 | `warn` | An error, and what Laura did instead: a connection or a thread that ends, a file that Laura can't write or delete, a reply that doesn't come. |
 | `info` | Laura's version and the command's verb or flag, when the log starts. |
 | `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. For an HTTP connection, Laura writes the first request, or why no request came, as the line that opens the connection. |
-| `trace` | Each message on a socket: its kind and its size, never its content or a token. Each HTTP connection that Laura accepts, and each check that Laura makes to find out if a workspace still runs. |
+| `trace` | Each message on a socket: its kind and its size, never its content or a token. Each HTTP connection that Laura accepts, and each port check that Laura receives. Laura checks every 2 s if each workspace still runs, and the workspace that Laura checks writes the check in its own log. |
 
 Laura writes nothing at `error`: Laura's errors are at `warn`.
 
