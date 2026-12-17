@@ -381,7 +381,7 @@ impl WebServer {
         let (join, conns) = channel();
         let shared = files.clone();
         crate::log::spawn("http-accept", move || {
-            for stream in listener.incoming().filter_map(crate::log::accepted) {
+            for stream in listener.incoming().filter_map(crate::log::accepted_http) {
                 let (join, token, files) = (join.clone(), token.clone(), shared.clone());
                 // A thread per connection: a socket that sends nothing can't block the rest.
                 crate::log::spawn("http", move || {

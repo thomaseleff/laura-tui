@@ -381,6 +381,42 @@ fn a_port_check_writes_no_debug_line() -> Result<()> {
 }
 
 #[test]
+fn a_tab_socket_connection_writes_its_accept_at_debug() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    // The tab socket's reader waits on a client with no limit, so the accept is the line that
+    // names a client that sends nothing.
+    let script = format!("{} ready", env!("CARGO_BIN_EXE_laura"));
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        Some(&script),
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| {
+        s.lines().any(|l| {
+            l.split_whitespace()
+                .skip(1)
+                .take(2)
+                .eq(["DEBUG", "tab-socket"])
+                && l.ends_with("accepted a connection")
+        })
+    }) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no accept: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[test]
 fn a_reset_on_a_kept_connection_leaves_a_debug_event() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let logs = home.path().join("logs");

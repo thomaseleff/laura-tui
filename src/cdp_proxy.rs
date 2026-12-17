@@ -59,7 +59,7 @@ pub fn serve(listener: TcpListener, chrome: Arc<AtomicU16>) -> Receiver<Capture>
     // shortcut: the thread blocks in `accept` and ends with the process, as the tab's socket
     // listener does; a nonblocking listener with a stop flag if tabs come and go in one process.
     crate::log::spawn("cdp-proxy-accept", move || {
-        for (n, stream) in (0..).zip(listener.incoming().filter_map(crate::log::accepted)) {
+        for (n, stream) in (0..).zip(listener.incoming().filter_map(crate::log::accepted_http)) {
             let (chrome, tx) = (chrome.clone(), tx.clone());
             crate::log::spawn("cdp-proxy", move || {
                 let _span = tracing::debug_span!("tool", conn = n).entered();
