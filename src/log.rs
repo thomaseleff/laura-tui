@@ -42,17 +42,18 @@ where
         .expect("the OS starts a thread, as std::thread::spawn expects")
 }
 
-/// A listener's accepted connection; each accept leaves an event, named by the listener's thread
-/// (`main` for the Laura server, its process's only listener), and an accept error leaves one and
-/// `None`. The tab socket's reader can wait on a client with no limit, so its accept is at `debug`.
+/// The tab socket's accepted connection; each accept leaves an event, named by the listener's
+/// thread, and an accept error leaves one and `None`. The tab socket's reader can wait on a client
+/// with no limit, so its accept is at `debug`.
 pub(crate) fn accepted<S>(r: std::io::Result<S>) -> Option<S> {
     r.inspect(|_| tracing::debug!("accepted a connection"))
         .inspect_err(accept_failed)
         .ok()
 }
 
-/// An HTTP listener's accepted connection, as `accepted` but at `trace`: `http::peek_head` writes
-/// the connection's `debug` line within 5 s, so a port check (`http::answers`) writes none.
+/// An HTTP listener's accepted connection, as `accepted` (`main` for the Laura server, its
+/// process's only listener) but at `trace`: `http::peek_head` writes the connection's `debug` line
+/// within 5 s, so a port check (`http::answers`) writes none.
 pub(crate) fn accepted_http<S>(r: std::io::Result<S>) -> Option<S> {
     r.inspect(|_| tracing::trace!("accepted a connection"))
         .inspect_err(accept_failed)
