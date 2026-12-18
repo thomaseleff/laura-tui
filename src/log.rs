@@ -111,17 +111,22 @@ fn filter(value: &str) -> Result<EnvFilter> {
     Ok(EnvFilter::try_new(value)?)
 }
 
-/// Whether a directive in `value` turns on `target`: the directive's target is `target` exactly,
-/// and its level is one that `tracing` reads and isn't off (`off`, `OFF`, `0`). A bare target reads
-/// as on, as `EnvFilter` takes it at every level.
+/// Whether `value` turns on `target`: the last directive whose target is `target` exactly decides,
+/// as in `EnvFilter`, and its level is one that `tracing` reads and isn't off (`off`, `OFF`, `0`).
+/// The target ends at the first `=` or `[`, as in `filter`. A bare target reads as on, as
+/// `EnvFilter` takes it at every level.
 fn names(value: &str, target: &str) -> bool {
-    value.split(',').map(str::trim).any(|d| {
-        let (t, level) = d.split_once('=').unwrap_or((d, ""));
-        t == target
-            && level
-                .parse::<tracing::level_filters::LevelFilter>()
-                .is_ok_and(|l| l != tracing::level_filters::LevelFilter::OFF)
-    })
+    use tracing::level_filters::LevelFilter;
+    value
+        .split(',')
+        .map(str::trim)
+        .rfind(|d| d.split(['=', '[']).next() == Some(target))
+        .is_some_and(|d| {
+            let level = d.rsplit_once('=').map_or("", |(_, l)| l);
+            level
+                .parse::<LevelFilter>()
+                .is_ok_and(|l| l != LevelFilter::OFF)
+        })
 }
 
 fn start(dir: &Path) -> Result<()> {

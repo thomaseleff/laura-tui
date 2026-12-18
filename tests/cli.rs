@@ -508,7 +508,13 @@ fn the_log_holds_no_say_text() -> Result<()> {
 fn laura_hook_writes_no_log_file() -> Result<()> {
     let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let logs = tmp.path().join("logs");
-    for filter in ["debug", "laura::hook=off", "laura::hook=0", "verbose"] {
+    for filter in [
+        "debug",
+        "laura::hook=off",
+        "laura::hook=0",
+        "laura::hook=debug,laura::hook=off",
+        "verbose",
+    ] {
         Command::cargo_bin("laura")?
             .arg("hook")
             .env_remove("LAURA_TAB")
@@ -545,6 +551,18 @@ fn laura_hook_logs_when_the_filter_names_it() -> Result<()> {
             .any(|l| l.contains("laura::hook") && l.contains("a hook outside a workspace")),
         "{log}"
     );
+    // A span filter names the target too. The hook has no span, so its file holds no hook line.
+    let spans = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    Command::cargo_bin("laura")?
+        .arg("hook")
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "laura::hook[s]=debug")
+        .env("LAURA_LOG_DIR", spans.path())
+        .write_stdin("{}")
+        .assert()
+        .success()
+        .stdout("");
+    assert_eq!(std::fs::read_dir(spans.path())?.count(), 1);
     Ok(())
 }
 
