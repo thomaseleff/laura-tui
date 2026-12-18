@@ -1988,7 +1988,8 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
          && document.querySelector('#sbtn .said').textContent.includes('second say') \
          && !!document.activeElement.closest('#p0 .term')",
     );
-    // A write to the shell ends `said`: while `said` holds, no byte reached the shell.
+    // A byte to the shell opens the drawer: while the drawer stays minimized, no `Esc` reached the
+    // shell.
     c.press(ESCAPE);
     c.until(
         &mut r,
@@ -3287,5 +3288,76 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
          && document.querySelector('#sbtn .gt').checkVisibility() \
          && !document.querySelector('#sayc .reply').checkVisibility()",
     );
+    Ok(())
+}
+
+/// #295: without hooks, a bell after a say tops the say's card with the amber `Waiting for you` and
+/// `Go to the shell`, and the card keeps its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_say_shows_waiting_on_the_says_card() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card with its Reply field",
+        "document.getElementById('sbtn').classList.contains('long') \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.querySelector('#sbtn .wt').checkVisibility()",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the card's Waiting for you, with its Reply field",
+        "layout.waiting && layout.turn === 'unknown' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .wt').checkVisibility() \
+         && document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you · ')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #295: with the hooks, a bell after `Stop` only marks the end of the turn, so the say's card stays
+/// plain, with its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_turn_with_hooks_keeps_the_says_card_plain() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-stop-bell-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
+    r.drive(&["say", "Done. Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card",
+        "document.getElementById('sbtn').classList.contains('long')",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the plain card with its Reply field",
+        "layout.waiting && layout.turn === 'idle' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && !document.querySelector('#sbtn .wt').checkVisibility() \
+         && !document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you')",
+    );
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }

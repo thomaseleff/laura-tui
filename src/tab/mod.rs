@@ -854,12 +854,12 @@ impl Tab {
         self.answered(bells);
     }
 
-    /// A say came since the user last wrote to the shell (`Wait::said`): the shell button shows it.
+    /// A say came since the user last sent a message (`Wait::said`): the shell button shows it.
     pub(crate) fn said(&self) -> bool {
         self.wait.said()
     }
 
-    /// The shell waits with no say since the user last wrote to it (`Wait::unsaid`).
+    /// The shell waits with no say since the user last sent a message (`Wait::unsaid`).
     pub(crate) fn unsaid(&self) -> bool {
         self.wait.unsaid()
     }
@@ -994,17 +994,23 @@ impl Tab {
             .and_then(|id| self.panels.get(&id))
     }
 
-    /// The user wrote to the shell (input, a paste, an inline review): the wait ends. `bells` is
-    /// the count the answer covers, read before the write reaches the shell, so a bell after the
-    /// answer is a new wait.
+    /// The user sent the agent a message (an `Enter` in the shell, an inline review, a reply): the
+    /// wait and the say end. `bells` is the count the answer covers, read before the write reaches
+    /// the shell, so a bell after the answer is a new wait.
     fn answered(&mut self, bells: u64) {
         self.wait.answered(bells);
         self.open_drawer();
     }
 
+    /// The user typed or pasted into the shell with no message yet: the wait ends, the say stays.
+    fn typed(&mut self, bells: u64) {
+        self.saw(bells);
+        self.open_drawer();
+    }
+
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's
     /// close) or `Seen`, with `bells` read at arrival. The wait ends; a say since the user's last
-    /// write still counts.
+    /// message still counts.
     fn saw(&mut self, bells: u64) {
         self.wait.saw(bells);
     }

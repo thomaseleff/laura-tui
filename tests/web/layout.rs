@@ -965,8 +965,8 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
         l["drawer_open"] == false
     });
 
-    type_in(&mut ws, 0, b"x")?;
-    let open = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    type_in(&mut ws, 0, b"\r")?;
+    let open = layout_when(&mut rig, &mut ws, "sent", |l| l["drawer_open"] == true);
     assert_eq!(open["said"], false, "{open}");
 
     rig.act(&mut ws, json!({"act": "toggle_drawer"}));

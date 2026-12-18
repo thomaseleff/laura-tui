@@ -42,6 +42,8 @@ pub fn key_to_bytes(code: KeyCode, mods: KeyModifiers) -> Option<Vec<u8>> {
                 c.to_string().into_bytes()
             }
         }
+        // Alt+Enter is a new line, as xterm.js sends it; only a bare CR sends a message.
+        KeyCode::Enter if mods.contains(KeyModifiers::ALT) => vec![0x1b, b'\r'],
         KeyCode::Enter => vec![b'\r'],
         KeyCode::Backspace => vec![0x7f],
         KeyCode::Tab => vec![b'\t'],
@@ -87,6 +89,9 @@ mod tests {
             vec![0x1b, b'a']
         );
         assert_eq!(key_to_bytes(KeyCode::BackTab, M::SHIFT).unwrap(), b"\x1b[Z");
+        // Alt+Enter adds a new line (ESC CR); only a bare Enter sends a message.
+        assert_eq!(key_to_bytes(KeyCode::Enter, M::NONE).unwrap(), b"\r");
+        assert_eq!(key_to_bytes(KeyCode::Enter, M::ALT).unwrap(), b"\x1b\r");
         // PageUp/PageDown forward to the alt-screen child for its own scroll.
         assert_eq!(key_to_bytes(KeyCode::PageUp, M::NONE).unwrap(), b"\x1b[5~");
         assert_eq!(

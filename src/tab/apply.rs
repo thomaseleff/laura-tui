@@ -814,6 +814,7 @@ impl Tab {
         self.history.ready(title.clone(), new_session);
         if new_session {
             self.turn = Turn::default();
+            self.wait.unsay();
         }
         let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()
