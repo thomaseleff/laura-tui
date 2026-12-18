@@ -384,6 +384,110 @@ fn a_tail_open_row_shows_nothing_again() -> Result<()> {
     Ok(())
 }
 
+/// The row of verb `verb`, or `Value::Null` when no row has it.
+fn row(h: &Value, verb: &str) -> Value {
+    h["rows"]
+        .as_array()
+        .and_then(|rs| rs.iter().find(|r| r["verb"] == verb))
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// #277: a `laura tail`'s rows name the tail by its `--title`, not by its spool's file name.
+#[test]
+fn a_tail_open_row_shows_the_tail_title() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    assert!(rig.run(&["tail", "--title", "build"]).status.success());
+    let h = history_when(&mut rig, &mut ws, "the tail's open row", |c| {
+        verbs(c).contains(&"open".to_string())
+    });
+    let open = row(&h, "open");
+    assert_eq!(open["target"], "build", "{h}");
+    assert_eq!(open["replay"], false, "{h}");
+    Ok(())
+}
+
+/// A tail with no `--title` reads its default stem, `tail`, as its row's name.
+#[test]
+fn a_tail_row_without_a_title_shows_tail() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    assert!(rig.run(&["tail"]).status.success());
+    let h = history_when(&mut rig, &mut ws, "the tail's open row", |c| {
+        verbs(c).contains(&"open".to_string())
+    });
+    assert_eq!(row(&h, "open")["target"], "tail", "{h}");
+    Ok(())
+}
+
+/// A spool's name is a rule Laura reads back only where Laura owns the spool: a file of the same
+/// name elsewhere keeps its own name.
+#[test]
+fn a_file_named_like_a_spool_keeps_its_name() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("build-4127.txt", "hello\n")?;
+    rig.drive(&["open", &path]);
+    let h = history_when(&mut rig, &mut ws, "the file's open row", |c| {
+        verbs(c).contains(&"open".to_string())
+    });
+    assert_eq!(row(&h, "open")["target"], "build-4127.txt", "{h}");
+    Ok(())
+}
+
+/// #277: a `comment` row and a `review` row on a tail pane read the tail's title, as its `open`
+/// row does. The tail holds a line, or a comment's `line 1` is past the file's end.
+#[test]
+fn a_review_row_on_a_tail_pane_shows_the_tail_title() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.drive(&["ready"]);
+    let out = rig.run_with_stdin(&["tail", "--title", "build"], "hello\n");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The tail's pane reads its spool on its own clock.
+    rig.until(&mut ws, "the tail's line", |f| match f {
+        Frame::Json(v) if v["t"] == "pane" && v["id"] == 1 => {
+            v["html"].as_str().is_some_and(|h| h.contains("hello"))
+        }
+        _ => false,
+    });
+    // A new view reads the History from 0, so the rows this test holds are all of them.
+    let mut ws = rig.connect();
+    rig.drive(&["comment", "1", "watching", "--pane", "1"]);
+    assert_eq!(
+        rig.act(&mut ws, json!({"act": "begin_review", "pane": 1}))["ok"],
+        true
+    );
+    assert_eq!(
+        rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}))["ok"],
+        true
+    );
+    let h = history_when(
+        &mut rig,
+        &mut ws,
+        "the tail's comment and review rows",
+        |c| {
+            verbs(c).contains(&"comment".to_string())
+                && c["rows"]
+                    .as_array()
+                    .is_some_and(|rs| rs.iter().any(|r| r["kind"] == "review"))
+        },
+    );
+    assert_eq!(row(&h, "comment")["target"], "build:L1", "{h}");
+    let review = h["rows"]
+        .as_array()
+        .and_then(|rs| rs.iter().find(|r| r["kind"] == "review"))
+        .cloned()
+        .unwrap_or_default();
+    assert_eq!(review["path"], "build", "{h}");
+    Ok(())
+}
+
 /// A diff row that turned the diff view on turns it on again; the row that turned it off shows nothing again.
 #[test]
 fn a_diff_row_turns_the_diff_view_on_again() -> Result<()> {

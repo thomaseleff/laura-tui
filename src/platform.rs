@@ -43,6 +43,54 @@ pub fn runtime_dir() -> PathBuf {
         data_dir().join("runtime").join("laura") // a bare /tmp is shared between users
     }
 }
+/// The path of a `laura tail` spool: `<title>-<pid>.txt` in `dir`, with the title kept to a stem.
+/// The one place that writes a spool's name, so [`spool_title`] reads it back the same way.
+pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
+    dir.join(format!("{}-{}.txt", spool_stem(title), pid))
+}
+
+/// A `--title` as a spool's stem: alphanumerics, `-`, `_` and `.` stay, everything else a `-`.
+/// A title that leaves no readable stem, such as `--title "-"`, reads as no title and takes the
+/// default, so [`spool_title`] reads a title back from every path [`spool_path`] writes.
+fn spool_stem(title: Option<&str>) -> String {
+    let cleaned: String = title
+        .unwrap_or("tail")
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    if cleaned.trim_matches('-').is_empty() {
+        "tail".into()
+    } else {
+        cleaned
+    }
+}
+
+/// The title a spool's path carries, or `None` for a path that [`spool_path`] did not write: one
+/// name for a tail, so a pane and a History row agree. The round trip is stable, not the identity:
+/// `--title "x--"` writes `x---<pid>.txt` and reads `x`.
+pub(crate) fn spool_title(path: &str) -> Option<String> {
+    let stem = Path::new(path)
+        .file_name()?
+        .to_str()?
+        .strip_suffix(".txt")?;
+    // One trailing `-[0-9]+` is the pid, so `--title build-2` keeps its digits.
+    let (head, pid) = stem.rsplit_once('-')?;
+    (!pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())).then(|| {
+        let head = head.trim_end_matches('-');
+        if head.is_empty() {
+            spool_stem(None)
+        } else {
+            head.to_string()
+        }
+    })
+}
+
 /// A page that redirects to `url`, for the user's browser: the browser's command line, which
 /// `ps` shows to other users, then holds only a path that they can't read (Jupyter's redirect
 /// file). The page holds only the port and a hex token, so `url` needs no escaping.

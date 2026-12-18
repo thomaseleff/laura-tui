@@ -370,6 +370,14 @@ impl Rig {
         rx
     }
 
+    /// Run `laura <args>` with `stdin` piped in, pumping until it exits. `laura tail` reads its
+    /// spool from stdin, and `run`'s child sees a closed one, so it spools an empty file.
+    #[track_caller]
+    pub fn run_with_stdin(&mut self, args: &[&str], stdin: &str) -> Output {
+        let rx = self.start_with(args, Some(stdin.to_string()));
+        self.wait(&rx)
+    }
+
     /// `laura hook` with the hook's `json` on stdin, as the `laura` plugin's hooks run it, pumping
     /// until it exits.
     #[track_caller]
