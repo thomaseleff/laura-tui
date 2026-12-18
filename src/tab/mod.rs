@@ -436,6 +436,15 @@ fn normalized(p: &str) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.into())
 }
 
+/// Whether the agent's chat runs: after its exit, a clear in another chat mustn't start a session.
+#[derive(Default)]
+enum Chat {
+    #[default]
+    Live,
+    /// It ended without a clear. Laura still takes its hooks, if the user resumes it.
+    Exited,
+}
+
 /// One workspace: a PTY, its panel panes, the split tree, and its own `LAURA_TAB` socket. Each Laura process hosts one; per-workspace sockets isolate them by addressing (protocol.rs).
 pub struct Tab {
     pub pty: PtyTab,
@@ -459,6 +468,8 @@ pub struct Tab {
     wait: wait::Wait,
     /// The agent's turn, from the agent CLI's hooks (`turn.rs`).
     turn: turn::Turn,
+    /// Whether the journal's chat runs, for a context clear's hook.
+    chat: Chat,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -544,6 +555,7 @@ impl Tab {
             title: None,
             wait: wait::Wait::default(),
             turn: turn::Turn::default(),
+            chat: Chat::default(),
             history: history::History::default(),
             shell_size: None,
             docked: false,
@@ -664,15 +676,41 @@ impl Tab {
         Ok(())
     }
 
-    /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
-    /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
-    pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
-        let ours = self
-            .journal
-            .as_ref()
-            .zip(session)
-            .is_some_and(|(j, s)| j.path() == session_path(s));
+    /// `laura hook` with a clear's `SessionStart`: after `/clear` or a plan's "Yes, clear
+    /// context", Claude Code goes on in `session`, so Laura starts that session as `ready` does,
+    /// with the same agent name and session label, and the answer tells the new chat where it
+    /// runs. Only while the agent's chat runs, not after it exits.
+    pub(super) fn clear(&mut self, session: String, area: Rect) -> Response {
+        match &self.journal {
+            Some(j) if matches!(self.chat, Chat::Live) => {
+                let agent = j.agent();
+                self.ready(Some(session), agent, self.title.clone(), area)
+            }
+            _ => Response::Ok,
+        }
+    }
+
+    /// `laura hook`: the hook `event` moves the agent's turn on, only from the journal's session,
+    /// so a `claude -p` that runs in the shell leaves the turn as it is.
+    pub(super) fn hook(
+        &mut self,
+        event: &str,
+        session: Option<&str>,
+        reason: Option<&str>,
+        call: Option<u64>,
+    ) {
+        let ours = session.is_some_and(|s| {
+            let path = session_path(s);
+            self.journal.as_ref().is_some_and(|j| j.path() == path)
+        });
         if ours {
+            // An exit, not a clear: a clear in another chat mustn't start a session, but a
+            // resume of this one takes the hooks again.
+            self.chat = if event == "SessionEnd" && reason != Some("clear") {
+                Chat::Exited
+            } else {
+                Chat::Live
+            };
             self.turn.hook(event, call);
         }
     }

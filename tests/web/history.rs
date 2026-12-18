@@ -165,6 +165,53 @@ fn each_command_gets_a_row() -> Result<()> {
     Ok(())
 }
 
+/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal and an
+/// empty History at once, with the session label, which the new chat's own `ready` keeps.
+#[test]
+fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("history-clear");
+    rig.drive(&["ready", "--session", &name, "--title", "clear label"]);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
+
+    let next = session("history-clear-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    let out = rig.hook(&start.to_string());
+    assert!(out.status.success(), "laura hook SessionStart failed");
+    let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
+    assert_eq!(verbs(&h), ["ready"], "{h}");
+    assert_eq!(
+        h["rows"][0]["title"], "clear label",
+        "the ready row keeps the label: {h}"
+    );
+    let readies = events(&next, "ready");
+    assert!(
+        readies.iter().any(|e| e["title"] == "clear label"),
+        "the new journal's ready keeps the label: {readies:?}"
+    );
+    rig.drive(&["say", "A new chat"]);
+    assert!(
+        !events(&next, "say").is_empty(),
+        "the say is in the new chat's journal"
+    );
+    assert!(
+        events(&name, "say").is_empty(),
+        "the say is not in the old chat's journal"
+    );
+
+    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(journal.contains(&next), "the new chat's journal: {ready}");
+    // A re-`ready` adds no row, so a second say shows whether the History kept its rows.
+    rig.drive(&["say", "Still the new chat"]);
+    let h = history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 3);
+    assert_eq!(verbs(&h), ["ready", "say", "say"], "{h}");
+    Ok(())
+}
+
 /// The first `ready` goes first and keeps the rows of the commands that the agent ran before it:
 /// they belong to the same work.
 #[test]

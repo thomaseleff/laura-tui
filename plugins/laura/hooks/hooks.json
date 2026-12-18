@@ -1,5 +1,5 @@
 {
-  "description": "Report the agent's turn to the Laura workspace, for the shell button and the hold on a paste while a permission prompt waits. Laura never answers a prompt.",
+  "description": "Report the agent's turn to the Laura workspace, for the shell button and the hold on a paste while a permission prompt waits, and start the new chat's session after a context clear. Laura never answers a prompt.",
   "hooks": {
     "PermissionRequest": [
       { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
@@ -14,6 +14,9 @@
     "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
-    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }]
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "SessionStart": [
+      { "matcher": "clear", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
+    ]
   }
 }
