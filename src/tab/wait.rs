@@ -11,7 +11,7 @@ pub(super) struct Wait {
     wait: u64,
     /// The shell's bell count that `bell` last saw.
     bells: u64,
-    /// A say came since the user last sent a message.
+    /// A say came in this session since the user last sent a message.
     said: bool,
 }
 
@@ -53,6 +53,11 @@ impl Wait {
     /// The agent said something with `laura say`.
     pub(super) fn say(&mut self) {
         self.said = true;
+    }
+
+    /// A new session of the agent: its History holds no say, so the wait stays and the say ends.
+    pub(super) fn unsay(&mut self) {
+        self.said = false;
     }
 
     pub(super) fn waiting(&self) -> bool {
