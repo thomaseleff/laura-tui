@@ -50,15 +50,16 @@ pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
     dir.join(format!("{}-{}.txt", spool_stem(title), pid))
 }
 
-/// A `--title` as a spool's stem: alphanumerics, `-`, `_` and `.` stay, everything else a `-`.
-/// A title that leaves no readable stem, such as `--title "-"`, reads as no title and takes the
-/// default, so [`spool_title`] reads a title back from every path [`spool_path`] writes.
+/// A `--title` as a spool's stem: alphanumerics, `-`, `_`, `.` and a space stay, everything else a
+/// `-`, and the title's outer spaces go. A title that leaves no readable stem reads as no title and
+/// takes the default, so [`spool_title`] reads a title back from every path [`spool_path`] writes.
 fn spool_stem(title: Option<&str>) -> String {
     let cleaned: String = title
         .unwrap_or("tail")
+        .trim()
         .chars()
         .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') {
                 c
             } else {
                 '-'

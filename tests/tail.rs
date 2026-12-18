@@ -120,6 +120,24 @@ fn tail_spools_to_a_stem_that_keeps_dots() -> Result<()> {
     Ok(())
 }
 
+/// The stem keeps a space, so `--title "cargo build"` names its spool `cargo build-<pid>.txt` and
+/// the pane reads the title as the user wrote it.
+#[test]
+fn tail_spools_to_a_stem_that_keeps_a_space() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "cargo build"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let path = tab.panels[&id].path.clone();
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(name.starts_with("cargo build-"), "{path}");
+    assert_eq!(tab.panels[&id].tail_title().as_deref(), Some("cargo build"));
+    std::fs::remove_file(&path)?;
+    Ok(())
+}
+
 #[test]
 fn tail_spools_into_the_runtime_dir() -> Result<()> {
     let mut tab = spawn_tab()?;

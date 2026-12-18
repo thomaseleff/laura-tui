@@ -134,8 +134,10 @@ laura journal [FIELD=VALUE…]
 some-cmd | laura tail   Spool piped stdin to an internal file and show it in a tail pane.
                         The tail pane opens unfocused.
       --title <t>       Pane title, which the pane's header and the History show in place of a
-                        file name, and the stem of the spool file. Name a tail after the command
-                        it runs or the log it shows, in a few words, such as `cargo build` or
+                        file name, and the stem of the spool file. The stem keeps ASCII letters,
+                        digits, `-`, `_`, `.` and a space; every other character becomes `-`, so a
+                        title of other characters, such as a title in Chinese, reads `tail`. Name a tail after the command it
+                        runs or the log it shows, in a few words, such as `cargo build` or
                         `app.log`.
       --follow          Autoscroll to the newest line as output arrives.
       --split/--dir/--ratio  Same split controls as `open`.
