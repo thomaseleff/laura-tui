@@ -135,8 +135,8 @@ laura hook              Report a Claude Code hook to the workspace. The `laura` 
                         stdin and sends its `hook_event_name`, its `session_id`, its `source`,
                         its `reason` and a hash of the tool call or question that the hook is about.
                         After a context clear, prints a paragraph that tells the new chat
-                        that it runs in Laura and to run `laura ready`, then the JSON that
-                        `laura ready` printed for the chat before the clear.
+                        that it runs in Laura, then the JSON that `laura ready` prints for
+                        the new chat.
                         Otherwise prints nothing. Exits 0, also outside a workspace and on
                         any error. The plugin's hooks also exit 0 when the installed `laura`
                         has no `hook` command.

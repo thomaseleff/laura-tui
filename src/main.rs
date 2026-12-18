@@ -499,16 +499,16 @@ fn say_body(body: Option<String>) -> Result<String> {
     Ok(body.trim_end_matches(['\r', '\n']).to_string())
 }
 
-/// What `laura hook` prints when the workspace moves its hooks to the chat after a context
-/// clear: Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
-const CLEARED: &str = "This chat runs in a Laura workspace. Laura moved the laura plugin's hooks \
-to this chat. Load the laura skill before you use a laura command, and run laura ready with this \
-chat's session id. This is what laura ready printed for the chat before the clear:";
+/// What `laura hook` prints when the workspace starts the chat's session after a context clear:
+/// Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
+const CLEARED: &str = "This chat runs in a Laura workspace. After the clear, Laura ran laura ready \
+for this chat: a new journal and History, and the laura plugin's hooks. Load the laura skill \
+before you use a laura command. This is what laura ready printed for this chat:";
 
 /// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
 /// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
 /// the exit code as an answer to the prompt. Only a `ready` answer, to a context clear's
-/// `SessionStart`, prints: `CLEARED` and the JSON that `laura ready` prints.
+/// `SessionStart`, prints: `CLEARED` and the JSON that `laura ready` prints for the new chat.
 fn hook() {
     let Ok(tab) = std::env::var("LAURA_TAB") else {
         tracing::debug!("a hook outside a workspace");

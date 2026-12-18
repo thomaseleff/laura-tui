@@ -3,7 +3,7 @@
 //! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
 //! agent's exit forget the turn; a hook from another session changes nothing; a context clear
-//! moves the hooks to the new session and keeps the turn, but not after the agent's chat exits.
+//! starts the new chat's session, but not after the agent's chat exits.
 
 use laura::tab::held_notice;
 
@@ -313,10 +313,11 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     Ok(())
 }
 
-/// After `/clear`, Claude Code goes on in a new session: its `SessionStart` tells the new chat
-/// where it runs, and Laura takes the new session's hooks and no longer the old one's.
+/// After `/clear`, Claude Code goes on in a new session: its `SessionStart` starts that session as
+/// `ready` does, and tells the new chat where it runs. Laura takes the new chat's hooks and no
+/// longer the old one's, and the new chat's own `ready` keeps the turn.
 #[test]
-fn a_clear_moves_the_hooks_to_the_new_session() -> Result<()> {
+fn a_clear_starts_the_new_chats_session() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-clear")?;
     let next = session("turn-clear-next");
     let out = session_start(&mut rig, &next, "clear");
@@ -327,13 +328,19 @@ fn a_clear_moves_the_hooks_to_the_new_session() -> Result<()> {
     let json: Value =
         serde_json::from_str(&out[out.find('{').expect("the JSON that laura ready prints")..])?;
     let journal = json["journal"].as_str().unwrap_or_default();
-    assert!(
-        journal.contains(&name),
-        "the first session's journal: {json}"
-    );
+    assert!(journal.contains(&next), "the new chat's journal: {json}");
 
     hook(&mut rig, "PermissionRequest", &next);
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    rig.drive(&["ready", "--session", &next]);
+    // A focus move sends a frame after the `ready`, so it shows the `ready`'s effect.
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
+    assert_eq!(
+        l["turn"], "asking",
+        "the new chat's ready kept the turn: {l}"
+    );
+
     hook(&mut rig, "Stop", &name);
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["text"], held_notice("claude"), "{acted}");

@@ -165,10 +165,10 @@ fn each_command_gets_a_row() -> Result<()> {
     Ok(())
 }
 
-/// After `/clear`, Laura moves only the hooks: the new chat's `ready` is a new session, with its
-/// own journal and an empty History.
+/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal and an
+/// empty History at once, which the new chat's own `ready` keeps.
 #[test]
-fn a_clear_starts_a_new_history_at_the_new_chats_ready() -> Result<()> {
+fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-clear");
@@ -181,9 +181,6 @@ fn a_clear_starts_a_new_history_at_the_new_chats_ready() -> Result<()> {
     let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
     let out = rig.hook(&start.to_string());
     assert!(out.status.success(), "laura hook SessionStart failed");
-    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
-    let journal = ready["journal"].as_str().unwrap_or_default();
-    assert!(journal.contains(&next), "the new chat's journal: {ready}");
     let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
     assert_eq!(verbs(&h), ["ready"], "{h}");
     rig.drive(&["say", "A new chat"]);
@@ -191,6 +188,18 @@ fn a_clear_starts_a_new_history_at_the_new_chats_ready() -> Result<()> {
         !events(&next, "say").is_empty(),
         "the say is in the new chat's journal"
     );
+    assert!(
+        events(&name, "say").is_empty(),
+        "the say is not in the old chat's journal"
+    );
+
+    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(journal.contains(&next), "the new chat's journal: {ready}");
+    // A re-`ready` adds no row, so a second say shows whether the History kept its rows.
+    rig.drive(&["say", "Still the new chat"]);
+    let h = history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 3);
+    assert_eq!(verbs(&h), ["ready", "say", "say"], "{h}");
     Ok(())
 }
 

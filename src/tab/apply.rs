@@ -781,7 +781,8 @@ impl Tab {
     }
 
     /// `ready`: the agent names its session, so the journal opens and the session label may change.
-    fn ready(
+    /// A context clear's hook also starts the new chat's session here (`Tab::hook`).
+    pub(super) fn ready(
         &mut self,
         session: Option<String>,
         agent: Option<String>,
@@ -802,8 +803,8 @@ impl Tab {
                 .and_then(Journal::agent)
         });
         let journal = Journal::open(&session, agent);
-        // A `ready` with a new session, also the chat after a context clear, starts a new journal
-        // and an empty History; the first `ready` and a re-`ready` of the same session keep it.
+        // A new session, also the chat after a context clear, starts a new journal and an empty
+        // History; the first `ready` and a re-`ready` of the same session keep it.
         let new_session = self
             .journal
             .as_ref()
@@ -812,6 +813,7 @@ impl Tab {
         if new_session {
             self.turn = Turn::default();
         }
+        let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()
             .ok()
             .map(crate::platform::strip_verbatim)
@@ -823,19 +825,10 @@ impl Tab {
             root,
         });
         self.journal = Some(journal);
-        self.hook_session = Some(super::HookSession::Live(session));
+        self.chat = super::Chat::Live;
         if title.is_some() {
             self.title = title;
         }
-        self.ready_response(area)
-    }
-
-    /// The answer to `ready`, and to a hook that moves the hooks to a new session.
-    pub(super) fn ready_response(&self, area: Rect) -> Response {
-        let journal = self
-            .journal
-            .as_ref()
-            .map_or_else(String::new, |j| j.path().to_string_lossy().into_owned());
         let experimental = self
             .editor
             .is_ok()
@@ -843,7 +836,7 @@ impl Tab {
             .into_iter()
             .collect();
         Response::Ready {
-            journal,
+            journal: path,
             experimental,
             layout: Some(self.report(area)),
             browser_url: self.browser_port.map(browser::endpoint),
