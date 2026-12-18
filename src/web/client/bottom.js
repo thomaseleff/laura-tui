@@ -162,8 +162,11 @@ const fold = on => {
 // to one line. While the shell waits with no say since the user last sent a message, `Waiting for
 // you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
 // with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
-// hides its Reply field, which keeps its text, so the user answers in the shell. Beside the start
-// canvas, the docked shell holds the focus, so the button has nothing to show.
+// hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
+// itself with the amber `Waiting for you` and `Go to the shell` while the turn asks, or while the
+// shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends the turn
+// (#295). Beside the start canvas, the docked shell holds the focus, so the button has nothing to
+// show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s || (!s.drawer && !!layout?.canvas);
@@ -175,7 +178,6 @@ export function paintShellButton() {
   if (!layout || b.hidden) return;
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
   const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
-  const t = `${ask || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
@@ -187,11 +189,12 @@ export function paintShellButton() {
     said.dataset.html = html ?? "";
   }
   said.hidden = !html;
-  const askSay = ask && !!html, wait = layout.unsaid || (ask && !html);
+  const waitSay = !!html && (ask || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (ask && !html);
+  const t = `${ask || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const working = layout.turn === "working", wk = working && !seen && !wait && !html;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
-  b.classList.toggle("ask", askSay);
+  b.classList.toggle("ask", waitSay);
   b.classList.toggle("working", working);
   $("sayc").querySelector(".reply").hidden = !html || folded || ask;
   // `Ctrl+Enter` keeps the focus on the panes only while a hook tells the turn (`Tab::can_stay`).
@@ -200,11 +203,11 @@ export function paintShellButton() {
   b.classList.toggle("open", open);
   b.classList.toggle("wait", wait);
   b.querySelector(".say").hidden = !wait;
-  b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !askSay;
+  b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !waitSay;
   b.querySelector(".wk").hidden = !wk;
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  const state = wait ? "Waiting for you" : askSay ? `Waiting for you · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
+  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
   b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 
