@@ -170,8 +170,10 @@ pub enum Message {
     /// History; the TUI shows their first line as a notice.
     Say { body: String },
     /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
-    /// `session_id`, `source` a `SessionStart`'s `source`, `reason` a `SessionEnd`'s `reason`, `call` a hash of the tool call or the question it is about. Laura keeps the agent's turn from it, for the shell button and the hold on a
-    /// paste; `serve` forwards it apart from the other requests, so it never waits for the user.
+    /// `session_id`, `source` a `SessionStart`'s `source`, `reason` a `SessionEnd`'s `reason`,
+    /// `call` a hash of the tool call or the question it is about. Laura keeps the agent's turn
+    /// from it, for the shell button and the hold on a paste; `serve` forwards it apart from the
+    /// other requests, so it never waits for the user.
     Hook {
         event: String,
         #[serde(default)]

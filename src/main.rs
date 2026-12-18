@@ -514,23 +514,20 @@ fn hook() {
         tracing::debug!("a hook outside a workspace");
         return;
     };
-    let cleared = hook_message()
-        .and_then(|msg| protocol::request(&tab, &msg))
-        .and_then(|r| {
-            matches!(r, Response::Ready { .. })
-                .then(|| ready_json(r))
-                .transpose()
-        });
-    match cleared {
-        Ok(Some(json)) => println!("{CLEARED}\n{json}"),
-        Ok(None) => {}
+    match hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
+        Ok(r @ Response::Ready { .. }) => match ready_json(r) {
+            Ok(json) => println!("{CLEARED}\n{json}"),
+            Err(e) => tracing::warn!(error = %e, "the hook's ready answer isn't JSON"),
+        },
+        Ok(_) => {}
         Err(e) => tracing::warn!(error = %e, "the hook didn't reach the workspace"),
     }
 }
 
-/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on stdin. The call hashes
-/// the tool's name and input, or the question's server and id: `PermissionRequest` has no
-/// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
+/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on
+/// stdin. The call hashes the tool's name and input, or the question's server and id:
+/// `PermissionRequest` has no `tool_use_id`, and each hook runs the same `laura`, so the hash of
+/// one call matches.
 fn hook_message() -> Result<Message> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     #[derive(serde::Deserialize)]

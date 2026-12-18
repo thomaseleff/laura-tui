@@ -324,7 +324,8 @@ fn a_clear_moves_the_hooks_to_the_new_session() -> Result<()> {
         out.starts_with("This chat runs in a Laura workspace."),
         "{out}"
     );
-    let json: Value = serde_json::from_str(&out[out.find('{').unwrap_or_default()..])?;
+    let json: Value =
+        serde_json::from_str(&out[out.find('{').expect("the JSON that laura ready prints")..])?;
     let journal = json["journal"].as_str().unwrap_or_default();
     assert!(
         journal.contains(&name),

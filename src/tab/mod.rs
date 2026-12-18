@@ -436,10 +436,12 @@ fn normalized(p: &str) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.into())
 }
 
-/// The agent CLI's session whose hooks Laura takes: the latest `ready`'s, or the chat after its context clear.
+/// The agent CLI's session whose hooks Laura takes: the latest `ready`'s, or the chat after its
+/// context clear.
 enum HookSession {
     Live(String),
-    /// It ended without a clear: Laura still takes its hooks, if the user resumes it, but a clear in another chat doesn't move them.
+    /// It ended without a clear: Laura still takes its hooks, if the user resumes it, but a clear
+    /// in another chat doesn't move them.
     Ended(String),
 }
 
@@ -706,7 +708,8 @@ impl Tab {
         if let Some(id) =
             session.filter(|s| self.hook_session.as_ref().is_some_and(|h| h.id() == *s))
         {
-            // An exit, not a clear: a clear in another chat mustn't take the hooks, but a resume of this one does.
+            // An exit, not a clear: a clear in another chat mustn't take the hooks, but a resume
+            // of this one does.
             let id = id.to_string();
             self.hook_session = Some(if event == "SessionEnd" && reason != Some("clear") {
                 HookSession::Ended(id)
