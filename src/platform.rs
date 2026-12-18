@@ -93,7 +93,7 @@ fn reserved_device(stem: &str) -> bool {
     // COM0 to COM9, and LPT0 to LPT9.
     matches!(
         name.as_bytes(),
-        [b'C' | b'L', b'O' | b'P', b'T', b'0'..=b'9']
+        [b'C', b'O', b'M', b'0'..=b'9'] | [b'L', b'P', b'T', b'0'..=b'9']
     )
 }
 
