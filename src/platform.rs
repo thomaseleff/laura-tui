@@ -43,6 +43,7 @@ pub fn runtime_dir() -> PathBuf {
         data_dir().join("runtime").join("laura") // a bare /tmp is shared between users
     }
 }
+
 /// The path of a `laura tail` spool: `<title>-<pid>.txt` in `dir`, with the title kept to a stem.
 /// The one place that writes a spool's name, so [`spool_title`] reads it back the same way.
 pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
@@ -182,6 +183,7 @@ pub(crate) fn shown_root(root: &Path) -> String {
         shown
     }
 }
+
 /// The program that opens the user's browser, and the folder where that browser can read the page.
 pub struct Opener {
     browser: Option<PathBuf>,
