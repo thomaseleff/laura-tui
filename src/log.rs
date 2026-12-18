@@ -113,14 +113,15 @@ fn filter(value: &str) -> Result<EnvFilter> {
 
 /// Whether `value` turns on `target`: the last directive whose target is `target` exactly decides,
 /// as in `EnvFilter`, and its level is one that `tracing` reads and isn't off (`off`, `OFF`, `0`).
-/// The target ends at the first `=` or `[`, as in `filter`. A bare target reads as on, as
-/// `EnvFilter` takes it at every level.
+/// A directive with a span (`[…]`) doesn't count, as `target` has events outside any span. A bare
+/// target reads as on, as `EnvFilter` takes it at every level.
 fn names(value: &str, target: &str) -> bool {
     use tracing::level_filters::LevelFilter;
     value
         .split(',')
         .map(str::trim)
-        .rfind(|d| d.split(['=', '[']).next() == Some(target))
+        .filter(|d| !d.contains('['))
+        .rfind(|d| d.split('=').next() == Some(target))
         .is_some_and(|d| {
             let level = d.rsplit_once('=').map_or("", |(_, l)| l);
             level

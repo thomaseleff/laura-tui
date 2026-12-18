@@ -513,6 +513,7 @@ fn laura_hook_writes_no_log_file() -> Result<()> {
         "laura::hook=off",
         "laura::hook=0",
         "laura::hook=debug,laura::hook=off",
+        "laura::hook[s]=debug",
         "verbose",
     ] {
         Command::cargo_bin("laura")?
@@ -532,37 +533,28 @@ fn laura_hook_writes_no_log_file() -> Result<()> {
 
 #[test]
 fn laura_hook_logs_when_the_filter_names_it() -> Result<()> {
-    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
-    Command::cargo_bin("laura")?
-        .arg("hook")
-        .env_remove("LAURA_TAB")
-        .env("LAURA_LOG", "laura::hook=debug")
-        .env("LAURA_LOG_DIR", logs.path())
-        .write_stdin("{}")
-        .assert()
-        .success()
-        .stdout("");
-    let files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
-    assert_eq!(files.len(), 1, "{files:?}");
-    let log = std::fs::read_to_string(files[0].path())?;
-    // `start` opens the file before any event, so the line, not the file, shows the target.
-    assert!(
-        log.lines()
-            .any(|l| l.contains("laura::hook") && l.contains("a hook outside a workspace")),
-        "{log}"
-    );
-    // A span filter names the target too. The hook has no span, so its file holds no hook line.
-    let spans = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
-    Command::cargo_bin("laura")?
-        .arg("hook")
-        .env_remove("LAURA_TAB")
-        .env("LAURA_LOG", "laura::hook[s]=debug")
-        .env("LAURA_LOG_DIR", spans.path())
-        .write_stdin("{}")
-        .assert()
-        .success()
-        .stdout("");
-    assert_eq!(std::fs::read_dir(spans.path())?.count(), 1);
+    // The hook's events are in no span, so a span directive after the target's doesn't count.
+    for filter in ["laura::hook=debug", "laura::hook=debug,laura::hook[s]=off"] {
+        let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+        Command::cargo_bin("laura")?
+            .arg("hook")
+            .env_remove("LAURA_TAB")
+            .env("LAURA_LOG", filter)
+            .env("LAURA_LOG_DIR", logs.path())
+            .write_stdin("{}")
+            .assert()
+            .success()
+            .stdout("");
+        let files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(files.len(), 1, "{filter}: {files:?}");
+        let log = std::fs::read_to_string(files[0].path())?;
+        // `start` opens the file before any event, so the line, not the file, shows the target.
+        assert!(
+            log.lines()
+                .any(|l| l.contains("laura::hook") && l.contains("a hook outside a workspace")),
+            "{filter}: {log}"
+        );
+    }
     Ok(())
 }
 
