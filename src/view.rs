@@ -36,7 +36,8 @@ const HL_NUMBER: Color = Color::Rgb(216, 222, 233);
 /// count.
 pub fn pane_title(id: PaneId, panel: &Panel, editor: Option<&Nvim>) -> Line<'static> {
     let shown = panel
-        .tail_title()
+        .tail_title
+        .clone()
         .unwrap_or_else(|| display_path(&panel.path));
     let mut spans = vec![Span::raw(format!("#{id} {shown}"))];
     let (added, removed) = panel.diff_stat;

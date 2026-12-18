@@ -68,6 +68,9 @@ pub struct Panel {
     pub follow: bool,
     /// Opened by `laura tail`: pausable whatever its spool path (#152).
     pub tail: bool,
+    /// The title `laura tail` sent, which a pane header and a border show in place of the spool's
+    /// name. A path holds no proof of a tail's title, so a pane reads it from the command (#396).
+    pub tail_title: Option<String>,
     /// Last-seen source signature (mtime, byte len); drives `reload_if_changed`.
     sig: Option<(SystemTime, u64)>,
     /// Terse read error from the last render, or `None` if the file read cleanly. Drives the open-time stderr warning.
@@ -210,6 +213,7 @@ impl Panel {
         } = rendered;
         Panel {
             path,
+            tail_title: None,
             content,
             styled,
             nowrap,
@@ -1091,16 +1095,6 @@ impl Panel {
         self.refresh_diff();
         self.source_changed = false;
         true
-    }
-
-    /// A tail pane's title, which names the pane in a pane header or a border. `None` for a pane
-    /// that is not a tail, or whose path no longer reads as a spool. The pane's `tail` mark is the
-    /// proof that Laura wrote the spool, so a tail whose client spooled outside the runtime dir
-    /// (#152) still reads its title, where a History row cannot (#396).
-    pub fn tail_title(&self) -> Option<String> {
-        self.tail
-            .then(|| crate::platform::spool_title(&self.path))
-            .flatten()
     }
 
     /// A tail pane, or a file pane with `--follow`, can pause (#127).

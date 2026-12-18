@@ -241,6 +241,7 @@ impl Tab {
             focus,
             follow,
             tail,
+            tail_title,
             dry_run,
             highlight,
             diff,
@@ -280,7 +281,9 @@ impl Tab {
             let _ = self.layout.remove(new);
             return Ok(e);
         }
-        let warnings = self.install_new(new, path, follow, tail, highlight, diff, edit, page, area);
+        let warnings = self.install_new(
+            new, path, follow, tail, tail_title, highlight, diff, edit, page, area,
+        );
         // An editor pane never takes focus: typing into the drawer mustn't land in Neovim.
         if focus && !edit {
             self.pending_focus = Some(new);
@@ -338,6 +341,7 @@ impl Tab {
         path: String,
         follow: bool,
         tail: bool,
+        tail_title: Option<String>,
         highlight: Option<(u32, u32)>,
         diff: bool,
         edit: bool,
@@ -348,6 +352,7 @@ impl Tab {
         let mut warnings = self.install_panel(new, &path, follow, highlight, diff, area);
         if let Some(p) = self.panels.get_mut(&new) {
             p.tail = tail;
+            p.tail_title = tail_title;
         }
         if let Some(page) = page {
             self.browsers.insert(new, page);

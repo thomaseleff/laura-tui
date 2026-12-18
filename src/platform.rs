@@ -53,7 +53,7 @@ pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
 /// A `--title` as a spool's stem: alphanumerics, `-`, `_`, `.` and a space stay, everything else a
 /// `-`, and the title's outer spaces go. A title that leaves no readable stem reads as no title and
 /// takes the default, so [`spool_title`] reads a title back from every path [`spool_path`] writes.
-fn spool_stem(title: Option<&str>) -> String {
+pub fn spool_stem(title: Option<&str>) -> String {
     let cleaned: String = title
         .unwrap_or("tail")
         .trim()
@@ -97,11 +97,10 @@ fn reserved_device(stem: &str) -> bool {
     )
 }
 
-/// The title a spool's path carries, or `None` for a path that is not shaped like a spool: one name
-/// for a tail, so a pane and a History row read a tail's title the same way. A path's shape does not
-/// prove Laura wrote the file, so each caller adds its own proof: a pane has its `tail` mark, and a
-/// History row has the path alone. The round trip is stable, not the identity: `--title "x--"`
-/// writes `x---<pid>.txt` and reads `x`.
+/// The title a spool's path echoes, or `None` for a path that is not shaped like a spool. One reader
+/// is left: a History row, which has no command to ask. A pane reads the title `laura tail` sent
+/// instead, because a path's shape cannot prove Laura wrote the file it names (#396). The round trip
+/// is stable, not the identity: `--title "x--"` writes `x---<pid>.txt` and reads `x`.
 pub(crate) fn spool_title(path: &str) -> Option<String> {
     let stem = Path::new(path)
         .file_name()?
