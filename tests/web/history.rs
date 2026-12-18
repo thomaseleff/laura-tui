@@ -200,6 +200,38 @@ fn a_clear_keeps_the_history() -> Result<()> {
     Ok(())
 }
 
+/// A resume of the chat after a clear, after another chat, keeps the journal of the chat before
+/// the clear, which holds its events.
+#[test]
+fn a_resume_of_the_chat_after_a_clear_keeps_its_journal() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let name = session("journal-resume");
+    rig.drive(&["ready", "--session", &name]);
+    let next = session("journal-resume-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    assert!(
+        rig.hook(&start.to_string()).status.success(),
+        "laura hook SessionStart failed"
+    );
+    rig.drive(&["ready", "--session", &next]);
+    rig.drive(&["say", "Before the other chat"]);
+    rig.drive(&["ready", "--session", &session("journal-resume-other")]);
+
+    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(
+        journal.contains(&name),
+        "the journal of the chat before the clear: {ready}"
+    );
+    let says = events(&name, "say");
+    assert_eq!(
+        says.last().map(|e| &e["session"]),
+        Some(&json!(next)),
+        "the journal keeps the say of the chat after the clear: {says:?}"
+    );
+    Ok(())
+}
+
 /// A resume of the chat before a clear is a new `ready` from another session: its History starts
 /// empty, without the rows of the chat after the clear.
 #[test]

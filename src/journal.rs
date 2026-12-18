@@ -1,5 +1,6 @@
-//! Persisted composition journal: one append-only NDJSON file per session, teeing every host
-//! event so a session is auditable after it ends. `read_events` reads them back for `laura journal`.
+//! Persisted composition journal: one append-only NDJSON file per chat and the chats after its
+//! context clears, teeing every host event so a session is auditable after it ends. Each event
+//! names its own session. `read_events` reads them back for `laura journal`.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
 
@@ -153,10 +154,11 @@ pub struct Journal {
 }
 
 impl Journal {
-    /// Name a journal for `session` (defaulting a blank one) and optional `agent`. No file yet.
+    /// Name a journal for `session` (defaulting a blank one) and optional `agent`, in the file
+    /// that already holds the session's events (`session_file`). Writes nothing yet.
     pub fn open(session: &str, agent: Option<String>) -> Journal {
         Journal {
-            path: session_path(session),
+            path: session_file(session),
             session: sanitize(session),
             agent,
         }
@@ -324,13 +326,39 @@ fn session_in(text: &str, root: &Path) -> Option<Recent> {
 
 /// The text of each session's journal. An unreadable file is skipped: the host may be mid-write.
 fn journals() -> impl Iterator<Item = String> {
+    journal_files().filter_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// The path of each session's journal.
+fn journal_files() -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(sessions_dir())
         .into_iter() // no sessions yet: no journals
         .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "ndjson"))
-        .filter_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// The journal that holds `session`'s events: its own file, or else the file of an earlier chat
+/// with an event that names `session`, since a chat after a context clear writes into the file of
+/// the chat before the clear. A session with no events yet gets its own file.
+// shortcut: reads every journal when the session has no file of its own, as `read_events` does; index sessions to files if session count makes it slow.
+fn session_file(session: &str) -> PathBuf {
+    let own = session_path(session);
+    if own.exists() {
+        return own;
+    }
+    let id = sanitize(session);
+    let key = format!("\"session\":{}", Value::from(id.as_str()));
+    let names = |text: &str| {
+        text.lines()
+            .filter(|l| l.contains(&key))
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .any(|e| e["session"] == id.as_str())
+    };
+    journal_files()
+        .find(|p| std::fs::read_to_string(p).is_ok_and(|t| names(&t)))
+        .unwrap_or(own)
 }
 
 fn ts(v: &Value) -> u64 {
