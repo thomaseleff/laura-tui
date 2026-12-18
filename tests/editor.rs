@@ -93,11 +93,24 @@ fn drive(tab: &mut Tab, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// Drain until `done` holds, or fail after `common::DEADLINE`.
+/// Drain until `done` holds, or fail after `common::DEADLINE` with each editor pane's screen, which
+/// shows a prompt that Neovim waits at (#386).
 fn drain_until(tab: &mut Tab, what: &str, done: impl Fn(&Tab) -> bool) {
     let start = Instant::now();
     while !done(tab) {
-        assert!(start.elapsed() < common::DEADLINE, "timed out: {what}");
+        if start.elapsed() >= common::DEADLINE {
+            let screens: Vec<String> = tab
+                .editors
+                .iter()
+                .map(|(id, e)| {
+                    format!(
+                        "editor pane #{id}:\n{}",
+                        e.pty.with_screen(|s| s.contents())
+                    )
+                })
+                .collect();
+            panic!("timed out: {what}\n{}", screens.join("\n"));
+        }
         tab.drain(area());
         thread::sleep(Duration::from_millis(20));
     }
@@ -266,21 +279,26 @@ fn open_edit_runs_neovim_in_a_pane_without_focus() -> Result<()> {
     Ok(())
 }
 
-/// Real Neovim: skipped when `nvim` isn't on `PATH`; under `CI`, it fails.
-// Timing-fragile on Windows CI: when this test fails there, rerun the failed job once.
-#[test]
-fn bracket_d_opens_the_next_thread() -> Result<()> {
+/// A tab whose editor panes run the real Neovim, or `None` when `nvim` isn't on `PATH`. Under
+/// `CI` it fails instead: a runner without Neovim must not pass the real-Neovim tests empty.
+fn neovim_tab() -> Result<Option<Tab>> {
     let mut tab = spawn_tab()?;
-    let nvim = match laura::editor::resolve() {
+    tab.editor = Ok(match laura::editor::resolve() {
         Ok(nvim) => nvim,
-        // CI must run this: a runner without Neovim fails instead of passing empty.
         Err(e) if std::env::var_os("CI").is_some() => panic!("CI needs Neovim: {e}"),
         Err(e) => {
             eprintln!("skipped: {e}");
-            return Ok(());
+            return Ok(None);
         }
+    });
+    Ok(Some(tab))
+}
+
+#[test]
+fn bracket_d_opens_the_next_thread() -> Result<()> {
+    let Some(mut tab) = neovim_tab()? else {
+        return Ok(());
     };
-    tab.editor = Ok(nvim);
     let (_dir, path) = file();
     drive(&mut tab, &["open", "--edit", &path]);
     drive(&mut tab, &["comment", "--pane", "1", "3", "root note"]);
@@ -297,6 +315,34 @@ fn bracket_d_opens_the_next_thread() -> Result<()> {
         screen(t).contains("root note")
     });
     assert!(!screen(&tab).contains("deprecated"), "{}", screen(&tab));
+    Ok(())
+}
+
+/// #386: Neovim tells Laura about an edit and its undo, so `laura close` keeps the edit. Neovim 0.13
+/// has no `BufModifiedSet`, and only `OptionSet` reports the change there.
+#[test]
+fn an_edit_in_neovim_keeps_its_pane_open() -> Result<()> {
+    let Some(mut tab) = neovim_tab()? else {
+        return Ok(());
+    };
+    let (_dir, path) = file();
+    drive(&mut tab, &["open", "--edit", &path]);
+    drain_until(&mut tab, "the file on screen", |t| {
+        t.editors[&1]
+            .pty
+            .with_screen(|s| s.contents())
+            .contains("line 1")
+    });
+    tab.editors[&1].pty.write(b"x")?;
+    drain_until(&mut tab, "the edit marked", |t| t.editors[&1].modified());
+    let out = run(&mut tab, &["close", "1"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !out.status.success() && stderr.contains("unsaved edits"),
+        "{stderr}"
+    );
+    tab.editors[&1].pty.write(b"u")?;
+    drain_until(&mut tab, "the undo unmarked", |t| !t.editors[&1].modified());
     Ok(())
 }
 
