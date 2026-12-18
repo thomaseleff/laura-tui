@@ -1093,6 +1093,14 @@ impl Panel {
         true
     }
 
+    /// A tail pane's title, which names the pane in a pane header or a border. `None` for a pane
+    /// that is not a tail, or whose path no longer reads as a spool.
+    pub fn tail_title(&self) -> Option<String> {
+        self.tail
+            .then(|| crate::platform::spool_title(&self.path))
+            .flatten()
+    }
+
     /// A tail pane, or a file pane with `--follow`, can pause (#127).
     pub fn pausable(&self) -> bool {
         !self.browser && (self.follow || self.tail)

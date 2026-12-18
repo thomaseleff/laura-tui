@@ -142,6 +142,10 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
                     .unwrap_or(&p.path)
                     .to_string();
             }
+            // A tail pane goes by its `--title`, which no path holds a copy of for a file.
+            if let Some(title) = p.tail_title() {
+                return title;
+            }
             Path::new(&p.path)
                 .file_name()
                 .map_or_else(|| p.path.clone(), |n| n.to_string_lossy().into_owned())

@@ -34,7 +34,10 @@ const HL_NUMBER: Color = Color::Rgb(216, 222, 233);
 /// an editor pane's Neovim has unsaved edits, then ` · editor`/` · file` on an editor pane,
 /// ` · paused` and the thread count.
 pub fn pane_title(id: PaneId, panel: &Panel, editor: Option<&Nvim>) -> Line<'static> {
-    let mut spans = vec![Span::raw(format!("#{id} {}", display_path(&panel.path)))];
+    let shown = panel
+        .tail_title()
+        .unwrap_or_else(|| display_path(&panel.path));
+    let mut spans = vec![Span::raw(format!("#{id} {shown}"))];
     let (added, removed) = panel.diff_stat;
     if added > 0 {
         spans.push(Span::styled(

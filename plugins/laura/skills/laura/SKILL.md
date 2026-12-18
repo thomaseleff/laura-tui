@@ -133,7 +133,10 @@ laura journal [FIELD=VALUE…]
       -n <N>            Print the newest N matches (default 50); -n 0 prints only the count.
 some-cmd | laura tail   Spool piped stdin to an internal file and show it in a tail pane.
                         The tail pane opens unfocused.
-      --title <t>       Pane title (also names the spool file).
+      --title <t>       Pane title, which the pane's header and the History show in place of a
+                        file name, and the stem of the spool file. Name a tail after the command
+                        it runs or the log it shows, in a few words, such as `cargo build` or
+                        `app.log`.
       --follow          Autoscroll to the newest line as output arrives.
       --split/--dir/--ratio  Same split controls as `open`.
 ```
@@ -268,7 +271,8 @@ Laura tints added and modified lines, and shows a red row where lines were delet
 
 **Motion**
 1. Pipe a running command into `laura tail` to open a tail pane that follows the newest output: `some-cmd | laura tail --title logs --follow --split <id> --dir v --ratio 30` opens the tail pane below pane `<id>`, at 30% of the height.
-2. Your partner can press `p` to pause a tail pane and read it. When `laura layout` shows `"paused": true` on the pane, your partner does not see the new output. You can't resume the pane, so don't ask your partner to resume it; read the output yourself, or tell your partner what changed. `laura highlight` on a paused pane prints a warning, because your partner sees the content that the pane holds, not the new output.
+2. Give `--title` the name your partner should read the pane by: the command it runs or the log it shows, in a few words, such as `cargo build` or `app.log`, and never a process id. The title is what the pane's header and the History's rows show, and the tail's spool file takes its name from it. A tail with no `--title` is named `tail`, and several of them are then hard to tell apart.
+3. Your partner can press `p` to pause a tail pane and read it. When `laura layout` shows `"paused": true` on the pane, your partner does not see the new output. You can't resume the pane, so don't ask your partner to resume it; read the output yourself, or tell your partner what changed. `laura highlight` on a paused pane prints a warning, because your partner sees the content that the pane holds, not the new output.
 
 **Use when** you are running or debugging a service and want to show the logs for your partner to watch live, or when your partner asks you to start or monitor a service.
 

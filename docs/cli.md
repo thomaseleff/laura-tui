@@ -128,7 +128,10 @@ some-cmd | laura tail   Spool piped stdin to an internal file and show it in a t
                         into the shell's own temp dir, and Laura doesn't delete that spool when
                         the tail pane closes. The user can pause the tail pane (`p`) to
                         read it.
-      --title <t>       Pane title (also names the spool file).
+      --title <t>       Pane title, which the pane's header and the History show in place of a
+                        file name, and the stem of the spool file. Name a tail after the command
+                        it runs or the log it shows, in a few words, such as `cargo build` or
+                        `app.log`.
       --follow          Autoscroll to the newest line as output arrives.
 laura hook              Report a Claude Code hook to the workspace. The `laura` plugin's hooks
                         run `laura hook`; the agent and the user don't. Reads the hook's JSON on

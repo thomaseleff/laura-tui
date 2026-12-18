@@ -274,7 +274,7 @@ To delete your comment, press `c` on its line, clear the text, and press `Enter`
 
 ## Pane header
 
-The pane header shows the pane's id, the file's name and, when the file has changes, the lines added and removed, such as `+3 −1`. A dot before the name is the unseen marker: the pane changed while you worked in another pane.
+The pane header shows the pane's id, the file's name and, when the file has changes, the lines added and removed, such as `+3 −1`. A dot before the name is the unseen marker: the pane changed while you worked in another pane. A tail pane's header shows the tail's title, which the agent gave with `laura tail --title`, rather than the name of the file the output is spooled to.
 
 | Chip | What it means |
 |---|---|

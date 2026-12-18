@@ -81,6 +81,45 @@ fn tail(tab: &mut Tab) -> Result<(PaneId, String)> {
     Ok((id, tab.panels[&id].path.clone()))
 }
 
+/// #277: the TUI's border names a tail pane by its `--title`, not by its spool's file name.
+#[test]
+fn a_tail_panes_border_shows_its_title() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "build"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let title = laura::view::pane_title(id, &tab.panels[&id], None);
+    let text: String = title.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.contains(&format!("#{id} build")), "{text}");
+    assert!(
+        !text.contains(".txt"),
+        "the border holds no spool name: {text}"
+    );
+    Ok(())
+}
+
+/// The stem keeps `.`, so `--title app.log` names its spool `app.log-<pid>.txt`.
+#[test]
+fn tail_spools_to_a_stem_that_keeps_dots() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "app.log"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let path = tab.panels[&id].path.clone();
+    // The client's pid, not the test's, names the spool: `<stem>-<pid>.txt`.
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let (_, rest) = name.split_once("app.log-").unwrap_or(("", ""));
+    let (pid, suffix) = rest.split_once(".txt").unwrap_or(("", ""));
+    assert!(
+        !pid.is_empty() && pid.parse::<u32>().is_ok() && suffix.is_empty(),
+        "{path}"
+    );
+    assert_eq!(tab.panels[&id].tail_title().as_deref(), Some("app.log"));
+    std::fs::remove_file(&path)?;
+    Ok(())
+}
+
 #[test]
 fn tail_spools_into_the_runtime_dir() -> Result<()> {
     let mut tab = spawn_tab()?;
@@ -216,6 +255,8 @@ fn tail_falls_back_when_xdg_runtime_dir_is_unusable() -> Result<()> {
     let path = tab.panels[&id].path.clone();
     assert!(!Path::new(&path).starts_with(bogus.path()), "{path}");
     assert_eq!(std::fs::read_to_string(&path)?, "hello\n");
+    // #277: the pane knows it is a tail, so its name reads the title where a History row cannot.
+    assert_eq!(tab.panels[&id].tail_title().as_deref(), Some("t"));
     // The test never closes the pane, so it removes the spool itself.
     std::fs::remove_file(&path)?;
     Ok(())
