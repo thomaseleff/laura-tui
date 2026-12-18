@@ -709,320 +709,6 @@ fn point(
     (x, y)
 }
 
-/// #190: in the web app, a keystroke or a click that leaves the shell with the keystrokes ends the
-/// wait, a keystroke or a click that sends Laura an action does not, and before `laura ready` the
-/// hint line dims `c` and `Shift+S`, with the reason on hover.
-#[cfg(unix)]
-#[test]
-fn the_web_app_ends_the_wait_and_dims_comment_before_ready() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    // B's shell rings the bell each time the test writes `bell`.
-    let b = WorkspaceB::start(
-        r#"printf %s "$LAURA_TAB" > tab; while :; do [ -e bell ] && rm bell && printf '\a'; sleep 0.05; done"#,
-    )?;
-    let ring = || std::fs::write(b.dir.path().join("bell"), "");
-    let id = open(&mut r, &b.url);
-    state_until(&mut r, &mut ws, "B loads", id, |v| {
-        v["title"].as_str().is_some_and(|t| t.starts_with("Laura"))
-    });
-    let file = b.dir.path().join("a.rs");
-    std::fs::write(&file, "fn main() {}\n")?;
-    // The highlight shows a chip in pane 1's header, which acts in the page alone.
-    b.drive(&["open", &file.to_string_lossy(), "--highlight", "1"])?;
-
-    let url = pane_of(&mut r, id)["path"]
-        .as_str()
-        .expect("a URL")
-        .to_string();
-    let mut tools = Tools::attach(&mut r, &url);
-    let mut eval = |r: &mut Rig, js: &str| {
-        tools.call(
-            r,
-            "Runtime.evaluate",
-            json!({"expression": js, "returnByValue": true}),
-        )["result"]["value"]
-            .clone()
-    };
-    let t0 = Instant::now();
-    // B's pane is narrow: the hint line keeps `c`, and drops `Shift+S` with the other groups.
-    let dimmed = "document.querySelector('#hint .off')?.textContent ?? ''";
-    while eval(&mut r, dimmed) != "ccomment" {
-        assert!(
-            t0.elapsed() < common::DEADLINE,
-            "{}",
-            eval(&mut r, "hint.textContent")
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
-    let shown = eval(
-        &mut r,
-        "document.querySelector('#hint .off').dispatchEvent(new MouseEvent('mouseover', {bubbles: true})), \
-         [document.querySelectorAll('#sbar .si').length, htip.hidden, htip.innerHTML]",
-    );
-    assert_eq!(
-        shown,
-        json!([
-            0,
-            false,
-            "Available after the agent runs <code>laura ready</code>"
-        ]),
-    );
-
-    /// The wait stays for 500 ms.
-    fn holds(r: &mut Rig, eval: &mut impl FnMut(&mut Rig, &str) -> Value, what: &str) {
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_millis(500) {
-            assert_eq!(eval(r, "layout.waiting"), true, "{what}");
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-    /// #200: the wait shows as the badged icon in B's browser tab, and the title has no `●`.
-    fn waiting(r: &mut Rig, eval: &mut impl FnMut(&mut Rig, &str) -> Value, what: &str, on: bool) {
-        let js = format!(
-            "document.querySelector('link[rel=icon]').href.startsWith('data:image/svg+xml') === {on} \
-             && document.title.startsWith('Laura · ')"
-        );
-        until(r, eval, &js, what);
-    }
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait", true);
-    // The page's CSP lets the browser load the badged icon.
-    eval(
-        &mut r,
-        "(() => { const i = new Image(); window.iconLoad = null; \
-         i.onload = () => iconLoad = true; i.onerror = () => iconLoad = false; \
-         i.src = document.querySelector('link[rel=icon]').href; })()",
-    );
-    until(
-        &mut r,
-        &mut eval,
-        "iconLoad !== null",
-        "the badged icon never loaded",
-    );
-    assert_eq!(
-        eval(&mut r, "iconLoad"),
-        true,
-        "the page's CSP blocks the badged icon"
-    );
-    assert_eq!(
-        eval(
-            &mut r,
-            "decodeURIComponent(document.querySelector('link[rel=icon]').href).includes('mask=\"url(#b)\"')"
-        ),
-        true,
-        "the badged icon has no ring cut around the dot"
-    );
-    // F12 while the pane selector keeps the keystrokes: the user has not reached the shell.
-    press_key(&mut ws, id, ("p", "KeyP", 80, 2, ""));
-    press(&mut ws, id, "F12", 123);
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('locked') && layout.modes.includes('selector')",
-        "no lock over the pane selector",
-    );
-    holds(
-        &mut r,
-        &mut eval,
-        "F12 over the pane selector ended the wait",
-    );
-    // The close gives the lock's keystrokes to the shell.
-    press(&mut ws, id, "Escape", 27);
-    waiting(
-        &mut r,
-        &mut eval,
-        "Esc out of the pane selector ends the wait",
-        false,
-    );
-    press(&mut ws, id, "F12", 123);
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait after the unlock", true);
-    press(&mut ws, id, "F12", 123);
-    waiting(&mut r, &mut eval, "F12 ends the wait", false);
-    // #230: the unlock gives the focus back to the file pane, where Esc moves it to the shell.
-    press(&mut ws, id, "F12", 123);
-    until(
-        &mut r,
-        &mut eval,
-        "layout.focus === 1",
-        "the unlock doesn't give the file pane its focus back",
-    );
-    press(&mut ws, id, "Escape", 27);
-    // The move to the shell ends a wait: ring the bell after B's server moved the focus (the
-    // layout comes from B's server) and the shell has the keystrokes.
-    until(
-        &mut r,
-        &mut eval,
-        "layout.focus === 0 && !!document.activeElement?.closest('#p0')",
-        "the shell has no focus",
-    );
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait again", true);
-    press(&mut ws, id, "PageUp", 33);
-    waiting(&mut r, &mut eval, "PageUp ends the wait", false);
-    // With no lock too: the open of the pane selector keeps the wait, the close ends the wait.
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait in the shell", true);
-    press_key(&mut ws, id, ("p", "KeyP", 80, 2, ""));
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('selector')",
-        "no pane selector",
-    );
-    holds(
-        &mut r,
-        &mut eval,
-        "the open of the pane selector ended the wait",
-    );
-    press(&mut ws, id, "Escape", 27);
-    waiting(
-        &mut r,
-        &mut eval,
-        "Esc out of the pane selector into the shell ends the wait",
-        false,
-    );
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait before the help", true);
-    press_key(&mut ws, id, ("h", "KeyH", 72, 2, ""));
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('help')",
-        "no help",
-    );
-    // The help leaves the focus in the shell, but keeps the keystrokes.
-    holds(&mut r, &mut eval, "the open of the help ended the wait");
-    press(&mut ws, id, "Escape", 27);
-    waiting(
-        &mut r,
-        &mut eval,
-        "Esc out of the help into the shell ends the wait",
-        false,
-    );
-
-    let centre = |sel: &str| {
-        format!(
-            "(b => [b.left + b.width / 2, b.top + b.height / 2])\
-             (document.querySelector('{sel}').getBoundingClientRect())"
-        )
-    };
-    // A modifier alone: the user may be leaving the browser, as with `Alt+Tab`.
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait before Control", true);
-    press_key(&mut ws, id, ("Control", "ControlLeft", 17, 2, ""));
-    holds(&mut r, &mut eval, "a modifier alone ended the wait");
-    let (x, y) = point(
-        &mut r,
-        &mut eval,
-        &centre("#p0 .term"),
-        "e.closest('#p0 .term')",
-    );
-    click(&mut ws, id, x, y);
-    waiting(
-        &mut r,
-        &mut eval,
-        "a click in the shell ends the wait",
-        false,
-    );
-    // The press comes before the click that opens the help.
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait before the help button", true);
-    let (x, y) = point(
-        &mut r,
-        &mut eval,
-        &centre("#helpbtn"),
-        "e.closest('#helpbtn')",
-    );
-    mouse(&mut ws, id, "down", x, y);
-    holds(
-        &mut r,
-        &mut eval,
-        "a press on the help button ended the wait",
-    );
-    mouse(&mut ws, id, "up", x, y);
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('help')",
-        "the help button opens the help",
-    );
-    holds(
-        &mut r,
-        &mut eval,
-        "the click on the help button ended the wait",
-    );
-    let (x, y) = point(&mut r, &mut eval, "[8, 8]", "e.id === 'veil'");
-    click(&mut ws, id, x, y);
-    waiting(
-        &mut r,
-        &mut eval,
-        "a click outside the help into the shell ends the wait",
-        false,
-    );
-    // A click outside the shell that sends no action keeps the wait, though the shell keeps the keystrokes.
-    ring()?;
-    waiting(
-        &mut r,
-        &mut eval,
-        "the wait before the highlight chip",
-        true,
-    );
-    let (x, y) = point(
-        &mut r,
-        &mut eval,
-        &centre("#p1 [data-act=highlight]"),
-        "e.closest('#p1 [data-act=highlight]')",
-    );
-    click(&mut ws, id, x, y);
-    holds(
-        &mut r,
-        &mut eval,
-        "a click on a file pane's highlight chip ended the wait",
-    );
-    assert_eq!(
-        eval(&mut r, "!!document.activeElement?.closest('#p0')"),
-        true,
-        "the click took the focus from the shell"
-    );
-    press(&mut ws, id, "PageDown", 34);
-    waiting(
-        &mut r,
-        &mut eval,
-        "PageDown in the shell ends the wait",
-        false,
-    );
-    // `Ctrl+`` sends Laura an action, and the focus moves after the reply.
-    ring()?;
-    waiting(&mut r, &mut eval, "the wait before Ctrl+`", true);
-    press_key(&mut ws, id, ("`", "Backquote", 192, 2, ""));
-    until(
-        &mut r,
-        &mut eval,
-        "layout.focus === 1",
-        "Ctrl+` moves to the file pane",
-    );
-    holds(&mut r, &mut eval, "Ctrl+` out of the shell ended the wait");
-    press(&mut ws, id, "Escape", 27);
-    waiting(
-        &mut r,
-        &mut eval,
-        "Esc back into the shell ends the wait",
-        false,
-    );
-
-    b.drive(&["ready"])?;
-    let t0 = Instant::now();
-    while eval(&mut r, dimmed) != "" {
-        assert!(t0.elapsed() < common::DEADLINE, "dimmed after laura ready");
-        thread::sleep(Duration::from_millis(50));
-    }
-    Ok(())
-}
-
 mod os {
     //! The tests of the browser's process tree and profile (`browser.rs` → the watcher on Unix; the
     //! Job Object and the profile's locked files on Windows), and of `laura --web` started end to
@@ -1030,6 +716,325 @@ mod os {
     //! and Windows too (#397).
 
     use super::*;
+
+    /// #190: in the web app, a keystroke or a click that leaves the shell with the keystrokes ends the
+    /// wait, a keystroke or a click that sends Laura an action does not, and before `laura ready` the
+    /// hint line dims `c` and `Shift+S`, with the reason on hover.
+    #[cfg(unix)]
+    #[test]
+    fn the_web_app_ends_the_wait_and_dims_comment_before_ready() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let (mut r, mut ws) = rig(path)?;
+        // B's shell rings the bell each time the test writes `bell`.
+        let b = WorkspaceB::start(
+            r#"printf %s "$LAURA_TAB" > tab; while :; do [ -e bell ] && rm bell && printf '\a'; sleep 0.05; done"#,
+        )?;
+        let ring = || std::fs::write(b.dir.path().join("bell"), "");
+        let id = open(&mut r, &b.url);
+        state_until(&mut r, &mut ws, "B loads", id, |v| {
+            v["title"].as_str().is_some_and(|t| t.starts_with("Laura"))
+        });
+        let file = b.dir.path().join("a.rs");
+        std::fs::write(&file, "fn main() {}\n")?;
+        // The highlight shows a chip in pane 1's header, which acts in the page alone.
+        b.drive(&["open", &file.to_string_lossy(), "--highlight", "1"])?;
+
+        let url = pane_of(&mut r, id)["path"]
+            .as_str()
+            .expect("a URL")
+            .to_string();
+        let mut tools = Tools::attach(&mut r, &url);
+        let mut eval = |r: &mut Rig, js: &str| {
+            tools.call(
+                r,
+                "Runtime.evaluate",
+                json!({"expression": js, "returnByValue": true}),
+            )["result"]["value"]
+                .clone()
+        };
+        let t0 = Instant::now();
+        // B's pane is narrow: the hint line keeps `c`, and drops `Shift+S` with the other groups.
+        let dimmed = "document.querySelector('#hint .off')?.textContent ?? ''";
+        while eval(&mut r, dimmed) != "ccomment" {
+            assert!(
+                t0.elapsed() < common::DEADLINE,
+                "{}",
+                eval(&mut r, "hint.textContent")
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+        let shown = eval(
+            &mut r,
+            "document.querySelector('#hint .off').dispatchEvent(new MouseEvent('mouseover', {bubbles: true})), \
+         [document.querySelectorAll('#sbar .si').length, htip.hidden, htip.innerHTML]",
+        );
+        assert_eq!(
+            shown,
+            json!([
+                0,
+                false,
+                "Available after the agent runs <code>laura ready</code>"
+            ]),
+        );
+
+        /// The wait stays for 500 ms.
+        fn holds(r: &mut Rig, eval: &mut impl FnMut(&mut Rig, &str) -> Value, what: &str) {
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_millis(500) {
+                assert_eq!(eval(r, "layout.waiting"), true, "{what}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        /// #200: the wait shows as the badged icon in B's browser tab, and the title has no `●`.
+        fn waiting(
+            r: &mut Rig,
+            eval: &mut impl FnMut(&mut Rig, &str) -> Value,
+            what: &str,
+            on: bool,
+        ) {
+            let js = format!(
+                "document.querySelector('link[rel=icon]').href.startsWith('data:image/svg+xml') === {on} \
+             && document.title.startsWith('Laura · ')"
+            );
+            until(r, eval, &js, what);
+        }
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait", true);
+        // The page's CSP lets the browser load the badged icon.
+        eval(
+            &mut r,
+            "(() => { const i = new Image(); window.iconLoad = null; \
+         i.onload = () => iconLoad = true; i.onerror = () => iconLoad = false; \
+         i.src = document.querySelector('link[rel=icon]').href; })()",
+        );
+        until(
+            &mut r,
+            &mut eval,
+            "iconLoad !== null",
+            "the badged icon never loaded",
+        );
+        assert_eq!(
+            eval(&mut r, "iconLoad"),
+            true,
+            "the page's CSP blocks the badged icon"
+        );
+        assert_eq!(
+            eval(
+                &mut r,
+                "decodeURIComponent(document.querySelector('link[rel=icon]').href).includes('mask=\"url(#b)\"')"
+            ),
+            true,
+            "the badged icon has no ring cut around the dot"
+        );
+        // F12 while the pane selector keeps the keystrokes: the user has not reached the shell.
+        press_key(&mut ws, id, ("p", "KeyP", 80, 2, ""));
+        press(&mut ws, id, "F12", 123);
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('locked') && layout.modes.includes('selector')",
+            "no lock over the pane selector",
+        );
+        holds(
+            &mut r,
+            &mut eval,
+            "F12 over the pane selector ended the wait",
+        );
+        // The close gives the lock's keystrokes to the shell.
+        press(&mut ws, id, "Escape", 27);
+        waiting(
+            &mut r,
+            &mut eval,
+            "Esc out of the pane selector ends the wait",
+            false,
+        );
+        press(&mut ws, id, "F12", 123);
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait after the unlock", true);
+        press(&mut ws, id, "F12", 123);
+        waiting(&mut r, &mut eval, "F12 ends the wait", false);
+        // #230: the unlock gives the focus back to the file pane, where Esc moves it to the shell.
+        press(&mut ws, id, "F12", 123);
+        until(
+            &mut r,
+            &mut eval,
+            "layout.focus === 1",
+            "the unlock doesn't give the file pane its focus back",
+        );
+        press(&mut ws, id, "Escape", 27);
+        // The move to the shell ends a wait: ring the bell after B's server moved the focus (the
+        // layout comes from B's server) and the shell has the keystrokes.
+        until(
+            &mut r,
+            &mut eval,
+            "layout.focus === 0 && !!document.activeElement?.closest('#p0')",
+            "the shell has no focus",
+        );
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait again", true);
+        press(&mut ws, id, "PageUp", 33);
+        waiting(&mut r, &mut eval, "PageUp ends the wait", false);
+        // With no lock too: the open of the pane selector keeps the wait, the close ends the wait.
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait in the shell", true);
+        press_key(&mut ws, id, ("p", "KeyP", 80, 2, ""));
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('selector')",
+            "no pane selector",
+        );
+        holds(
+            &mut r,
+            &mut eval,
+            "the open of the pane selector ended the wait",
+        );
+        press(&mut ws, id, "Escape", 27);
+        waiting(
+            &mut r,
+            &mut eval,
+            "Esc out of the pane selector into the shell ends the wait",
+            false,
+        );
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait before the help", true);
+        press_key(&mut ws, id, ("h", "KeyH", 72, 2, ""));
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('help')",
+            "no help",
+        );
+        // The help leaves the focus in the shell, but keeps the keystrokes.
+        holds(&mut r, &mut eval, "the open of the help ended the wait");
+        press(&mut ws, id, "Escape", 27);
+        waiting(
+            &mut r,
+            &mut eval,
+            "Esc out of the help into the shell ends the wait",
+            false,
+        );
+
+        let centre = |sel: &str| {
+            format!(
+                "(b => [b.left + b.width / 2, b.top + b.height / 2])\
+             (document.querySelector('{sel}').getBoundingClientRect())"
+            )
+        };
+        // A modifier alone: the user may be leaving the browser, as with `Alt+Tab`.
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait before Control", true);
+        press_key(&mut ws, id, ("Control", "ControlLeft", 17, 2, ""));
+        holds(&mut r, &mut eval, "a modifier alone ended the wait");
+        let (x, y) = point(
+            &mut r,
+            &mut eval,
+            &centre("#p0 .term"),
+            "e.closest('#p0 .term')",
+        );
+        click(&mut ws, id, x, y);
+        waiting(
+            &mut r,
+            &mut eval,
+            "a click in the shell ends the wait",
+            false,
+        );
+        // The press comes before the click that opens the help.
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait before the help button", true);
+        let (x, y) = point(
+            &mut r,
+            &mut eval,
+            &centre("#helpbtn"),
+            "e.closest('#helpbtn')",
+        );
+        mouse(&mut ws, id, "down", x, y);
+        holds(
+            &mut r,
+            &mut eval,
+            "a press on the help button ended the wait",
+        );
+        mouse(&mut ws, id, "up", x, y);
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('help')",
+            "the help button opens the help",
+        );
+        holds(
+            &mut r,
+            &mut eval,
+            "the click on the help button ended the wait",
+        );
+        let (x, y) = point(&mut r, &mut eval, "[8, 8]", "e.id === 'veil'");
+        click(&mut ws, id, x, y);
+        waiting(
+            &mut r,
+            &mut eval,
+            "a click outside the help into the shell ends the wait",
+            false,
+        );
+        // A click outside the shell that sends no action keeps the wait, though the shell keeps the keystrokes.
+        ring()?;
+        waiting(
+            &mut r,
+            &mut eval,
+            "the wait before the highlight chip",
+            true,
+        );
+        let (x, y) = point(
+            &mut r,
+            &mut eval,
+            &centre("#p1 [data-act=highlight]"),
+            "e.closest('#p1 [data-act=highlight]')",
+        );
+        click(&mut ws, id, x, y);
+        holds(
+            &mut r,
+            &mut eval,
+            "a click on a file pane's highlight chip ended the wait",
+        );
+        assert_eq!(
+            eval(&mut r, "!!document.activeElement?.closest('#p0')"),
+            true,
+            "the click took the focus from the shell"
+        );
+        press(&mut ws, id, "PageDown", 34);
+        waiting(
+            &mut r,
+            &mut eval,
+            "PageDown in the shell ends the wait",
+            false,
+        );
+        // `Ctrl+`` sends Laura an action, and the focus moves after the reply.
+        ring()?;
+        waiting(&mut r, &mut eval, "the wait before Ctrl+`", true);
+        press_key(&mut ws, id, ("`", "Backquote", 192, 2, ""));
+        until(
+            &mut r,
+            &mut eval,
+            "layout.focus === 1",
+            "Ctrl+` moves to the file pane",
+        );
+        holds(&mut r, &mut eval, "Ctrl+` out of the shell ended the wait");
+        press(&mut ws, id, "Escape", 27);
+        waiting(
+            &mut r,
+            &mut eval,
+            "Esc back into the shell ends the wait",
+            false,
+        );
+
+        b.drive(&["ready"])?;
+        let t0 = Instant::now();
+        while eval(&mut r, dimmed) != "" {
+            assert!(t0.elapsed() < common::DEADLINE, "dimmed after laura ready");
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(())
+    }
 
     /// #193: a file path in the shell is a link from the start of its word, also through route folders
     /// such as `[slug]`; a path in a URL or a path that wraps is not, and a click on
