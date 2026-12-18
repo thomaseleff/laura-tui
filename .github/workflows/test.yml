@@ -61,8 +61,8 @@ jobs:
         if: matrix.tests.name == 'app' || matrix.tests.name == 'os'
         shell: bash
         env:
-          # One version on each OS, from GitHub's releases: Chocolatey's outages passed this step
-          # without `nvim`, and Homebrew's upgrade to 0.13 changed the version under the tests (#386).
+          # One version on each OS, from GitHub's releases: a package manager can install no `nvim`
+          # in an outage, or a new version under the tests (#386).
           NVIM: v0.13.0
         run: |
           case "$RUNNER_OS" in
