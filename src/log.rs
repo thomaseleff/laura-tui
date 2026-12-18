@@ -1,8 +1,8 @@
 //! Laura's log (#313): with `LAURA_LOG` set, Laura writes its events at each socket and process
 //! boundary to `laura-<pid>.log`, in `LAURA_LOG_DIR` or else in Laura's folder's `logs`. Laura
 //! never writes the log to stderr, so the TUI's screen and the CLI's output stay as they are. With
-//! no `LAURA_LOG`, Laura logs nothing and creates no folder. `docs/cli.md#logs` says what each
-//! level holds.
+//! no `LAURA_LOG`, Laura logs nothing and creates no folder. `laura hook` writes its file only when
+//! `LAURA_LOG` names `laura::hook`. `docs/cli.md#logs` says what each level holds.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -19,12 +19,16 @@ pub(crate) fn dir() -> Option<PathBuf> {
     Some(dir.map_or_else(|| crate::platform::data_dir().join("logs"), PathBuf::from))
 }
 
-/// Start Laura's log, when `LAURA_LOG` is set. A log that Laura can't start prints one line on
-/// stderr, and Laura goes on.
-pub fn init() {
+/// Start Laura's log, when `LAURA_LOG` is set and, with `only`, names that target. A log that
+/// Laura can't start prints one line on stderr, and Laura goes on.
+pub fn init(only: Option<&str>) {
     let Some(dir) = dir() else {
         return;
     };
+    // Before `filter`, so a process that stays quiet prints no line for a bad filter either.
+    if only.is_some_and(|t| !names(&std::env::var("LAURA_LOG").unwrap_or_default(), t)) {
+        return;
+    }
     if let Err(e) = start(&dir) {
         eprintln!("laura: no log in {}: {e:#}", dir.display());
     }
@@ -105,6 +109,19 @@ fn filter(value: &str) -> Result<EnvFilter> {
         }
     }
     Ok(EnvFilter::try_new(value)?)
+}
+
+/// Whether a directive in `value` turns on `target`: the directive's target is `target` exactly,
+/// and its level is one that `tracing` reads and isn't off (`off`, `OFF`, `0`). A bare target reads
+/// as on, as `EnvFilter` takes it at every level.
+fn names(value: &str, target: &str) -> bool {
+    value.split(',').map(str::trim).any(|d| {
+        let (t, level) = d.split_once('=').unwrap_or((d, ""));
+        t == target
+            && level
+                .parse::<tracing::level_filters::LevelFilter>()
+                .is_ok_and(|l| l != tracing::level_filters::LevelFilter::OFF)
+    })
 }
 
 fn start(dir: &Path) -> Result<()> {

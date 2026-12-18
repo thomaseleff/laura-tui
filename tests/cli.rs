@@ -502,6 +502,52 @@ fn the_log_holds_no_say_text() -> Result<()> {
     Ok(())
 }
 
+/// Claude Code runs `laura hook` at each tool use, so the hook writes no file of its own unless
+/// `LAURA_LOG` names `laura::hook`, and prints nothing for a bad filter (#337).
+#[test]
+fn laura_hook_writes_no_log_file() -> Result<()> {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = tmp.path().join("logs");
+    for filter in ["debug", "laura::hook=off", "laura::hook=0", "verbose"] {
+        Command::cargo_bin("laura")?
+            .arg("hook")
+            .env_remove("LAURA_TAB")
+            .env("LAURA_LOG", filter)
+            .env("LAURA_LOG_DIR", &logs)
+            .write_stdin("{}")
+            .assert()
+            .success()
+            .stdout("")
+            .stderr("");
+    }
+    assert!(!logs.exists(), "{logs:?}");
+    Ok(())
+}
+
+#[test]
+fn laura_hook_logs_when_the_filter_names_it() -> Result<()> {
+    let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    Command::cargo_bin("laura")?
+        .arg("hook")
+        .env_remove("LAURA_TAB")
+        .env("LAURA_LOG", "laura::hook=debug")
+        .env("LAURA_LOG_DIR", logs.path())
+        .write_stdin("{}")
+        .assert()
+        .success()
+        .stdout("");
+    let files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+    assert_eq!(files.len(), 1, "{files:?}");
+    let log = std::fs::read_to_string(files[0].path())?;
+    // `start` opens the file before any event, so the line, not the file, shows the target.
+    assert!(
+        log.lines()
+            .any(|l| l.contains("laura::hook") && l.contains("a hook outside a workspace")),
+        "{log}"
+    );
+    Ok(())
+}
+
 #[test]
 fn laura_log_holds_no_markdown_link() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
