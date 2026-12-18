@@ -818,6 +818,7 @@ impl Tab {
             root,
         });
         self.journal = Some(journal);
+        self.hook_session = Some(session);
         if title.is_some() {
             self.title = title;
         }

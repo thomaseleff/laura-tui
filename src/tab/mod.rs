@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::browser::{self, Browser, Page};
 use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, is_runtime_temp, session_path};
+use crate::journal::{Event, Journal, is_runtime_temp};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
 use crate::panel::{self, Panel, bracketed_paste};
 use crate::platform::runtime_dir;
@@ -459,6 +459,8 @@ pub struct Tab {
     wait: wait::Wait,
     /// The agent's turn, from the agent CLI's hooks (`turn.rs`).
     turn: turn::Turn,
+    /// The agent CLI's session whose hooks move the turn: the latest `ready`'s.
+    hook_session: Option<String>,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -544,6 +546,7 @@ impl Tab {
             title: None,
             wait: wait::Wait::default(),
             turn: turn::Turn::default(),
+            hook_session: None,
             history: history::History::default(),
             shell_size: None,
             docked: false,
@@ -667,12 +670,7 @@ impl Tab {
     /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
     /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
     pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
-        let ours = self
-            .journal
-            .as_ref()
-            .zip(session)
-            .is_some_and(|(j, s)| j.path() == session_path(s));
-        if ours {
+        if session.is_some() && session == self.hook_session.as_deref() {
             self.turn.hook(event, call);
         }
     }
