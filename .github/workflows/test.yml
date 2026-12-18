@@ -22,7 +22,7 @@ env:
     | binary(=diff_gutter) | binary(=diff_view) | binary(=rendered)
     | binary(=review_guard) | binary(=arrange) | binary(=tabs) | binary(=scroll)
     | binary(=hscroll) | binary(=highlight) | binary(=tree) | binary(=review)
-    | binary(=overflow) | binary(=comment_author) | binary(=journal_query) | binary(=view)
+    | binary(=overflow) | binary(=comment_author) | binary(=view)
 
 jobs:
   test:
