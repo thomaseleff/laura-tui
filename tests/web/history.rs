@@ -494,6 +494,12 @@ fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     type_in(&mut ws, 0, b"x")?;
     let typed = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
     assert_eq!(typed["said"], true, "{typed}");
+    // `Alt+Enter` is the agent CLI's new line, not a send. The minimize after it brings a layout
+    // frame that Laura builds after the write.
+    type_in(&mut ws, 0, b"\x1b\r")?;
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    let newline = layout_when(&mut rig, &mut ws, "new line", |l| l["drawer_open"] == false);
+    assert_eq!(newline["said"], true, "{newline}");
     type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
     rig.drive(&["say", "again"]);

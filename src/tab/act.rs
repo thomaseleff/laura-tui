@@ -46,10 +46,10 @@ fn only_hover(mut b: &[u8]) -> bool {
     true
 }
 
-/// Whether a write to the shell sends a message to the agent: it ends in `Enter`. A keystroke or a
-/// paste only edits the agent CLI's input (#383).
+/// Whether a write to the shell sends a message to the agent: it ends in `Enter`. A keystroke, a
+/// paste or `Alt+Enter` (`ESC CR`, the agent CLI's new line) only edits the agent CLI's input (#383).
 fn sends(bytes: &[u8]) -> bool {
-    bytes.ends_with(b"\r")
+    bytes.ends_with(b"\r") && !bytes.ends_with(b"\x1b\r")
 }
 
 impl Tab {
