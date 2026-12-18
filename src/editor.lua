@@ -73,9 +73,9 @@ vim.api.nvim_create_autocmd('BufReadPost', {
     end
   end,
 })
--- Laura refuses to close the pane while this file exists; see Tab::edits_guard. OptionSet
--- `modified` catches an edit and an undo, BufWritePost `:w` and BufReadPost `:e!`; a buffer being
--- deleted doesn't count.
+-- Laura refuses to close the pane while this file exists; see Tab::edits_guard. BufModifiedSet
+-- (before Neovim 0.13) or OptionSet `modified` (0.13) catches an edit and an undo, BufWritePost
+-- `:w` and BufReadPost `:e!`; a buffer being deleted doesn't count.
 local dirty = vim.env.LAURA_DIRTY
 local function sync(ev)
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
