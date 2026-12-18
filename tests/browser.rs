@@ -418,27 +418,6 @@ fn a_still_page_sends_no_frames() -> Result<()> {
 }
 
 #[test]
-fn closing_the_workspace_ends_the_browser() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let id = open(&mut r, &serve());
-    next_frame(&mut r, &mut ws, id);
-    let b = r.tab.browser.as_ref().expect("Laura's browser");
-    let (profile, port) = (b.profile().to_path_buf(), b.port);
-    assert!(profile.exists());
-    drop(ws);
-    drop(r);
-    assert!(!profile.exists(), "{} stays", profile.display());
-    assert!(
-        TcpStream::connect(("127.0.0.1", port)).is_err(),
-        "Laura's browser still listens"
-    );
-    Ok(())
-}
-
-#[test]
 fn a_page_that_denies_framing_shows() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
@@ -699,30 +678,6 @@ impl WorkspaceB {
         );
         Ok(())
     }
-}
-
-/// The client paints the browser tab: the folder name, then the session label after `ready --title`.
-#[cfg(unix)]
-#[test]
-fn the_browser_tab_shows_the_session_label() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let b = WorkspaceB::start(r#"printf %s "$LAURA_TAB" > tab; exec sleep 60"#)?;
-    let id = open(&mut r, &b.url);
-    // macOS: the temp folder is a link into /private/var.
-    let folder = b.dir.path().canonicalize()?;
-    let folder = folder.file_name().expect("a name").to_string_lossy();
-    let want = format!("Laura · {folder}");
-    state_until(&mut r, &mut ws, "the folder name", id, |v| {
-        v["title"] == want.as_str()
-    });
-    b.drive(&["ready", "--title", "flat elevation profile"])?;
-    state_until(&mut r, &mut ws, "the session label", id, |v| {
-        v["title"] == "Laura · flat elevation profile"
-    });
-    Ok(())
 }
 
 /// #193: a file path in the shell is a link from the start of its word, also through route folders
@@ -1178,337 +1133,17 @@ fn the_web_app_ends_the_wait_and_dims_comment_before_ready() -> Result<()> {
     Ok(())
 }
 
-/// #212: a drag of the drawer's grip sets the drawer's height, and Laura saves the height in B's
-/// `~/.laura/settings.json`. The shell resizes once, on release. The drawer keeps 5 rows of the
-/// shell, a drag ends on any loss of the pointer capture, and a double-click resets the height.
-#[cfg(unix)]
-#[test]
-fn the_drawers_grip_sets_the_height_and_keeps_5_rows() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let b = WorkspaceB::start(r#"printf %s "$LAURA_TAB" > tab; while :; do sleep 1; done"#)?;
-    let id = open(&mut r, &b.url);
-    state_until(&mut r, &mut ws, "B loads", id, |v| {
-        v["title"].as_str().is_some_and(|t| t.starts_with("Laura"))
-    });
-    let file = b.dir.path().join("a.rs");
-    std::fs::write(&file, "fn main() {}\n")?;
-    b.drive(&["open", &file.to_string_lossy()])?;
-    b.drive(&["focus", "0"])?;
-    let url = pane_of(&mut r, id)["path"]
-        .as_str()
-        .expect("a URL")
-        .to_string();
-    let mut tools = Tools::attach(&mut r, &url);
-    let mut eval = |r: &mut Rig, js: &str| {
-        tools.call(
-            r,
-            "Runtime.evaluate",
-            json!({"expression": js, "returnByValue": true}),
-        )["result"]["value"]
-            .clone()
-    };
-    let settings = b.home.path().join(".laura/settings.json");
-    let drawer = || {
-        std::fs::read_to_string(&settings)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .map_or(Value::Null, |v| v["drawer"].clone())
-    };
-    // Poll B's saved `drawer` until it is `want`. Each poll pumps A, which forwards the events.
-    fn saved(
-        r: &mut Rig,
-        eval: &mut impl FnMut(&mut Rig, &str) -> Value,
-        drawer: impl Fn() -> Value,
-        want: Value,
-        what: &str,
-    ) {
-        let t0 = Instant::now();
-        while drawer() != want {
-            assert!(
-                t0.elapsed() < common::DEADLINE,
-                "{what}: drawer {}",
-                drawer()
-            );
-            eval(r, "0");
-            thread::sleep(Duration::from_millis(50));
-        }
-    }
-    let held_move = |ws: &mut Ws, x: f64, y: f64| {
-        send(
-            ws,
-            json!({"act": "browser_mouse", "pane": id, "kind": "move", "x": x, "y": y, "buttons": 1}),
-        );
-    };
-    let grip = "e.closest('#p0 .grip')";
-    let centre = "(b => [b.left + b.width / 2, b.top + b.height / 2])\
-                  (document.querySelector('#p0 .grip').getBoundingClientRect())";
-    until(
-        &mut r,
-        &mut eval,
-        "document.getElementById('p0').classList.contains('open') && !!terms.get(0)?.rows",
-        "the drawer never opened",
-    );
-
-    // The drag shows the height, and the shell resizes only on release.
-    let rows = eval(&mut r, "terms.get(0).rows");
-    let (x, y) = point(&mut r, &mut eval, centre, grip);
-    mouse(&mut ws, id, "down", x, y);
-    held_move(&mut ws, x, y - 120.0);
-    until(
-        &mut r,
-        &mut eval,
-        "document.querySelector('#p0 .grip').dataset.tip.startsWith('Drawer · ')",
-        "the drag shows no height",
-    );
-    let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_millis(300) {
-        assert_eq!(
-            eval(&mut r, "terms.get(0).rows"),
-            rows,
-            "the shell resized during the drag"
-        );
-        thread::sleep(Duration::from_millis(50));
-    }
-    mouse(&mut ws, id, "up", x, y - 120.0);
-    let shown = eval(
-        &mut r,
-        "parseInt(document.getElementById('ws').style.getPropertyValue('--drawer'))",
-    );
-    saved(&mut r, &mut eval, drawer, shown, "the drag saved no height");
-    // The shell keeps the keystrokes after a drag.
-    until(
-        &mut r,
-        &mut eval,
-        "!!document.activeElement?.closest('#p0 .term')",
-        "the drag took the focus from the shell",
-    );
-    until(
-        &mut r,
-        &mut eval,
-        &format!("terms.get(0).rows !== {rows}"),
-        "the shell never fit the new height",
-    );
-
-    // At the bottom of the page, the drawer keeps 5 rows, and no row is cut off.
-    let (x, y) = point(&mut r, &mut eval, centre, grip);
-    mouse(&mut ws, id, "down", x, y);
-    let bottom = eval(&mut r, "innerHeight - 1").as_f64().expect("a height");
-    held_move(&mut ws, x, bottom);
-    until(&mut r, &mut eval, "ui.resizing", "no drag to the bottom");
-    mouse(&mut ws, id, "up", x, bottom);
-    // The lowest height that the window allows, which a screen reader hears.
-    let least = eval(
-        &mut r,
-        "+document.querySelector('#p0 .grip').getAttribute('aria-valuemin')",
-    );
-    // B's page is short: the 5 rows need more than 20%.
-    assert!(least.as_u64().is_some_and(|l| l > 20), "{least}");
-    saved(
-        &mut r,
-        &mut eval,
-        drawer,
-        least.clone(),
-        "the drag to the bottom",
-    );
-    until(
-        &mut r,
-        &mut eval,
-        "(() => { const s = document.querySelector('#p0 .xterm-screen').getBoundingClientRect(), \
-         t = document.querySelector('#p0 .term').getBoundingClientRect(); \
-         return !ui.resizing && terms.get(0).rows >= 5 && s.bottom <= t.bottom; })()",
-        "the drawer cuts off a row of the shell",
-    );
-    // A screen reader hears the height that the drawer shows; `↑` on the grip steps from the
-    // shown height.
-    let aria = |k: &str| format!("document.querySelector('#p0 .grip').getAttribute('{k}')");
-    assert_eq!(eval(&mut r, &aria("aria-valuenow")), least.to_string());
-    eval(&mut r, "act({act: 'drawer_height', percent: 20})");
-    saved(
-        &mut r,
-        &mut eval,
-        drawer,
-        json!(20),
-        "a height under the 5 rows",
-    );
-    until(
-        &mut r,
-        &mut eval,
-        &format!(
-            "document.getElementById('ws').style.getPropertyValue('--drawer') === '20%' && {} === '{least}'",
-            aria("aria-valuenow")
-        ),
-        "the grip tells a height that the drawer doesn't show",
-    );
-    eval(&mut r, "document.querySelector('#p0 .grip').focus()");
-    press(&mut ws, id, "ArrowUp", 38);
-    let up = json!(least.as_u64().expect("a height") + 5);
-    saved(
-        &mut r,
-        &mut eval,
-        drawer,
-        up,
-        "↑ on the grip under the 5 rows",
-    );
-    eval(&mut r, "terms.get(0).focus()");
-
-    // Any loss of the capture ends the drag.
-    let (x, y) = point(&mut r, &mut eval, centre, grip);
-    mouse(&mut ws, id, "down", x, y);
-    held_move(&mut ws, x, y - 40.0);
-    until(&mut r, &mut eval, "ui.resizing", "no drag");
-    eval(
-        &mut r,
-        "document.querySelector('#p0 .grip').dispatchEvent(new PointerEvent('lostpointercapture'))",
-    );
-    until(&mut r, &mut eval, "!ui.resizing", "the drag never ended");
-    mouse(&mut ws, id, "up", x, y - 40.0);
-
-    // A double-click goes back to the default height.
-    let (x, y) = point(&mut r, &mut eval, centre, grip);
-    for clicks in [1, 2] {
-        for kind in ["down", "up"] {
-            send(
-                &mut ws,
-                json!({"act": "browser_mouse", "pane": id, "kind": kind, "x": x, "y": y,
-                       "button": 0, "buttons": u8::from(kind == "down"), "clicks": clicks}),
-            );
-        }
-    }
-    saved(
-        &mut r,
-        &mut eval,
-        drawer,
-        Value::Null,
-        "the double-click kept the height",
-    );
-    until(
-        &mut r,
-        &mut eval,
-        "document.getElementById('ws').style.getPropertyValue('--drawer') === '54%'",
-        "the double-click shows no default height",
-    );
-
-    // In the shell, Ctrl+Shift+↑ ↓ change the height by 5%.
-    until(
-        &mut r,
-        &mut eval,
-        "!!document.activeElement?.closest('#p0 .term')",
-        "the shell has no focus",
-    );
-    press_key(&mut ws, id, ("ArrowUp", "ArrowUp", 38, 10, ""));
-    saved(&mut r, &mut eval, drawer, json!(59), "Ctrl+Shift+↑");
-    press_key(&mut ws, id, ("ArrowDown", "ArrowDown", 40, 10, ""));
-    saved(&mut r, &mut eval, drawer, json!(54), "Ctrl+Shift+↓");
-    // Under the lock, the shell gets them.
-    press(&mut ws, id, "F12", 123);
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('locked')",
-        "no lock",
-    );
-    press_key(&mut ws, id, ("ArrowUp", "ArrowUp", 38, 10, ""));
-    let t0 = Instant::now();
-    while t0.elapsed() < Duration::from_millis(300) {
-        eval(&mut r, "0");
-        assert_eq!(drawer(), json!(54), "Ctrl+Shift+↑ under the lock");
-        thread::sleep(Duration::from_millis(50));
-    }
-    press(&mut ws, id, "F12", 123);
-    // Laura's reply gives the shell the focus back, so the grip takes the focus after it.
-    until(
-        &mut r,
-        &mut eval,
-        "!layout.modes.includes('locked') && !!document.activeElement?.closest('#p0 .term')",
-        "the lock stays",
-    );
-
-    // The focused grip: ↑ ↓ step the height, and Home resets it.
-    eval(&mut r, "document.querySelector('#p0 .grip').focus()");
-    press(&mut ws, id, "ArrowUp", 38);
-    saved(&mut r, &mut eval, drawer, json!(59), "↑ on the grip");
-    until(
-        &mut r,
-        &mut eval,
-        "document.querySelector('#p0 .grip').getAttribute('aria-valuenow') === '59'",
-        "the grip tells no height",
-    );
-    press(&mut ws, id, "Home", 36);
-    saved(&mut r, &mut eval, drawer, Value::Null, "Home on the grip");
-    until(
-        &mut r,
-        &mut eval,
-        "document.getElementById('ws').style.getPropertyValue('--drawer') === '54%'",
-        "Home shows no default height",
-    );
-
-    // The quit confirmation and the help take the grip's keystrokes first.
-    let unchanged = |r: &mut Rig, eval: &mut dyn FnMut(&mut Rig, &str) -> Value, what: &str| {
-        let t0 = Instant::now();
-        while t0.elapsed() < Duration::from_millis(300) {
-            assert_eq!(
-                eval(
-                    r,
-                    "document.getElementById('ws').style.getPropertyValue('--drawer')"
-                ),
-                json!("54%"),
-                "{what}"
-            );
-            assert_eq!(drawer(), Value::Null, "{what}");
-            thread::sleep(Duration::from_millis(50));
-        }
-    };
-    press_key(&mut ws, id, ("q", "KeyQ", 81, 2, ""));
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('quit')",
-        "Ctrl+Q asks nothing",
-    );
-    press(&mut ws, id, "ArrowUp", 38);
-    until(
-        &mut r,
-        &mut eval,
-        "!layout.modes.includes('quit')",
-        "↑ kept the quit confirmation",
-    );
-    unchanged(&mut r, &mut eval, "↑ after Ctrl+Q");
-    eval(&mut r, "document.querySelector('#p0 .grip').focus()");
-    press_key(&mut ws, id, ("h", "KeyH", 72, 2, ""));
-    until(
-        &mut r,
-        &mut eval,
-        "layout.modes.includes('help')",
-        "Ctrl+H shows no help",
-    );
-    press(&mut ws, id, "ArrowUp", 38);
-    until(
-        &mut r,
-        &mut eval,
-        "!layout.modes.includes('help')",
-        "↑ kept the help",
-    );
-    unchanged(&mut r, &mut eval, "↑ after Ctrl+H");
-    // The grip still steps the height after them.
-    eval(&mut r, "document.querySelector('#p0 .grip').focus()");
-    press(&mut ws, id, "ArrowUp", 38);
-    saved(&mut r, &mut eval, drawer, json!(59), "↑ on the grip again");
-    Ok(())
-}
-
-// Unix only: the test reads the process tree with `ps` and kills Laura's process group.
-#[cfg(unix)]
 mod os {
-    //! The test whose subject is the process tree (`browser.rs` → the watcher, with a Linux and a
-    //! macOS branch): a pull request runs it on macOS too (#397).
+    //! The tests of the browser's process tree and profile (`browser.rs` → the watcher on Unix; the
+    //! Job Object and the profile's locked files on Windows), and of `laura --web` started end to
+    //! end with its own `HOME`: a pull request runs them on macOS and Windows too (#397).
 
     use super::*;
 
     /// #158: a real Chrome's helpers (zygote, GPU, renderers) stay where the watcher's kill reaches
     /// them, so a killed Laura leaves no Chrome process and no profile behind.
+    // Unix only: the test reads the process tree with `ps` and kills Laura's process group.
+    #[cfg(unix)]
     #[test]
     fn a_killed_laura_closes_real_chrome_and_its_helpers() -> Result<()> {
         use std::os::unix::process::CommandExt;
@@ -1617,6 +1252,372 @@ mod os {
         }
         thread::sleep(Duration::from_millis(500));
         assert!(!profile.exists(), "a helper wrote the profile again");
+        Ok(())
+    }
+
+    #[test]
+    fn closing_the_workspace_ends_the_browser() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let (mut r, mut ws) = rig(path)?;
+        let id = open(&mut r, &serve());
+        next_frame(&mut r, &mut ws, id);
+        let b = r.tab.browser.as_ref().expect("Laura's browser");
+        let (profile, port) = (b.profile().to_path_buf(), b.port);
+        assert!(profile.exists());
+        drop(ws);
+        drop(r);
+        assert!(!profile.exists(), "{} stays", profile.display());
+        assert!(
+            TcpStream::connect(("127.0.0.1", port)).is_err(),
+            "Laura's browser still listens"
+        );
+        Ok(())
+    }
+
+    /// The client paints the browser tab: the folder name, then the session label after `ready --title`.
+    #[cfg(unix)]
+    #[test]
+    fn the_browser_tab_shows_the_session_label() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let (mut r, mut ws) = rig(path)?;
+        let b = WorkspaceB::start(r#"printf %s "$LAURA_TAB" > tab; exec sleep 60"#)?;
+        let id = open(&mut r, &b.url);
+        // macOS: the temp folder is a link into /private/var.
+        let folder = b.dir.path().canonicalize()?;
+        let folder = folder.file_name().expect("a name").to_string_lossy();
+        let want = format!("Laura · {folder}");
+        state_until(&mut r, &mut ws, "the folder name", id, |v| {
+            v["title"] == want.as_str()
+        });
+        b.drive(&["ready", "--title", "flat elevation profile"])?;
+        state_until(&mut r, &mut ws, "the session label", id, |v| {
+            v["title"] == "Laura · flat elevation profile"
+        });
+        Ok(())
+    }
+
+    /// #212: a drag of the drawer's grip sets the drawer's height, and Laura saves the height in B's
+    /// `~/.laura/settings.json`. The shell resizes once, on release. The drawer keeps 5 rows of the
+    /// shell, a drag ends on any loss of the pointer capture, and a double-click resets the height.
+    #[cfg(unix)]
+    #[test]
+    fn the_drawers_grip_sets_the_height_and_keeps_5_rows() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let (mut r, mut ws) = rig(path)?;
+        let b = WorkspaceB::start(r#"printf %s "$LAURA_TAB" > tab; while :; do sleep 1; done"#)?;
+        let id = open(&mut r, &b.url);
+        state_until(&mut r, &mut ws, "B loads", id, |v| {
+            v["title"].as_str().is_some_and(|t| t.starts_with("Laura"))
+        });
+        let file = b.dir.path().join("a.rs");
+        std::fs::write(&file, "fn main() {}\n")?;
+        b.drive(&["open", &file.to_string_lossy()])?;
+        b.drive(&["focus", "0"])?;
+        let url = pane_of(&mut r, id)["path"]
+            .as_str()
+            .expect("a URL")
+            .to_string();
+        let mut tools = Tools::attach(&mut r, &url);
+        let mut eval = |r: &mut Rig, js: &str| {
+            tools.call(
+                r,
+                "Runtime.evaluate",
+                json!({"expression": js, "returnByValue": true}),
+            )["result"]["value"]
+                .clone()
+        };
+        let settings = b.home.path().join(".laura/settings.json");
+        let drawer = || {
+            std::fs::read_to_string(&settings)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+                .map_or(Value::Null, |v| v["drawer"].clone())
+        };
+        // Poll B's saved `drawer` until it is `want`. Each poll pumps A, which forwards the events.
+        fn saved(
+            r: &mut Rig,
+            eval: &mut impl FnMut(&mut Rig, &str) -> Value,
+            drawer: impl Fn() -> Value,
+            want: Value,
+            what: &str,
+        ) {
+            let t0 = Instant::now();
+            while drawer() != want {
+                assert!(
+                    t0.elapsed() < common::DEADLINE,
+                    "{what}: drawer {}",
+                    drawer()
+                );
+                eval(r, "0");
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+        let held_move = |ws: &mut Ws, x: f64, y: f64| {
+            send(
+                ws,
+                json!({"act": "browser_mouse", "pane": id, "kind": "move", "x": x, "y": y, "buttons": 1}),
+            );
+        };
+        let grip = "e.closest('#p0 .grip')";
+        let centre = "(b => [b.left + b.width / 2, b.top + b.height / 2])\
+                  (document.querySelector('#p0 .grip').getBoundingClientRect())";
+        until(
+            &mut r,
+            &mut eval,
+            "document.getElementById('p0').classList.contains('open') && !!terms.get(0)?.rows",
+            "the drawer never opened",
+        );
+
+        // The drag shows the height, and the shell resizes only on release.
+        let rows = eval(&mut r, "terms.get(0).rows");
+        let (x, y) = point(&mut r, &mut eval, centre, grip);
+        mouse(&mut ws, id, "down", x, y);
+        held_move(&mut ws, x, y - 120.0);
+        until(
+            &mut r,
+            &mut eval,
+            "document.querySelector('#p0 .grip').dataset.tip.startsWith('Drawer · ')",
+            "the drag shows no height",
+        );
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(300) {
+            assert_eq!(
+                eval(&mut r, "terms.get(0).rows"),
+                rows,
+                "the shell resized during the drag"
+            );
+            thread::sleep(Duration::from_millis(50));
+        }
+        mouse(&mut ws, id, "up", x, y - 120.0);
+        let shown = eval(
+            &mut r,
+            "parseInt(document.getElementById('ws').style.getPropertyValue('--drawer'))",
+        );
+        saved(&mut r, &mut eval, drawer, shown, "the drag saved no height");
+        // The shell keeps the keystrokes after a drag.
+        until(
+            &mut r,
+            &mut eval,
+            "!!document.activeElement?.closest('#p0 .term')",
+            "the drag took the focus from the shell",
+        );
+        until(
+            &mut r,
+            &mut eval,
+            &format!("terms.get(0).rows !== {rows}"),
+            "the shell never fit the new height",
+        );
+
+        // At the bottom of the page, the drawer keeps 5 rows, and no row is cut off.
+        let (x, y) = point(&mut r, &mut eval, centre, grip);
+        mouse(&mut ws, id, "down", x, y);
+        let bottom = eval(&mut r, "innerHeight - 1").as_f64().expect("a height");
+        held_move(&mut ws, x, bottom);
+        until(&mut r, &mut eval, "ui.resizing", "no drag to the bottom");
+        mouse(&mut ws, id, "up", x, bottom);
+        // The lowest height that the window allows, which a screen reader hears.
+        let least = eval(
+            &mut r,
+            "+document.querySelector('#p0 .grip').getAttribute('aria-valuemin')",
+        );
+        // B's page is short: the 5 rows need more than 20%.
+        assert!(least.as_u64().is_some_and(|l| l > 20), "{least}");
+        saved(
+            &mut r,
+            &mut eval,
+            drawer,
+            least.clone(),
+            "the drag to the bottom",
+        );
+        until(
+            &mut r,
+            &mut eval,
+            "(() => { const s = document.querySelector('#p0 .xterm-screen').getBoundingClientRect(), \
+         t = document.querySelector('#p0 .term').getBoundingClientRect(); \
+         return !ui.resizing && terms.get(0).rows >= 5 && s.bottom <= t.bottom; })()",
+            "the drawer cuts off a row of the shell",
+        );
+        // A screen reader hears the height that the drawer shows; `↑` on the grip steps from the
+        // shown height.
+        let aria = |k: &str| format!("document.querySelector('#p0 .grip').getAttribute('{k}')");
+        assert_eq!(eval(&mut r, &aria("aria-valuenow")), least.to_string());
+        eval(&mut r, "act({act: 'drawer_height', percent: 20})");
+        saved(
+            &mut r,
+            &mut eval,
+            drawer,
+            json!(20),
+            "a height under the 5 rows",
+        );
+        until(
+            &mut r,
+            &mut eval,
+            &format!(
+                "document.getElementById('ws').style.getPropertyValue('--drawer') === '20%' && {} === '{least}'",
+                aria("aria-valuenow")
+            ),
+            "the grip tells a height that the drawer doesn't show",
+        );
+        eval(&mut r, "document.querySelector('#p0 .grip').focus()");
+        press(&mut ws, id, "ArrowUp", 38);
+        let up = json!(least.as_u64().expect("a height") + 5);
+        saved(
+            &mut r,
+            &mut eval,
+            drawer,
+            up,
+            "↑ on the grip under the 5 rows",
+        );
+        eval(&mut r, "terms.get(0).focus()");
+
+        // Any loss of the capture ends the drag.
+        let (x, y) = point(&mut r, &mut eval, centre, grip);
+        mouse(&mut ws, id, "down", x, y);
+        held_move(&mut ws, x, y - 40.0);
+        until(&mut r, &mut eval, "ui.resizing", "no drag");
+        eval(
+            &mut r,
+            "document.querySelector('#p0 .grip').dispatchEvent(new PointerEvent('lostpointercapture'))",
+        );
+        until(&mut r, &mut eval, "!ui.resizing", "the drag never ended");
+        mouse(&mut ws, id, "up", x, y - 40.0);
+
+        // A double-click goes back to the default height.
+        let (x, y) = point(&mut r, &mut eval, centre, grip);
+        for clicks in [1, 2] {
+            for kind in ["down", "up"] {
+                send(
+                    &mut ws,
+                    json!({"act": "browser_mouse", "pane": id, "kind": kind, "x": x, "y": y,
+                       "button": 0, "buttons": u8::from(kind == "down"), "clicks": clicks}),
+                );
+            }
+        }
+        saved(
+            &mut r,
+            &mut eval,
+            drawer,
+            Value::Null,
+            "the double-click kept the height",
+        );
+        until(
+            &mut r,
+            &mut eval,
+            "document.getElementById('ws').style.getPropertyValue('--drawer') === '54%'",
+            "the double-click shows no default height",
+        );
+
+        // In the shell, Ctrl+Shift+↑ ↓ change the height by 5%.
+        until(
+            &mut r,
+            &mut eval,
+            "!!document.activeElement?.closest('#p0 .term')",
+            "the shell has no focus",
+        );
+        press_key(&mut ws, id, ("ArrowUp", "ArrowUp", 38, 10, ""));
+        saved(&mut r, &mut eval, drawer, json!(59), "Ctrl+Shift+↑");
+        press_key(&mut ws, id, ("ArrowDown", "ArrowDown", 40, 10, ""));
+        saved(&mut r, &mut eval, drawer, json!(54), "Ctrl+Shift+↓");
+        // Under the lock, the shell gets them.
+        press(&mut ws, id, "F12", 123);
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('locked')",
+            "no lock",
+        );
+        press_key(&mut ws, id, ("ArrowUp", "ArrowUp", 38, 10, ""));
+        let t0 = Instant::now();
+        while t0.elapsed() < Duration::from_millis(300) {
+            eval(&mut r, "0");
+            assert_eq!(drawer(), json!(54), "Ctrl+Shift+↑ under the lock");
+            thread::sleep(Duration::from_millis(50));
+        }
+        press(&mut ws, id, "F12", 123);
+        // Laura's reply gives the shell the focus back, so the grip takes the focus after it.
+        until(
+            &mut r,
+            &mut eval,
+            "!layout.modes.includes('locked') && !!document.activeElement?.closest('#p0 .term')",
+            "the lock stays",
+        );
+
+        // The focused grip: ↑ ↓ step the height, and Home resets it.
+        eval(&mut r, "document.querySelector('#p0 .grip').focus()");
+        press(&mut ws, id, "ArrowUp", 38);
+        saved(&mut r, &mut eval, drawer, json!(59), "↑ on the grip");
+        until(
+            &mut r,
+            &mut eval,
+            "document.querySelector('#p0 .grip').getAttribute('aria-valuenow') === '59'",
+            "the grip tells no height",
+        );
+        press(&mut ws, id, "Home", 36);
+        saved(&mut r, &mut eval, drawer, Value::Null, "Home on the grip");
+        until(
+            &mut r,
+            &mut eval,
+            "document.getElementById('ws').style.getPropertyValue('--drawer') === '54%'",
+            "Home shows no default height",
+        );
+
+        // The quit confirmation and the help take the grip's keystrokes first.
+        let unchanged = |r: &mut Rig, eval: &mut dyn FnMut(&mut Rig, &str) -> Value, what: &str| {
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_millis(300) {
+                assert_eq!(
+                    eval(
+                        r,
+                        "document.getElementById('ws').style.getPropertyValue('--drawer')"
+                    ),
+                    json!("54%"),
+                    "{what}"
+                );
+                assert_eq!(drawer(), Value::Null, "{what}");
+                thread::sleep(Duration::from_millis(50));
+            }
+        };
+        press_key(&mut ws, id, ("q", "KeyQ", 81, 2, ""));
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('quit')",
+            "Ctrl+Q asks nothing",
+        );
+        press(&mut ws, id, "ArrowUp", 38);
+        until(
+            &mut r,
+            &mut eval,
+            "!layout.modes.includes('quit')",
+            "↑ kept the quit confirmation",
+        );
+        unchanged(&mut r, &mut eval, "↑ after Ctrl+Q");
+        eval(&mut r, "document.querySelector('#p0 .grip').focus()");
+        press_key(&mut ws, id, ("h", "KeyH", 72, 2, ""));
+        until(
+            &mut r,
+            &mut eval,
+            "layout.modes.includes('help')",
+            "Ctrl+H shows no help",
+        );
+        press(&mut ws, id, "ArrowUp", 38);
+        until(
+            &mut r,
+            &mut eval,
+            "!layout.modes.includes('help')",
+            "↑ kept the help",
+        );
+        unchanged(&mut r, &mut eval, "↑ after Ctrl+H");
+        // The grip still steps the height after them.
+        eval(&mut r, "document.querySelector('#p0 .grip').focus()");
+        press(&mut ws, id, "ArrowUp", 38);
+        saved(&mut r, &mut eval, drawer, json!(59), "↑ on the grip again");
         Ok(())
     }
 }
