@@ -423,7 +423,7 @@ fn a_comment_row_moves_the_cursor() -> Result<()> {
 }
 
 /// A wait keeps the drawer's view, leaves a drawer that a say minimized minimized (#293), adds no
-/// row, and journals whether a say came since the user last wrote to the shell.
+/// row, and journals whether a say came since the user last sent a message.
 #[cfg(unix)]
 #[test]
 fn a_wait_keeps_the_drawer_view() -> Result<()> {
@@ -478,20 +478,47 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
     Ok(())
 }
 
-/// The layout frame's `said` holds from a say until the user writes to the shell, and the next say
-/// sets it again: the shell button shows the say only while `said` holds.
+/// The layout frame's `said` holds from a say until the user sends a message, and the next say
+/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens the
+/// drawer and keeps the say (#383).
 #[test]
-fn said_holds_until_the_user_writes_to_the_shell() -> Result<()> {
+fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let l = layout_when(&mut rig, &mut ws, "layout", |_| true);
     assert_eq!(l["said"], false, "{l}");
     rig.drive(&["say", "hi"]);
-    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    layout_when(&mut rig, &mut ws, "said", |l| {
+        l["said"] == true && l["drawer_open"] == false
+    });
     type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "written", |l| l["said"] == false);
+    let typed = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    assert_eq!(typed["said"], true, "{typed}");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
     rig.drive(&["say", "again"]);
     layout_when(&mut rig, &mut ws, "said again", |l| l["said"] == true);
+    Ok(())
+}
+
+/// A paste into the shell opens the drawer and keeps the say: the agent CLI sends nothing until the
+/// user presses `Enter` (#383).
+#[test]
+fn a_paste_keeps_the_say() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    rig.drive(&["say", "hi"]);
+    layout_when(&mut rig, &mut ws, "said", |l| {
+        l["said"] == true && l["drawer_open"] == false
+    });
+    let acted = rig.act(
+        &mut ws,
+        json!({"act": "paste", "pane": 0, "text": "a reply"}),
+    );
+    assert_eq!(acted["ok"], true, "{acted}");
+    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| l["drawer_open"] == true);
+    assert_eq!(pasted["said"], true, "{pasted}");
     Ok(())
 }
 
@@ -515,8 +542,8 @@ fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
     assert_eq!(min["focus"], 0, "{min}");
     assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "typed", |l| {
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| {
         l["drawer_open"] == true && l["said"] == false
     });
 
@@ -587,7 +614,7 @@ fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Re
     );
 
     to_history(&mut rig, &mut ws);
-    type_in(&mut ws, 0, b"x")?;
+    type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "answered", |l| l["said"] == false);
     rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     rig.act(&mut ws, json!({"act": "focus", "pane": 0}));

@@ -159,8 +159,8 @@ const fold = on => {
 // The shell button, wherever the shell sits: the shell's name, and `open` while the drawer is. With
 // the drawer closed, or the shell a pane without the focus, and only while Laura's `said` holds,
 // the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
-// to one line. While the shell waits with no say since the user last wrote to the shell, `Waiting
-// for you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
+// to one line. While the shell waits with no say since the user last sent a message, `Waiting for
+// you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
 // with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
 // hides its Reply field, which keeps its text, so the user answers in the shell. Beside the start
 // canvas, the docked shell holds the focus, so the button has nothing to show.

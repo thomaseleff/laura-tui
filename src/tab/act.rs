@@ -46,6 +46,12 @@ fn only_hover(mut b: &[u8]) -> bool {
     true
 }
 
+/// Whether a write to the shell sends a message to the agent: it ends in `Enter`. A keystroke or a
+/// paste only edits the agent CLI's input (#383).
+fn sends(bytes: &[u8]) -> bool {
+    bytes.ends_with(b"\r")
+}
+
 impl Tab {
     /// Apply one user action. `Ok(Some(text))` only from `BeginComment`; `Err` carries the notice.
     /// Every field is untrusted.
@@ -143,7 +149,7 @@ impl Tab {
                 let bells = self.pty.bells();
                 self.write_keys(pane, &bracketed_paste(&text, false))?;
                 if pane == PTY_PANE {
-                    self.answered(bells);
+                    self.typed(bells);
                 }
             }
             A::Quit => match self.unsaved_edits() {
@@ -170,12 +176,19 @@ impl Tab {
         Ok(None)
     }
 
-    /// Keystrokes or terminal reports for a pane; the user's own write to the shell answers it.
+    /// Keystrokes or terminal reports for a pane. The user's write to the shell ends the wait, and
+    /// a message (`sends`) also ends the say.
     fn input(&mut self, pane: PaneId, bytes: &[u8]) -> Result<(), Error> {
         let bells = self.pty.bells();
         self.write_keys(pane, bytes)?;
         if pane == PTY_PANE && !only_hover(bytes) {
-            self.answered(bells);
+            // An `Enter` at a hook's prompt answers the prompt, not the say (#383). Before
+            // `Turn::key`, which ends the prompt on that `Enter`.
+            if sends(bytes) && !self.turn.asking() {
+                self.answered(bells);
+            } else {
+                self.typed(bells);
+            }
             self.turn.key(bytes);
         }
         Ok(())

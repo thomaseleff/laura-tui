@@ -1988,7 +1988,8 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
          && document.querySelector('#sbtn .said').textContent.includes('second say') \
          && !!document.activeElement.closest('#p0 .term')",
     );
-    // A write to the shell ends `said`: while `said` holds, no byte reached the shell.
+    // A byte to the shell opens the drawer: while the drawer stays minimized, no `Esc` reached the
+    // shell.
     c.press(ESCAPE);
     c.until(
         &mut r,

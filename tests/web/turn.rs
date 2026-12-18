@@ -2,8 +2,9 @@
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
 //! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
-//! agent's exit forget the turn; a hook from another session changes nothing; a context clear
-//! starts the new chat's session, but not after the agent's chat exits.
+//! agent's exit forget the turn; an `Enter` at a prompt keeps the say; a hook from another session
+//! changes nothing; a context clear starts the new chat's session, but not after the agent's chat
+//! exits.
 
 use laura::tab::held_notice;
 
@@ -168,6 +169,25 @@ fn the_answered_question_ends_the_prompt() -> Result<()> {
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
     hook_on(&mut rig, "ElicitationResult", &name, question("s", "1"));
     layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    Ok(())
+}
+
+/// An `Enter` at a permission prompt answers the prompt, not the say, so the shell button keeps the
+/// say; the next `Enter`, at the agent's prompt, sends a message and ends the say (#383).
+#[test]
+fn an_enter_at_a_prompt_keeps_the_say() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-enter-say")?;
+    rig.drive(&["say", "Run the tests?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
+        l["turn"] == "unknown"
+    });
+    assert_eq!(answered["said"], true, "{answered}");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
     Ok(())
 }
 
