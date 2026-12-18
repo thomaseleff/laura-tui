@@ -436,6 +436,21 @@ fn normalized(p: &str) -> PathBuf {
     std::fs::canonicalize(p).unwrap_or_else(|_| p.into())
 }
 
+/// The agent CLI's session whose hooks Laura takes: the latest `ready`'s, or the chat after its context clear.
+enum HookSession {
+    Live(String),
+    /// It ended without a clear: Laura still takes its hooks, if the user resumes it, but a clear in another chat doesn't move them.
+    Ended(String),
+}
+
+impl HookSession {
+    fn id(&self) -> &str {
+        match self {
+            Self::Live(id) | Self::Ended(id) => id,
+        }
+    }
+}
+
 /// One workspace: a PTY, its panel panes, the split tree, and its own `LAURA_TAB` socket. Each Laura process hosts one; per-workspace sockets isolate them by addressing (protocol.rs).
 pub struct Tab {
     pub pty: PtyTab,
@@ -459,8 +474,8 @@ pub struct Tab {
     wait: wait::Wait,
     /// The agent's turn, from the agent CLI's hooks (`turn.rs`).
     turn: turn::Turn,
-    /// The agent CLI's session whose hooks move the turn: the latest `ready`'s.
-    hook_session: Option<String>,
+    /// The agent CLI's session whose hooks move the turn.
+    hook_session: Option<HookSession>,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -671,23 +686,33 @@ impl Tab {
     /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
     /// After `/clear` or a plan's "Yes, clear context", Claude Code goes on in a new session:
     /// its `SessionStart` moves the hooks there, and the answer tells the new chat where it runs.
+    /// A clear moves them only while the agent's session runs, not after it exits.
     pub(super) fn hook(
         &mut self,
         event: &str,
         session: Option<&str>,
         source: Option<&str>,
+        reason: Option<&str>,
         call: Option<u64>,
         area: Rect,
     ) -> Response {
         if event == "SessionStart"
             && source == Some("clear")
-            && session.is_some()
-            && self.hook_session.is_some()
+            && let (Some(s), Some(HookSession::Live(_))) = (session, &self.hook_session)
         {
-            self.hook_session = session.map(str::to_string);
+            self.hook_session = Some(HookSession::Live(s.to_string()));
             return self.ready_response(area);
         }
-        if session.is_some() && session == self.hook_session.as_deref() {
+        if let Some(id) =
+            session.filter(|s| self.hook_session.as_ref().is_some_and(|h| h.id() == *s))
+        {
+            // An exit, not a clear: a clear in another chat mustn't take the hooks, but a resume of this one does.
+            let id = id.to_string();
+            self.hook_session = Some(if event == "SessionEnd" && reason != Some("clear") {
+                HookSession::Ended(id)
+            } else {
+                HookSession::Live(id)
+            });
             self.turn.hook(event, call);
         }
         Response::Ok

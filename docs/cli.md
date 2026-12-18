@@ -132,8 +132,8 @@ some-cmd | laura tail   Spool piped stdin to an internal file and show it in a t
       --follow          Autoscroll to the newest line as output arrives.
 laura hook              Report a Claude Code hook to the workspace. The `laura` plugin's hooks
                         run `laura hook`; the agent and the user don't. Reads the hook's JSON on
-                        stdin and sends its `hook_event_name`, its `session_id`, its `source`
-                        and a hash of the tool call or question that the hook is about.
+                        stdin and sends its `hook_event_name`, its `session_id`, its `source`,
+                        its `reason` and a hash of the tool call or question that the hook is about.
                         After a context clear, prints a paragraph that tells the new chat
                         that it runs in Laura, then the JSON that `laura ready` prints.
                         Otherwise prints nothing. Exits 0, also outside a workspace and on

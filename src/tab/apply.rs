@@ -461,8 +461,16 @@ impl Tab {
                 event,
                 session,
                 source,
+                reason,
                 call,
-            } => self.hook(&event, session.as_deref(), source.as_deref(), call, area),
+            } => self.hook(
+                &event,
+                session.as_deref(),
+                source.as_deref(),
+                reason.as_deref(),
+                call,
+                area,
+            ),
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
         }
     }
@@ -788,10 +796,11 @@ impl Tab {
         let session = session.unwrap_or_else(|| super::minted_name(self.seq));
         // A re-`ready` of the session the hooks come from, after a title or a context clear,
         // keeps its journal and agent name.
-        let current = self
-            .journal
-            .as_ref()
-            .filter(|_| self.hook_session.as_ref() == Some(&session));
+        let current = self.journal.as_ref().filter(|_| {
+            self.hook_session
+                .as_ref()
+                .is_some_and(|h| h.id() == session)
+        });
         let agent = agent.or_else(|| current.and_then(Journal::agent));
         let journal = Journal::open(current.map_or(&session, |j| j.session()), agent);
         // A session after an earlier one starts an empty History; the first `ready` and a
@@ -815,7 +824,7 @@ impl Tab {
             root,
         });
         self.journal = Some(journal);
-        self.hook_session = Some(session);
+        self.hook_session = Some(super::HookSession::Live(session));
         if title.is_some() {
             self.title = title;
         }

@@ -528,7 +528,7 @@ fn hook() {
     }
 }
 
-/// The hook's `hook_event_name`, `session_id`, `source` and call, from its JSON on stdin. The call hashes
+/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on stdin. The call hashes
 /// the tool's name and input, or the question's server and id: `PermissionRequest` has no
 /// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
 fn hook_message() -> Result<Message> {
@@ -538,6 +538,7 @@ fn hook_message() -> Result<Message> {
         hook_event_name: String,
         session_id: Option<String>,
         source: Option<String>,
+        reason: Option<String>,
         tool_name: Option<String>,
         tool_input: Option<serde_json::Value>,
         mcp_server_name: Option<String>,
@@ -556,6 +557,7 @@ fn hook_message() -> Result<Message> {
         event: hook.hook_event_name,
         session: hook.session_id,
         source: hook.source,
+        reason: hook.reason,
         call,
     })
 }

@@ -514,6 +514,8 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dd>The hook's <code>session_id</code>.</dd>
 <dt><code>source</code> · string | null · <em>default: <code>null</code></em></dt>
 <dd>The hook's <code>source</code>: for <code>SessionStart</code>, why Claude Code started the session, such as <code>clear</code>.</dd>
+<dt><code>reason</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>The hook's <code>reason</code>: for <code>SessionEnd</code>, why the session ended, such as <code>clear</code>.</dd>
 <dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
 <dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
 </dl>
@@ -563,13 +565,15 @@ Laura ignores any other `event`. No hook comes after the user answers a prompt w
 
 A `ready` with a new `session` also makes the turn unknown until the next hook.
 
-After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. After a `ready`, Laura then moves the hooks to the new session:
+After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. While the agent's session runs, Laura then moves the hooks to the new session:
 
 - Laura takes the hooks of the new session, and ignores the hooks of the old session.
 - The turn, the journal, the History and the agent's name stay.
 - Laura answers with `ready`, and `laura hook` prints a paragraph for the new chat, then the JSON that `laura ready` prints.
 - The old session's `SessionEnd` can come before or after the move. Before the move, `SessionEnd` makes the turn unknown until the next hook. After the move, Laura ignores it.
 - A `SessionStart` with another `source`, such as `startup`, `resume` or `compact`, changes nothing.
+
+After the agent's `SessionEnd` with another `reason`, such as when the agent CLI exits, a clear in another chat changes nothing. Laura moves the hooks again after the next hook from the agent's session, such as when the user resumes the agent's chat, or after the next `ready`.
 
 ### `update`
 

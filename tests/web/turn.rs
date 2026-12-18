@@ -3,7 +3,7 @@
 //! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
 //! agent's exit forget the turn; a hook from another session changes nothing; a context clear
-//! moves the hooks to the new session and keeps the turn.
+//! moves the hooks to the new session and keeps the turn, but not after the agent's chat exits.
 
 use laura::tab::held_notice;
 
@@ -387,5 +387,33 @@ fn a_late_session_end_of_the_old_session_keeps_the_turn() -> Result<()> {
     rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
     let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
     assert_eq!(l["turn"], "working", "{l}");
+    Ok(())
+}
+
+/// After the agent's chat exits, a `claude` that the user starts in the shell and clears doesn't
+/// take the hooks; a resume of the agent's chat takes them again, and its clear moves them.
+#[test]
+fn an_exit_keeps_the_hooks_from_a_clear_in_another_chat() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-exit")?;
+    hook_on(
+        &mut rig,
+        "SessionEnd",
+        &name,
+        json!({"reason": "prompt_input_exit"}),
+    );
+    let out = session_start(&mut rig, "other", "clear");
+    assert!(out.is_empty(), "laura hook printed {out:?}");
+    hook(&mut rig, "PermissionRequest", "other");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    let out = session_start(&mut rig, &session("turn-exit-next"), "clear");
+    assert!(
+        out.starts_with("This chat runs in a Laura workspace."),
+        "{out}"
+    );
     Ok(())
 }
