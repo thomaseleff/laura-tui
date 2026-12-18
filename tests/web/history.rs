@@ -166,13 +166,13 @@ fn each_command_gets_a_row() -> Result<()> {
 }
 
 /// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal and an
-/// empty History at once, which the new chat's own `ready` keeps.
+/// empty History at once, with the session label, which the new chat's own `ready` keeps.
 #[test]
 fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-clear");
-    rig.drive(&["ready", "--session", &name]);
+    rig.drive(&["ready", "--session", &name, "--title", "clear label"]);
     let (_a, a) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &a, "--no-focus"]);
     history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
@@ -183,6 +183,15 @@ fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
     assert!(out.status.success(), "laura hook SessionStart failed");
     let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
     assert_eq!(verbs(&h), ["ready"], "{h}");
+    assert_eq!(
+        h["rows"][0]["title"], "clear label",
+        "the ready row keeps the label: {h}"
+    );
+    let readies = events(&next, "ready");
+    assert!(
+        readies.iter().any(|e| e["title"] == "clear label"),
+        "the new journal's ready keeps the label: {readies:?}"
+    );
     rig.drive(&["say", "A new chat"]);
     assert!(
         !events(&next, "say").is_empty(),

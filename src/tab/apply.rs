@@ -459,18 +459,20 @@ impl Tab {
             Message::Say { body } => self.say(body),
             Message::Hook {
                 event,
+                session: Some(session),
+                source: Some(source),
+                ..
+            } if event == "SessionStart" && source == "clear" => self.clear(session, area),
+            Message::Hook {
+                event,
                 session,
-                source,
                 reason,
                 call,
-            } => self.hook(
-                &event,
-                session.as_deref(),
-                source.as_deref(),
-                reason.as_deref(),
-                call,
-                area,
-            ),
+                ..
+            } => {
+                self.hook(&event, session.as_deref(), reason.as_deref(), call);
+                Response::Ok
+            }
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
         }
     }
@@ -781,7 +783,7 @@ impl Tab {
     }
 
     /// `ready`: the agent names its session, so the journal opens and the session label may change.
-    /// A context clear's hook also starts the new chat's session here (`Tab::hook`).
+    /// A context clear's hook also starts the new chat's session here (`Tab::clear`).
     pub(super) fn ready(
         &mut self,
         session: Option<String>,

@@ -567,7 +567,7 @@ A `ready` with a new `session` also makes the turn unknown until the next hook.
 
 After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. While the agent's chat runs, Laura then starts the new chat's session:
 
-- Laura does what a `ready` with the new `session` and the old chat's agent name does: Laura starts a new journal and an empty History with its `ready` row, and the turn is unknown until the next hook.
+- Laura does what a `ready` with the new `session`, the old chat's agent name and the workspace's session label does: Laura starts a new journal and an empty History with its `ready` row, and the turn is unknown until the next hook.
 - Laura takes the hooks of the new chat, and ignores the hooks of the old chat.
 - Laura answers with `ready` for the new chat, and `laura hook` prints a paragraph that tells the new chat that it runs in Laura, then the JSON that `laura ready` prints for the new chat.
 - The old chat's `SessionEnd` can come before or after the new chat's `SessionStart`. Before it, `SessionEnd` makes the turn unknown until the next hook. After it, Laura ignores the old chat's `SessionEnd`.

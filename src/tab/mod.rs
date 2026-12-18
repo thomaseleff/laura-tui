@@ -676,29 +676,29 @@ impl Tab {
         Ok(())
     }
 
+    /// `laura hook` with a clear's `SessionStart`: after `/clear` or a plan's "Yes, clear
+    /// context", Claude Code goes on in `session`, so Laura starts that session as `ready` does,
+    /// with the same agent name and session label, and the answer tells the new chat where it
+    /// runs. Only while the agent's chat runs, not after it exits.
+    pub(super) fn clear(&mut self, session: String, area: Rect) -> Response {
+        match &self.journal {
+            Some(j) if matches!(self.chat, Chat::Live) => {
+                let agent = j.agent();
+                self.ready(Some(session), agent, self.title.clone(), area)
+            }
+            _ => Response::Ok,
+        }
+    }
+
     /// `laura hook`: the hook `event` moves the agent's turn on, only from the journal's session,
-    /// so a `claude -p` that runs in the shell leaves the turn as it is. After `/clear` or a
-    /// plan's "Yes, clear context", Claude Code goes on in a new session: its `SessionStart`
-    /// starts that session as `ready` does, with the same agent name, and the answer tells the
-    /// new chat where it runs. A clear does this only while the agent's chat runs, not after it
-    /// exits.
+    /// so a `claude -p` that runs in the shell leaves the turn as it is.
     pub(super) fn hook(
         &mut self,
         event: &str,
         session: Option<&str>,
-        source: Option<&str>,
         reason: Option<&str>,
         call: Option<u64>,
-        area: Rect,
-    ) -> Response {
-        if event == "SessionStart"
-            && source == Some("clear")
-            && matches!(self.chat, Chat::Live)
-            && let (Some(s), Some(j)) = (session, &self.journal)
-        {
-            let agent = j.agent();
-            return self.ready(Some(s.to_string()), agent, None, area);
-        }
+    ) {
         let ours = session.is_some_and(|s| {
             let path = session_path(s);
             self.journal.as_ref().is_some_and(|j| j.path() == path)
@@ -713,7 +713,6 @@ impl Tab {
             };
             self.turn.hook(event, call);
         }
-        Response::Ok
     }
 
     /// The agent's turn (`turn.rs`), for the web app's shell button.
