@@ -499,20 +499,36 @@ fn say_body(body: Option<String>) -> Result<String> {
     Ok(body.trim_end_matches(['\r', '\n']).to_string())
 }
 
+/// What `laura hook` prints when the workspace moves its hooks to the chat after a context
+/// clear: Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
+const CLEARED: &str = "This chat runs in a Laura workspace. Laura moved the laura plugin's hooks \
+to this chat, and kept the History and the journal of the chat before the clear. Load the laura \
+skill before you use a laura command. This is what laura ready prints:";
+
 /// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
 /// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
-/// the exit code as an answer to the prompt.
+/// the exit code as an answer to the prompt. Only a `ready` answer, to a context clear's
+/// `SessionStart`, prints: `CLEARED` and the JSON that `laura ready` prints.
 fn hook() {
     let Ok(tab) = std::env::var("LAURA_TAB") else {
         tracing::debug!("a hook outside a workspace");
         return;
     };
-    if let Err(e) = hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
-        tracing::warn!(error = %e, "the hook didn't reach the workspace");
+    let cleared = hook_message()
+        .and_then(|msg| protocol::request(&tab, &msg))
+        .and_then(|r| {
+            matches!(r, Response::Ready { .. })
+                .then(|| ready_json(r))
+                .transpose()
+        });
+    match cleared {
+        Ok(Some(json)) => println!("{CLEARED}\n{json}"),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, "the hook didn't reach the workspace"),
     }
 }
 
-/// The hook's `hook_event_name`, `session_id` and call, from its JSON on stdin. The call hashes
+/// The hook's `hook_event_name`, `session_id`, `source` and call, from its JSON on stdin. The call hashes
 /// the tool's name and input, or the question's server and id: `PermissionRequest` has no
 /// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
 fn hook_message() -> Result<Message> {
@@ -521,6 +537,7 @@ fn hook_message() -> Result<Message> {
     struct Hook {
         hook_event_name: String,
         session_id: Option<String>,
+        source: Option<String>,
         tool_name: Option<String>,
         tool_input: Option<serde_json::Value>,
         mcp_server_name: Option<String>,
@@ -538,6 +555,7 @@ fn hook_message() -> Result<Message> {
     Ok(Message::Hook {
         event: hook.hook_event_name,
         session: hook.session_id,
+        source: hook.source,
         call,
     })
 }
@@ -556,22 +574,7 @@ fn client_request(msg: Message) -> Result<()> {
             println!("{pane}");
         }
         Response::Report(report) => println!("{}", serde_json::to_string_pretty(&report)?),
-        Response::Ready {
-            journal,
-            experimental,
-            layout,
-            browser_url,
-            web_app,
-        } => println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "journal": journal,
-                "experimental": experimental,
-                "web_app": web_app,
-                "browser_url": browser_url,
-                "layout": layout,
-            }))?
-        ),
+        ready @ Response::Ready { .. } => println!("{}", ready_json(ready)?),
         Response::Warning { message } => eprintln!("{message}"),
         Response::Error { message } => {
             eprintln!("{message}");
@@ -579,6 +582,27 @@ fn client_request(msg: Message) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The JSON that `laura ready` prints, from the workspace's `ready` answer.
+fn ready_json(response: Response) -> Result<String> {
+    let Response::Ready {
+        journal,
+        experimental,
+        layout,
+        browser_url,
+        web_app,
+    } = response
+    else {
+        bail!("not a ready answer");
+    };
+    Ok(serde_json::to_string_pretty(&serde_json::json!({
+        "journal": journal,
+        "experimental": experimental,
+        "web_app": web_app,
+        "browser_url": browser_url,
+        "layout": layout,
+    }))?)
 }
 
 /// `FIELD=VALUE` → `(field, value)`.

@@ -669,10 +669,28 @@ impl Tab {
 
     /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
     /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
-    pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
+    /// After `/clear` or a plan's "Yes, clear context", Claude Code goes on in a new session:
+    /// its `SessionStart` moves the hooks there, and the answer tells the new chat where it runs.
+    pub(super) fn hook(
+        &mut self,
+        event: &str,
+        session: Option<&str>,
+        source: Option<&str>,
+        call: Option<u64>,
+        area: Rect,
+    ) -> Response {
+        if event == "SessionStart"
+            && source == Some("clear")
+            && session.is_some()
+            && self.hook_session.is_some()
+        {
+            self.hook_session = session.map(str::to_string);
+            return self.ready_response(area);
+        }
         if session.is_some() && session == self.hook_session.as_deref() {
             self.turn.hook(event, call);
         }
+        Response::Ok
     }
 
     /// The agent's turn (`turn.rs`), for the web app's shell button.

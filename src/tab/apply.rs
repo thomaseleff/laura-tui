@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 
 use crate::browser::{self, Page};
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, session_path};
+use crate::journal::{Event, Journal};
 use crate::layout::{Layout, all_panes_fit, infer_split};
 use crate::panel::Panel;
 use crate::protocol::{Dir, Message, PTY_PANE, PaneId, Response, Side};
@@ -460,11 +460,9 @@ impl Tab {
             Message::Hook {
                 event,
                 session,
+                source,
                 call,
-            } => {
-                self.hook(&event, session.as_deref(), call);
-                Response::Ok
-            }
+            } => self.hook(&event, session.as_deref(), source.as_deref(), call, area),
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
         }
     }
@@ -788,14 +786,14 @@ impl Tab {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty());
         let session = session.unwrap_or_else(|| super::minted_name(self.seq));
-        // A re-`ready` of the same session (to set a title) keeps its agent name.
-        let agent = agent.or_else(|| {
-            self.journal
-                .as_ref()
-                .filter(|j| j.path() == session_path(&session))
-                .and_then(Journal::agent)
-        });
-        let journal = Journal::open(&session, agent);
+        // A re-`ready` of the session the hooks come from, after a title or a context clear,
+        // keeps its journal and agent name.
+        let current = self
+            .journal
+            .as_ref()
+            .filter(|_| self.hook_session.as_ref() == Some(&session));
+        let agent = agent.or_else(|| current.and_then(Journal::agent));
+        let journal = Journal::open(current.map_or(&session, |j| j.session()), agent);
         // A session after an earlier one starts an empty History; the first `ready` and a
         // re-`ready` of the same session keep it.
         let new_session = self
@@ -806,7 +804,6 @@ impl Tab {
         if new_session {
             self.turn = Turn::default();
         }
-        let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()
             .ok()
             .map(crate::platform::strip_verbatim)
@@ -822,6 +819,15 @@ impl Tab {
         if title.is_some() {
             self.title = title;
         }
+        self.ready_response(area)
+    }
+
+    /// The answer to `ready`, and to a hook that moves the hooks to a new session.
+    pub(super) fn ready_response(&self, area: Rect) -> Response {
+        let journal = self
+            .journal
+            .as_ref()
+            .map_or_else(String::new, |j| j.path().to_string_lossy().into_owned());
         let experimental = self
             .editor
             .is_ok()
@@ -829,7 +835,7 @@ impl Tab {
             .into_iter()
             .collect();
         Response::Ready {
-            journal: path,
+            journal,
             experimental,
             layout: Some(self.report(area)),
             browser_url: self.browser_port.map(browser::endpoint),

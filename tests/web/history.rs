@@ -165,6 +165,35 @@ fn each_command_gets_a_row() -> Result<()> {
     Ok(())
 }
 
+/// After `/clear`, Laura moves the hooks to the new chat and keeps the History: the new chat's
+/// `ready` keeps the first session's journal and rows.
+#[test]
+fn a_clear_keeps_the_history() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("history-clear");
+    rig.drive(&["ready", "--session", &name]);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
+
+    let next = session("history-clear-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    let out = rig.hook(&start.to_string());
+    assert!(out.status.success(), "laura hook SessionStart failed");
+    let ready = rig.drive(&["ready", "--session", &next]);
+    let ready: Value = serde_json::from_str(&ready)?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(
+        journal.contains(&name),
+        "the first session's journal: {ready}"
+    );
+    rig.drive(&["say", "Still here"]);
+    let h = history_when(&mut rig, &mut ws, "the say", |c| count(c) == 3);
+    assert_eq!(verbs(&h), ["ready", "open", "say"], "{h}");
+    Ok(())
+}
+
 /// The first `ready` goes first and keeps the rows of the commands that the agent ran before it:
 /// they belong to the same work.
 #[test]

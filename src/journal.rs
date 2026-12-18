@@ -166,6 +166,11 @@ impl Journal {
         &self.path
     }
 
+    /// The session's name as the journal stamps it.
+    pub(crate) fn session(&self) -> &str {
+        &self.session
+    }
+
     /// The agent name this session was `ready`'d with, if any.
     pub fn agent(&self) -> Option<String> {
         self.agent.clone()
