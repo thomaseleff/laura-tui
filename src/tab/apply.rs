@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 
 use crate::browser::{self, Page};
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal};
+use crate::journal::{Event, Journal, session_path};
 use crate::layout::{Layout, all_panes_fit, infer_split};
 use crate::panel::Panel;
 use crate::protocol::{Dir, Message, PTY_PANE, PaneId, Response, Side};
@@ -794,21 +794,20 @@ impl Tab {
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty());
         let session = session.unwrap_or_else(|| super::minted_name(self.seq));
-        // A re-`ready` of the session the hooks come from, after a title or a context clear,
-        // keeps its journal and agent name.
-        let current = self.journal.as_ref().filter(|_| {
-            self.hook_session
+        // A re-`ready` of the same session (to set a title) keeps its agent name.
+        let agent = agent.or_else(|| {
+            self.journal
                 .as_ref()
-                .is_some_and(|h| h.id() == session)
+                .filter(|j| j.path() == session_path(&session))
+                .and_then(Journal::agent)
         });
-        let agent = agent.or_else(|| current.and_then(Journal::agent));
-        let journal = match current {
-            Some(j) => j.for_session(&session, agent),
-            None => Journal::open(&session, agent),
-        };
-        // A `ready` from a session that isn't the hook session's starts an empty History; the
-        // first `ready` and a re-`ready` of the hook session keep it.
-        let new_session = current.is_none() && self.journal.is_some();
+        let journal = Journal::open(&session, agent);
+        // A `ready` with a new session, also the chat after a context clear, starts a new journal
+        // and an empty History; the first `ready` and a re-`ready` of the same session keep it.
+        let new_session = self
+            .journal
+            .as_ref()
+            .is_some_and(|j| j.path() != journal.path());
         self.history.ready(title.clone(), new_session);
         if new_session {
             self.turn = Turn::default();

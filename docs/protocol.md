@@ -460,7 +460,7 @@ Mark the workspace as hosting an agent, which enables commenting and submitting 
 
 `journal` is the path to the session's journal. `experimental` lists the experimental features enabled in the workspace (`editor`: editor panes; see the [CLI reference](cli.md#experimental-features)), and is empty when none are enabled. `web_app` is `true` when the user uses the web app, and `false` in the TUI. `browser_url` is the shell's `LAURA_BROWSER_URL`, where the agent's browser tools connect to Laura's browser (see [Work on a page with the agent](workspace.md#work-on-a-page-with-the-agent)). `browser_url` is set only when the web app runs and Laura found Chrome or Edge, and is `null` otherwise. `layout` is the same report that [`layout`](#layout) returns. `layout` is `null` when the running Laura is older than the `laura` CLI and doesn't send the field.
 
-A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal. A `ready` with the `session` that Laura moved the hooks to after a context clear (see [`hook`](#hook)) keeps the journal and the History of the chat before the clear. Laura writes each later event with the new `session`, so `laura journal session=<id>` finds the events of each chat. A later `ready` from the chat after the clear, after a `ready` from another chat, uses the same journal again. A `ready` from another session starts an empty History, also when the user resumes the chat before the clear.
+A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal. The chat after a context clear is a new `session`: its `ready` starts a new journal and an empty History (see [`hook`](#hook)).
 
 ### `say`
 
@@ -568,8 +568,8 @@ A `ready` with a new `session` also makes the turn unknown until the next hook.
 After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. While the agent's session runs, Laura then moves the hooks to the new session:
 
 - Laura takes the hooks of the new session, and ignores the hooks of the old session.
-- The turn, the journal, the History and the agent's name stay.
-- Laura answers with `ready`, and `laura hook` prints a paragraph for the new chat, then the JSON that `laura ready` prints.
+- The turn stays. The journal and the History stay until the new chat's `ready`, which starts a new journal and an empty History.
+- Laura answers with `ready`, and `laura hook` prints a paragraph that tells the new chat to run `laura ready`, then the JSON that `laura ready` printed for the chat before the clear.
 - The old session's `SessionEnd` can come before or after the move. Before the move, `SessionEnd` makes the turn unknown until the next hook. After the move, Laura ignores it.
 - A `SessionStart` with another `source`, such as `startup`, `resume` or `compact`, changes nothing.
 

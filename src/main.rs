@@ -502,8 +502,8 @@ fn say_body(body: Option<String>) -> Result<String> {
 /// What `laura hook` prints when the workspace moves its hooks to the chat after a context
 /// clear: Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
 const CLEARED: &str = "This chat runs in a Laura workspace. Laura moved the laura plugin's hooks \
-to this chat, and kept the History and the journal of the chat before the clear. Load the laura \
-skill before you use a laura command. This is what laura ready prints:";
+to this chat. Load the laura skill before you use a laura command, and run laura ready with this \
+chat's session id. This is what laura ready printed for the chat before the clear:";
 
 /// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
 /// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and

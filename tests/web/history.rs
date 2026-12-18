@@ -165,10 +165,10 @@ fn each_command_gets_a_row() -> Result<()> {
     Ok(())
 }
 
-/// After `/clear`, Laura moves the hooks to the new chat and keeps the History: the new chat's
-/// `ready` keeps the first session's journal and rows.
+/// After `/clear`, Laura moves only the hooks: the new chat's `ready` is a new session, with its
+/// own journal and an empty History.
 #[test]
-fn a_clear_keeps_the_history() -> Result<()> {
+fn a_clear_starts_a_new_history_at_the_new_chats_ready() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-clear");
@@ -181,85 +181,16 @@ fn a_clear_keeps_the_history() -> Result<()> {
     let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
     let out = rig.hook(&start.to_string());
     assert!(out.status.success(), "laura hook SessionStart failed");
-    let ready = rig.drive(&["ready", "--session", &next]);
-    let ready: Value = serde_json::from_str(&ready)?;
-    let journal = ready["journal"].as_str().unwrap_or_default();
-    assert!(
-        journal.contains(&name),
-        "the first session's journal: {ready}"
-    );
-    rig.drive(&["say", "Still here"]);
-    let h = history_when(&mut rig, &mut ws, "the say", |c| count(c) == 3);
-    assert_eq!(verbs(&h), ["ready", "open", "say"], "{h}");
-    let says = events(&name, "say");
-    assert_eq!(
-        says.last().map(|e| &e["session"]),
-        Some(&json!(next)),
-        "the say names the chat after the clear: {says:?}"
-    );
-    Ok(())
-}
-
-/// A resume of the chat after a clear, after another chat, keeps the journal of the chat before
-/// the clear, which holds its events.
-#[test]
-fn a_resume_of_the_chat_after_a_clear_keeps_its_journal() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let name = session("journal-resume");
-    rig.drive(&["ready", "--session", &name]);
-    let next = session("journal-resume-next");
-    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
-    assert!(
-        rig.hook(&start.to_string()).status.success(),
-        "laura hook SessionStart failed"
-    );
-    rig.drive(&["ready", "--session", &next]);
-    rig.drive(&["say", "Before the other chat"]);
-    rig.drive(&["ready", "--session", &session("journal-resume-other")]);
-
     let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
     let journal = ready["journal"].as_str().unwrap_or_default();
-    assert!(
-        journal.contains(&name),
-        "the journal of the chat before the clear: {ready}"
-    );
-    let says = events(&name, "say");
-    assert_eq!(
-        says.last().map(|e| &e["session"]),
-        Some(&json!(next)),
-        "the journal keeps the say of the chat after the clear: {says:?}"
-    );
-    Ok(())
-}
-
-/// A resume of the chat before a clear is a new `ready` from another session: its History starts
-/// empty, without the rows of the chat after the clear.
-#[test]
-fn a_resume_after_a_clear_starts_a_new_history() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let name = session("history-resume");
-    rig.drive(&["ready", "--session", &name]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
-
-    let next = session("history-resume-next");
-    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
-    assert!(
-        rig.hook(&start.to_string()).status.success(),
-        "laura hook SessionStart failed"
-    );
-    rig.drive(&["ready", "--session", &next]);
-    let end =
-        json!({"hook_event_name": "SessionEnd", "session_id": next, "reason": "prompt_input_exit"});
-    assert!(
-        rig.hook(&end.to_string()).status.success(),
-        "laura hook SessionEnd failed"
-    );
-    rig.drive(&["ready", "--session", &name]);
+    assert!(journal.contains(&next), "the new chat's journal: {ready}");
     let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
     assert_eq!(verbs(&h), ["ready"], "{h}");
+    rig.drive(&["say", "A new chat"]);
+    assert!(
+        !events(&next, "say").is_empty(),
+        "the say is in the new chat's journal"
+    );
     Ok(())
 }
 

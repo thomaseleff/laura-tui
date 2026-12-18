@@ -135,7 +135,8 @@ laura hook              Report a Claude Code hook to the workspace. The `laura` 
                         stdin and sends its `hook_event_name`, its `session_id`, its `source`,
                         its `reason` and a hash of the tool call or question that the hook is about.
                         After a context clear, prints a paragraph that tells the new chat
-                        that it runs in Laura, then the JSON that `laura ready` prints.
+                        that it runs in Laura and to run `laura ready`, then the JSON that
+                        `laura ready` printed for the chat before the clear.
                         Otherwise prints nothing. Exits 0, also outside a workspace and on
                         any error. The plugin's hooks also exit 0 when the installed `laura`
                         has no `hook` command.
@@ -249,7 +250,7 @@ An earlier Laura saved the theme in `~/.laura/editor-theme`. Laura moves the ans
 
 ## Journal
 
-When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. A chat after a context clear writes into the journal of the chat before the clear, and Laura prints that journal's path. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits).
+When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits).
 
 Read the journals back with `laura journal`, which merges every session and prints one event per line, unchanged:
 

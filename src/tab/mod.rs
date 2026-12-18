@@ -688,7 +688,8 @@ impl Tab {
     /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
     /// After `/clear` or a plan's "Yes, clear context", Claude Code goes on in a new session:
     /// its `SessionStart` moves the hooks there, and the answer tells the new chat where it runs.
-    /// A clear moves them only while the agent's session runs, not after it exits.
+    /// The move changes only the hooks: the journal and the History change at the new chat's
+    /// `ready`. A clear moves them only while the agent's session runs, not after it exits.
     pub(super) fn hook(
         &mut self,
         event: &str,
