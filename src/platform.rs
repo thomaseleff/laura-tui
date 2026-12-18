@@ -66,11 +66,35 @@ fn spool_stem(title: Option<&str>) -> String {
             }
         })
         .collect();
-    if cleaned.trim_matches('-').is_empty() {
-        "tail".into()
-    } else {
-        cleaned
+    let stem = cleaned.trim_matches('-');
+    if stem.is_empty() || reserved_device(stem) {
+        return "tail".into();
     }
+    cleaned
+}
+
+/// Whether a stem's first `.` segment names a Windows device, such as `CON`, `COM1` or `NUL`.
+/// Windows refuses such a name whatever its extension, so a spool of `COM1.log-12.txt` cannot be
+/// created. It is Windows' own rule, so it holds on Windows alone.
+fn reserved_device(stem: &str) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    const FIXED: [&str; 7] = ["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"];
+    let name = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if FIXED.contains(&name.as_str()) {
+        return true;
+    }
+    // COM0 to COM9, and LPT0 to LPT9.
+    matches!(
+        name.as_bytes(),
+        [b'C' | b'L', b'O' | b'P', b'T', b'0'..=b'9']
+    )
 }
 
 /// The title a spool's path carries, or `None` for a path that [`spool_path`] did not write: one
