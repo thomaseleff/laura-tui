@@ -1,4 +1,4 @@
-//! The web app's tests whose subject is an OS seam: `laura --web` end to end, the user's browser
+//! The web app's tests of behavior that differs by OS: `laura --web` end to end, the user's browser
 //! and Laura's folders, the shell's PTY, sockets, the file route and the temp folder. A pull request
 //! runs them on macOS and Windows too, beside the binaries outside `OS_NEUTRAL` in
 //! `.github/workflows/test.yml` (#397).
