@@ -38,7 +38,7 @@ Laura shows the shell in a drawer, with the [History](navigation.md#the-history-
 
 When the agent waits for you, for example at a permission prompt, Laura marks the workspace as waiting:
 
-- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. When the shell button shows a say, the top line of the say's card reads `Waiting for you` in amber. See [The drawer](navigation.md#the-drawer).
+- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
 - The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed. See [Open a running workspace](#open-a-running-workspace).
