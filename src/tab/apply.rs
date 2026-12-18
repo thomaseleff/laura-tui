@@ -802,13 +802,13 @@ impl Tab {
                 .is_some_and(|h| h.id() == session)
         });
         let agent = agent.or_else(|| current.and_then(Journal::agent));
-        let journal = Journal::open(current.map_or(&session, |j| j.session()), agent);
-        // A session after an earlier one starts an empty History; the first `ready` and a
-        // re-`ready` of the same session keep it.
-        let new_session = self
-            .journal
-            .as_ref()
-            .is_some_and(|j| j.path() != journal.path());
+        let journal = match current {
+            Some(j) => j.for_session(&session, agent),
+            None => Journal::open(&session, agent),
+        };
+        // A `ready` from a session that isn't the hook session's starts an empty History; the
+        // first `ready` and a re-`ready` of the hook session keep it.
+        let new_session = current.is_none() && self.journal.is_some();
         self.history.ready(title.clone(), new_session);
         if new_session {
             self.turn = Turn::default();

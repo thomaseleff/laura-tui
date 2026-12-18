@@ -162,13 +162,18 @@ impl Journal {
         }
     }
 
-    pub fn path(&self) -> &Path {
-        &self.path
+    /// This journal's file for `session`: a chat after a context clear keeps the file, with its
+    /// own id on each event.
+    pub(crate) fn for_session(&self, session: &str, agent: Option<String>) -> Journal {
+        Journal {
+            path: self.path.clone(),
+            session: sanitize(session),
+            agent,
+        }
     }
 
-    /// The session's name as the journal stamps it.
-    pub(crate) fn session(&self) -> &str {
-        &self.session
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     /// The agent name this session was `ready`'d with, if any.

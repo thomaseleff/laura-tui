@@ -191,6 +191,43 @@ fn a_clear_keeps_the_history() -> Result<()> {
     rig.drive(&["say", "Still here"]);
     let h = history_when(&mut rig, &mut ws, "the say", |c| count(c) == 3);
     assert_eq!(verbs(&h), ["ready", "open", "say"], "{h}");
+    let says = events(&name, "say");
+    assert_eq!(
+        says.last().map(|e| &e["session"]),
+        Some(&json!(next)),
+        "the say names the chat after the clear: {says:?}"
+    );
+    Ok(())
+}
+
+/// A resume of the chat before a clear is a new `ready` from another session: its History starts
+/// empty, without the rows of the chat after the clear.
+#[test]
+fn a_resume_after_a_clear_starts_a_new_history() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("history-resume");
+    rig.drive(&["ready", "--session", &name]);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
+
+    let next = session("history-resume-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    assert!(
+        rig.hook(&start.to_string()).status.success(),
+        "laura hook SessionStart failed"
+    );
+    rig.drive(&["ready", "--session", &next]);
+    let end =
+        json!({"hook_event_name": "SessionEnd", "session_id": next, "reason": "prompt_input_exit"});
+    assert!(
+        rig.hook(&end.to_string()).status.success(),
+        "laura hook SessionEnd failed"
+    );
+    rig.drive(&["ready", "--session", &name]);
+    let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
+    assert_eq!(verbs(&h), ["ready"], "{h}");
     Ok(())
 }
 
