@@ -97,9 +97,11 @@ fn reserved_device(stem: &str) -> bool {
     )
 }
 
-/// The title a spool's path carries, or `None` for a path that [`spool_path`] did not write: one
-/// name for a tail, so a pane and a History row agree. The round trip is stable, not the identity:
-/// `--title "x--"` writes `x---<pid>.txt` and reads `x`.
+/// The title a spool's path carries, or `None` for a path that is not shaped like a spool: one name
+/// for a tail, so a pane and a History row read a tail's title the same way. A path's shape does not
+/// prove Laura wrote the file, so each caller adds its own proof: a pane has its `tail` mark, and a
+/// History row has the path alone. The round trip is stable, not the identity: `--title "x--"`
+/// writes `x---<pid>.txt` and reads `x`.
 pub(crate) fn spool_title(path: &str) -> Option<String> {
     let stem = Path::new(path)
         .file_name()?

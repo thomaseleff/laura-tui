@@ -410,7 +410,9 @@ fn lines(start: Option<u32>, end: Option<u32>) -> String {
 }
 
 /// What a row calls the file its command acted on: a `laura tail`'s title where Laura can prove the
-/// path is its own spool, so a tail's rows read its title, else the file's name.
+/// path is its own spool, so a tail's rows read its title, else the file's name. A row has no `tail`
+/// mark, so it proves the spool by its place: a tail whose client spooled outside the runtime dir
+/// keeps its filename here while its pane reads the title (#396).
 fn name(path: &str) -> String {
     if is_runtime_temp(path)
         && let Some(title) = platform::spool_title(path)

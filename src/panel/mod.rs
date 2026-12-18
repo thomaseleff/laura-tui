@@ -1094,7 +1094,9 @@ impl Panel {
     }
 
     /// A tail pane's title, which names the pane in a pane header or a border. `None` for a pane
-    /// that is not a tail, or whose path no longer reads as a spool.
+    /// that is not a tail, or whose path no longer reads as a spool. The pane's `tail` mark is the
+    /// proof that Laura wrote the spool, so a tail whose client spooled outside the runtime dir
+    /// (#152) still reads its title, where a History row cannot (#396).
     pub fn tail_title(&self) -> Option<String> {
         self.tail
             .then(|| crate::platform::spool_title(&self.path))
