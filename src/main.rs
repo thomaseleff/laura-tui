@@ -271,6 +271,7 @@ fn main() -> Result<()> {
                 focus: !no_focus,
                 follow,
                 tail: false,
+                tail_title: None,
                 dry_run,
                 highlight,
                 diff,
@@ -654,12 +655,9 @@ fn tail(
     let runtime = laura::platform::runtime_dir();
     std::fs::create_dir_all(&runtime)
         .with_context(|| format!("couldn't create {}", runtime.display()))?;
-    let stem = title.as_deref().unwrap_or("tail");
-    let stem: String = stem
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect();
-    let path = runtime.join(format!("{stem}-{}.txt", std::process::id()));
+    // One title for the spool's name and for the pane, so neither reads the other's from a path.
+    let title = laura::platform::spool_stem(title.as_deref());
+    let path = laura::platform::spool_path(&runtime, Some(&title), std::process::id());
     let mut file = std::fs::File::create(&path)?;
 
     // Open the pane first (empty file is fine) so it appears immediately, then stream into it.
@@ -674,6 +672,7 @@ fn tail(
             focus: false,
             follow,
             tail: true,
+            tail_title: Some(title),
             dry_run: false,
             highlight: None,
             diff: false,

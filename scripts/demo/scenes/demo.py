@@ -162,7 +162,7 @@ async def scene(user, agent, camera, other):
         agent.laura("tail", *tail_args, pipe=pipe, shown=f"python app.py 2>&1 | laura tail {' '.join(tail_args)}")
     )
     try:
-        log = await pane_titled(user, "app-log")
+        log = await pane_titled(user, "app.log")
         # Wait on the port with a socket, so that no request of the scene's own shows in the log.
         for _ in range(50):
             try:

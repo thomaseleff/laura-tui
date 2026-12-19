@@ -68,6 +68,9 @@ pub struct Panel {
     pub follow: bool,
     /// Opened by `laura tail`: pausable whatever its spool path (#152).
     pub tail: bool,
+    /// The title `laura tail` sent, which a pane header and a border show in place of the spool's
+    /// name. A path holds no proof of a tail's title, so a pane reads it from the command (#396).
+    pub tail_title: Option<String>,
     /// Last-seen source signature (mtime, byte len); drives `reload_if_changed`.
     sig: Option<(SystemTime, u64)>,
     /// Terse read error from the last render, or `None` if the file read cleanly. Drives the open-time stderr warning.
@@ -210,6 +213,7 @@ impl Panel {
         } = rendered;
         Panel {
             path,
+            tail_title: None,
             content,
             styled,
             nowrap,

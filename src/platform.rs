@@ -43,6 +43,79 @@ pub fn runtime_dir() -> PathBuf {
         data_dir().join("runtime").join("laura") // a bare /tmp is shared between users
     }
 }
+
+/// The path of a `laura tail` spool: `<title>-<pid>.txt` in `dir`, with the title kept to a stem.
+/// The one place that writes a spool's name, so [`spool_title`] reads it back the same way.
+pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
+    dir.join(format!("{}-{}.txt", spool_stem(title), pid))
+}
+
+/// A `--title` as a spool's stem: alphanumerics, `-`, `_`, `.` and a space stay, everything else a
+/// `-`, and the title's outer spaces and `-` go. The stem is the title: the pane shows it, and a
+/// spool's name is it plus `-<pid>`, so the two readings cannot part company. A title that leaves no
+/// readable stem reads as no title and takes the default, so [`spool_title`] reads a title back from
+/// every path [`spool_path`] writes.
+pub fn spool_stem(title: Option<&str>) -> String {
+    let cleaned: String = title
+        .unwrap_or("tail")
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let stem = cleaned.trim_matches(['-', ' ']);
+    if stem.is_empty() || reserved_device(stem) {
+        return "tail".into();
+    }
+    stem.into()
+}
+
+/// Whether a stem's first `.` segment names a Windows device, such as `CON`, `COM1` or `NUL`.
+/// Windows refuses such a name whatever its extension, so a spool of `COM1.log-12.txt` cannot be
+/// created. It is Windows' own rule, so it holds on Windows alone.
+fn reserved_device(stem: &str) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    const FIXED: [&str; 7] = ["CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$"];
+    let name = stem
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    if FIXED.contains(&name.as_str()) {
+        return true;
+    }
+    // COM0 to COM9, and LPT0 to LPT9.
+    matches!(
+        name.as_bytes(),
+        [b'C', b'O', b'M', b'0'..=b'9'] | [b'L', b'P', b'T', b'0'..=b'9']
+    )
+}
+
+/// The title a spool's path echoes, or `None` for a name that is not a spool's: `<stem>-<pid>.txt`,
+/// where the stem holds no outer `-` and no outer space. The round trip is the identity, so
+/// `--title "x--"` writes `x-<pid>.txt` and reads `x`, the stem the pane holds. A History row reads
+/// it; a pane reads the title `laura tail` sent, because a path's shape cannot prove Laura wrote the
+/// file it names (#396).
+pub(crate) fn spool_title(path: &str) -> Option<String> {
+    let stem = Path::new(path)
+        .file_name()?
+        .to_str()?
+        .strip_suffix(".txt")?;
+    // One trailing `-[0-9]+` is the pid, so `--title build-2` keeps its digits. A name with no head,
+    // such as `-12.txt`, is no spool: `spool_stem` never writes one, so no title can be read from it.
+    let (head, pid) = stem.rsplit_once('-')?;
+    (!head.is_empty() && !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| head.to_string())
+}
+
 /// A page that redirects to `url`, for the user's browser: the browser's command line, which
 /// `ps` shows to other users, then holds only a path that they can't read (Jupyter's redirect
 /// file). The page holds only the port and a hex token, so `url` needs no escaping.
@@ -134,6 +207,7 @@ pub(crate) fn shown_root(root: &Path) -> String {
         shown
     }
 }
+
 /// The program that opens the user's browser, and the folder where that browser can read the page.
 pub struct Opener {
     browser: Option<PathBuf>,
