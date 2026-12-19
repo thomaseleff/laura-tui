@@ -99,25 +99,21 @@ fn reserved_device(stem: &str) -> bool {
     )
 }
 
-/// The title a spool's path echoes, or `None` for a path that is not shaped like a spool. One reader
-/// is left: a History row, which has no command to ask. A pane reads the title `laura tail` sent
-/// instead, because a path's shape cannot prove Laura wrote the file it names (#396). The round trip
-/// is the identity, because `spool_stem` gives a stem no outer `-` and no outer space: `--title
-/// "x--"` writes `x-<pid>.txt` and reads `x`, the stem the pane holds.
+/// The title a spool's path echoes, or `None` for a name that is not a spool's: `<stem>-<pid>.txt`,
+/// where the stem holds no outer `-` and no outer space. The round trip is the identity, so
+/// `--title "x--"` writes `x-<pid>.txt` and reads `x`, the stem the pane holds. A History row reads
+/// it; a pane reads the title `laura tail` sent, because a path's shape cannot prove Laura wrote the
+/// file it names (#396).
 pub(crate) fn spool_title(path: &str) -> Option<String> {
     let stem = Path::new(path)
         .file_name()?
         .to_str()?
         .strip_suffix(".txt")?;
-    // One trailing `-[0-9]+` is the pid, so `--title build-2` keeps its digits.
+    // One trailing `-[0-9]+` is the pid, so `--title build-2` keeps its digits. A name with no head,
+    // such as `-12.txt`, is no spool: `spool_stem` never writes one, so no title can be read from it.
     let (head, pid) = stem.rsplit_once('-')?;
-    (!pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit())).then(|| {
-        if head.is_empty() {
-            spool_stem(None)
-        } else {
-            head.to_string()
-        }
-    })
+    (!head.is_empty() && !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| head.to_string())
 }
 
 /// A page that redirects to `url`, for the user's browser: the browser's command line, which
