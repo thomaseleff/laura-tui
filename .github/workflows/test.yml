@@ -9,13 +9,30 @@ on:
 permissions:
   contents: read
 
+# A new push to a pull request cancels the older push's run; main and a dispatch each get their own group.
+concurrency:
+  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+env:
+  # Binaries whose tests outside their `os` module test no behavior that differs by OS: pull requests run those tests on Linux alone (#397).
+  OS_NEUTRAL: >-
+    binary(=client) | binary(=browser) | binary(=browser_input) | binary(=browser_agent)
+    | binary(=browser_threads) | binary(=web) | binary(=markdown_lines) | binary(=panel)
+    | binary(=diff_gutter) | binary(=diff_view) | binary(=rendered)
+    | binary(=review_guard) | binary(=arrange) | binary(=tabs) | binary(=scroll)
+    | binary(=hscroll) | binary(=highlight) | binary(=tree) | binary(=review)
+    | binary(=overflow) | binary(=comment_author) | binary(=view)
+
 jobs:
   test:
     name: test (${{ matrix.os }}, ${{ matrix.tests.name }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest] # Windows exercises the ConPTY path
+        # Windows exercises the ConPTY path. A pull request runs the 4 jobs on Linux alone, and
+        # `os` on Windows and macOS, whose runners are few (#397); main and a dispatch run all 12.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
         # `app` runs the tests that start no Chrome. The browser tests (nextest's `chrome` group,
         # .config/nextest.toml) run in 3 jobs of about equal time; the last job takes the rest of the group.
         tests:
@@ -23,6 +40,7 @@ jobs:
           - { name: browser_input, filter: 'binary(=browser_input)' }
           - { name: client, filter: 'binary(=client)' }
           - { name: browser, filter: 'group(chrome) & not binary(=browser_input) & not binary(=client)' }
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"windows-latest","tests":{"name":"os"}},{"os":"macos-latest","tests":{"name":"os"}}]' || '[]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,24 +58,25 @@ jobs:
         timeout-minutes: 5 # Chrome's first start takes 7–30 s, and an install about a minute
       # The editor tests run a real Neovim.
       - name: Install Neovim
-        if: matrix.tests.name == 'app'
+        if: matrix.tests.name == 'app' || matrix.tests.name == 'os'
         shell: bash
+        env:
+          # One version on each OS, from GitHub's releases: a package manager can install no `nvim`
+          # in an outage, or a new version under the tests (#386).
+          NVIM: v0.13.0
         run: |
-          # Each branch ends with `nvim --version`, so a failed install fails the step.
-          if [ "$RUNNER_OS" = Windows ]; then
-            # The GitHub release, not Chocolatey, whose outages passed this step without `nvim`.
-            curl -sSfL --retry 5 -o "$RUNNER_TEMP/nvim.zip" https://github.com/neovim/neovim/releases/download/v0.12.6/nvim-win64.zip
-            # Windows' own tar (bsdtar) reads zip; the image's Git Bash has no `unzip`, and its GNU tar can't.
-            /c/Windows/System32/tar.exe -xf "$RUNNER_TEMP/nvim.zip" -C "$RUNNER_TEMP"
-            "$RUNNER_TEMP/nvim-win64/bin/nvim.exe" --version
-            echo "$RUNNER_TEMP/nvim-win64/bin" >> "$GITHUB_PATH"
-          elif [ "$RUNNER_OS" = macOS ]; then
-            brew install neovim
-            nvim --version
-          else
-            sudo apt-get update && sudo apt-get install -y neovim
-            nvim --version
-          fi
+          case "$RUNNER_OS" in
+            Windows) asset=nvim-win64; ext=zip ;;
+            macOS) asset=nvim-macos-arm64; ext=tar.gz ;;
+            *) asset=nvim-linux-x86_64; ext=tar.gz ;;
+          esac
+          curl -sSfL --retry 5 -o "$RUNNER_TEMP/nvim.$ext" "https://github.com/neovim/neovim/releases/download/$NVIM/$asset.$ext"
+          # Windows' own tar (bsdtar) reads zip; the image's Git Bash has no `unzip`, and its GNU tar can't.
+          if [ "$RUNNER_OS" = Windows ]; then tar=/c/Windows/System32/tar.exe; else tar=tar; fi
+          "$tar" -xf "$RUNNER_TEMP/nvim.$ext" -C "$RUNNER_TEMP"
+          # A failed install fails the step here.
+          "$RUNNER_TEMP/$asset/bin/nvim" --version
+          echo "$RUNNER_TEMP/$asset/bin" >> "$GITHUB_PATH"
       - name: Run the tests
         shell: bash
         env:
@@ -68,11 +87,24 @@ jobs:
           if [ "$TESTS" = app ]; then
             cargo nextest run --locked --profile ci -E "$FILTER"
             cargo test --locked --doc
+          elif [ "$TESTS" = os ]; then
+            OS_TESTS="not ($OS_NEUTRAL) | test(/^os::/)"
+            # Each call runs after a failed one, so the job shows every failure; the step fails at the end.
+            status=0
+            cargo nextest run --locked --profile ci -E "not group(chrome) & ($OS_TESTS)" || status=1
+            # The second call writes its own junit.xml.
+            mv target/nextest/ci/junit.xml target/nextest/ci/junit-app.xml || status=1
+            # One Chrome at a time, as below.
+            cargo nextest run --locked --profile ci -E "group(chrome) & ($OS_TESTS)" --test-threads 1 || status=1
+            cargo test --locked --doc || status=1
+            exit $status
           else
             # One Chrome at a time: the runners have 3–4 vCPUs.
             cargo nextest run --locked --profile ci -E "$FILTER" --test-threads 1
             # Linux runs the macOS dropdown keys too, against Linux Chrome's own results.
             if [ "$RUNNER_OS" = Linux ] && [ "$TESTS" = browser_input ]; then
+              # The second call writes its own junit.xml.
+              mv target/nextest/ci/junit.xml target/nextest/ci/junit-browser_input.xml
               LAURA_EMULATE_MAC_SELECT=1 cargo nextest run --locked --profile ci --test-threads 1 --test browser_input dropdown
             fi
           fi
@@ -84,6 +116,6 @@ jobs:
           name: junit-${{ matrix.os }}-${{ matrix.tests.name }}
           # Each test process's log folder: Laura's logs, its children's stderr and Chrome's logs.
           path: |
-            target/nextest/ci/junit.xml
+            target/nextest/ci/junit*.xml
             target/tmp/logs/
           if-no-files-found: ignore

@@ -74,7 +74,8 @@ vim.api.nvim_create_autocmd('BufReadPost', {
   end,
 })
 -- Laura refuses to close the pane while this file exists; see Tab::edits_guard. BufModifiedSet
--- misses `:w`, `:e!` and `:set nomodified`, hence the rest; a buffer being deleted doesn't count.
+-- (before Neovim 0.13) or OptionSet `modified` (0.13) catches an edit and an undo, BufWritePost
+-- `:w` and BufReadPost `:e!`; a buffer being deleted doesn't count.
 local dirty = vim.env.LAURA_DIRTY
 local function sync(ev)
   for _, b in ipairs(vim.api.nvim_list_bufs()) do
@@ -87,8 +88,9 @@ local function sync(ev)
   end
   os.remove(dirty)
 end
-vim.api.nvim_create_autocmd({ 'BufModifiedSet', 'BufWritePost', 'BufReadPost', 'BufDelete' }, {
-  callback = sync,
-})
+local events = { 'BufWritePost', 'BufReadPost', 'BufDelete' }
+-- Neovim 0.13 removed BufModifiedSet, and an unknown event stops this file at an error (#386).
+if vim.fn.exists('##BufModifiedSet') == 1 then table.insert(events, 'BufModifiedSet') end
+vim.api.nvim_create_autocmd(events, { callback = sync })
 -- Its own autocmd: for Buf* events a pattern matches file names.
 vim.api.nvim_create_autocmd('OptionSet', { pattern = 'modified', callback = sync })
