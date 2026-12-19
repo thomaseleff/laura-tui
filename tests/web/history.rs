@@ -435,6 +435,26 @@ fn a_title_with_an_outer_dash_reads_one_title() -> Result<()> {
     Ok(())
 }
 
+/// A title whose only characters the rule turns into `-` and a space names no tail, so it reads the
+/// default rather than a blank pane and a file that starts with a space.
+#[test]
+fn a_title_of_only_dashes_and_spaces_reads_the_default() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    assert!(rig.run(&["tail", "--title", "! !"]).status.success());
+    let h = history_when(&mut rig, &mut ws, "the tail's open row", |c| {
+        verbs(c).contains(&"open".to_string())
+    });
+    assert_eq!(row(&h, "open")["target"], "tail", "{h}");
+    let pane = rig.tab.panels.values().next().expect("a tail pane");
+    assert_eq!(
+        pane.tail_title.as_deref(),
+        Some("tail"),
+        "the pane reads the row"
+    );
+    Ok(())
+}
+
 /// A tail with no `--title` reads its default stem, `tail`, as its row's name.
 #[test]
 fn a_tail_row_without_a_title_shows_tail() -> Result<()> {

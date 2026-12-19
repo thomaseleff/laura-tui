@@ -51,9 +51,10 @@ pub fn spool_path(dir: &Path, title: Option<&str>, pid: u32) -> PathBuf {
 }
 
 /// A `--title` as a spool's stem: alphanumerics, `-`, `_`, `.` and a space stay, everything else a
-/// `-`, and the title's outer spaces and `-` go. The stem is the title: the pane shows it and a
-/// spool's name is it plus `-<pid>`, so the two readings of a title cannot part company. A title that leaves no readable stem reads as no title and
-/// takes the default, so [`spool_title`] reads a title back from every path [`spool_path`] writes.
+/// `-`, and the title's outer spaces and `-` go. The stem is the title: the pane shows it, and a
+/// spool's name is it plus `-<pid>`, so the two readings cannot part company. A title that leaves no
+/// readable stem reads as no title and takes the default, so [`spool_title`] reads a title back from
+/// every path [`spool_path`] writes.
 pub fn spool_stem(title: Option<&str>) -> String {
     let cleaned: String = title
         .unwrap_or("tail")
@@ -67,7 +68,7 @@ pub fn spool_stem(title: Option<&str>) -> String {
             }
         })
         .collect();
-    let stem = cleaned.trim_matches('-');
+    let stem = cleaned.trim_matches(['-', ' ']);
     if stem.is_empty() || reserved_device(stem) {
         return "tail".into();
     }
@@ -101,8 +102,8 @@ fn reserved_device(stem: &str) -> bool {
 /// The title a spool's path echoes, or `None` for a path that is not shaped like a spool. One reader
 /// is left: a History row, which has no command to ask. A pane reads the title `laura tail` sent
 /// instead, because a path's shape cannot prove Laura wrote the file it names (#396). The round trip
-/// the identity, because `spool_stem` gives a stem no outer `-`: `--title "x--"` writes
-/// `x-<pid>.txt` and reads `x`, the stem the pane holds.
+/// is the identity, because `spool_stem` gives a stem no outer `-` and no outer space: `--title
+/// "x--"` writes `x-<pid>.txt` and reads `x`, the stem the pane holds.
 pub(crate) fn spool_title(path: &str) -> Option<String> {
     let stem = Path::new(path)
         .file_name()?
