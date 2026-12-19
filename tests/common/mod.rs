@@ -48,7 +48,7 @@ pub fn trace() {
         // readers (`Command` spawn, `env::var`).
         unsafe {
             if std::env::var_os("LAURA_LOG").is_none() {
-                std::env::set_var("LAURA_LOG", "laura=trace");
+                std::env::set_var("LAURA_LOG", "laura=trace,laura::hook=trace");
             }
             std::env::set_var("LAURA_LOG_DIR", &dir);
         }
