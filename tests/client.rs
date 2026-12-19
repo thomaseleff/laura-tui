@@ -1988,7 +1988,8 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
          && document.querySelector('#sbtn .said').textContent.includes('second say') \
          && !!document.activeElement.closest('#p0 .term')",
     );
-    // A write to the shell ends `said`: while `said` holds, no byte reached the shell.
+    // A byte to the shell opens the drawer: while the drawer stays minimized, no `Esc` reached the
+    // shell.
     c.press(ESCAPE);
     c.until(
         &mut r,
@@ -2244,162 +2245,6 @@ fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
     Ok(())
 }
 
-/// #214: after a submitted inline review, the canvas shows the project at a glance, and its
-/// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
-/// folder is the crate, which has a README.
-#[test]
-fn a_click_on_the_glance_opens_the_file() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    // The shared home (`isolate_home`): before the rig, which picks the canvas at its first turn.
-    let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-    std::fs::create_dir_all(&sessions)?;
-    let review = json!({"type": "review", "ts": 1, "pane": 1, "path": "x"});
-    std::fs::write(sessions.join("client-glance.ndjson"), format!("{review}\n"))?;
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let at = c.until(
-        &mut r,
-        "the README card's button",
-        "layout?.canvas === 'glance' && (() => { \
-           const b = document.querySelector('#canvas .glance [data-path=\"README.md\"]')?.getBoundingClientRect(); \
-           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
-    );
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "README.md in a focused file pane",
-        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'README.md')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// The glance at 1280×870, with a session in the crate, the rig's folder, for the sessions card. The
-/// home is the shared one, as in `a_click_on_the_glance_opens_the_file`.
-fn open_glance(r: &mut Rig, path: &std::path::Path) -> Result<Client> {
-    let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-    std::fs::create_dir_all(&sessions)?;
-    let root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
-    // As Laura names its folder: without Windows' `\\?\`.
-    let root = root.to_string_lossy();
-    let root = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
-    let ready = json!({"type": "ready", "ts": 1, "root": root, "title": "glance fit"});
-    let review = json!({"type": "review", "ts": 2, "pane": 1, "path": root.join("README.md")});
-    std::fs::write(
-        sessions.join("client-glance-fit.ndjson"),
-        format!("{ready}\n{review}\n"),
-    )?;
-    let c = Client::open(r, path);
-    c.resize(1280, 870);
-    c.until(
-        r,
-        "the glance's sessions card",
-        "layout?.canvas === 'glance' && document.querySelector('#canvas .glance .sess')",
-    );
-    for _ in 0..10 {
-        r.pump();
-    }
-    Ok(c)
-}
-
-/// #258: the glance shows README, Latest (or Changes) and Recently in this folder side by side, as
-/// tall as the room above the drawer at its least height. The drawer covers the cards' lower part;
-/// the user drags the drawer to its least height and sees each card in full, while the canvas holds
-/// still. The crate's README is long, so the README card scrolls inside itself.
-#[test]
-fn the_glance_shows_in_full_over_the_least_drawer() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    let measure = "(() => { const c = document.getElementById('canvas'), \
-           cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
-         return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
-           bottom: Math.max(...cards.map(g => box(g).bottom)), drawer: box(document.getElementById('p0')).top, \
-           scrolls: c.scrollHeight > c.clientHeight + 1, \
-           spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
-           short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
-    let before = c.eval(measure).map_err(anyhow::Error::msg)?;
-    let rects = before["rects"].as_array().cloned().unwrap_or_default();
-    let at = |i: usize, k: usize| rects[i][k].as_f64().unwrap_or(f64::NAN);
-    assert_eq!(rects.len(), 3, "three cards: {before}");
-    assert!(
-        (0..3).all(|i| (at(i, 1) - at(0, 1)).abs() <= 1.0)
-            && at(0, 0) < at(1, 0)
-            && at(1, 0) < at(2, 0),
-        "three cards side by side: {before}"
-    );
-    assert!(
-        at(0, 2) > at(1, 2) && at(0, 2) > at(2, 2),
-        "the README card is the widest: {before}"
-    );
-    assert_eq!(before["scrolls"], json!(false), "{before}");
-    assert_eq!(before["spill"], json!(0), "{before}");
-    assert_eq!(before["short"], json!([]), "{before}");
-    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
-    assert!(
-        num(&before, "drawer") < num(&before, "bottom"),
-        "the drawer covers the cards: {before}"
-    );
-    // As in `a_drawer_step_holds_while_the_web_app_reconnects`: no socket, so the steps change the
-    // drawer and save no height to the shared home.
-    c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
-        .map_err(anyhow::Error::msg)?;
-    for _ in 0..10 {
-        c.press(CTRL_SHIFT_DOWN);
-    }
-    // A turn of the shell's `ResizeObserver`.
-    let after = c
-        .eval(&format!(
-            "new Promise(r => setTimeout(() => r({measure}), 100))"
-        ))
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(after["rects"], before["rects"], "the canvas holds still");
-    assert!(
-        num(&after, "bottom") <= num(&after, "drawer") + 1.0,
-        "the whole glance shows: {after}"
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #251: the canvas that comes back shows three skeleton cards, marked busy for a screen reader,
-/// also after a glance with one card, until Laura's glance replaces them.
-#[test]
-fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    // Laura's frames, replayed: a glance with one card, the canvas hidden, then the glance again.
-    let js = "(() => {
-        const g = document.querySelector('#canvas .glance'), frame = m => ws.onmessage({ data: JSON.stringify(m) });
-        const state = () => [g.querySelectorAll('.gcard.skel').length, g.classList.contains('one'), g.getAttribute('aria-busy')];
-        const glance = { t: 'glance', readme: { name: 'README.md', html: '<p>Hi</p>' }, project: null, sessions: [] };
-        frame(glance);
-        const one = state();
-        frame({ ...layout, t: 'layout', canvas: null });
-        const hidden = state();
-        frame({ ...layout, t: 'layout', canvas: 'glance' });
-        frame(glance);
-        return [one, hidden, state()];
-    })()";
-    assert_eq!(
-        c.eval(js),
-        Ok(json!([
-            [0, true, null],
-            [3, false, "true"],
-            [0, true, null]
-        ]))
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
 /// #325: while the shell is a pane, the shell button stays on the bottom line and shows a say, and
 /// a click on it goes to the shell, then back to the panes. While the shell has the focus, the say
 /// and its Reply field hide, as in the open drawer.
@@ -2545,49 +2390,6 @@ fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()
          && !document.getElementById('reply').checkVisibility() \
          && !document.querySelector('#sayc .long')",
     );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
-/// README card takes half of the height, and the two lists share the rest.
-#[test]
-fn the_glance_stacks_beside_the_docked_shell() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(
-        &mut r,
-        "the canvas beside the docked shell",
-        "document.getElementById('canvas').classList.contains('docked')",
-    );
-    for _ in 0..10 {
-        r.pump();
-    }
-    let fit = c.eval(
-        "(() => { const c = document.getElementById('canvas'), box = e => e.getBoundingClientRect(), \
-             cards = [...c.querySelectorAll('.gcard')].map(box), p0 = document.getElementById('p0'), \
-             shell = box(p0), inset = parseFloat(getComputedStyle(p0, '::before').top); \
-           return { stacked: cards.every((g, i) => !i || (Math.abs(g.left - cards[0].left) <= 1 && g.top >= cards[i - 1].bottom)), \
-             top: cards[0].top - shell.top - inset, bottom: cards[2].bottom - shell.bottom + inset, \
-             readme: cards[0].height / (cards[2].bottom - cards[0].top), lists: cards[1].height - cards[2].height, \
-             scrolls: c.scrollHeight > c.clientHeight + 1, cards: cards.length }; })()",
-    );
-    let fit = fit.map_err(anyhow::Error::msg)?;
-    let num = |k: &str| fit[k].as_f64().unwrap_or(f64::NAN);
-    assert_eq!(fit["cards"], json!(3), "{fit}");
-    assert_eq!(fit["stacked"], json!(true), "{fit}");
-    assert!(
-        num("top").abs() <= 1.0 && num("bottom").abs() <= 1.0,
-        "in line with the shell's card: {fit}"
-    );
-    assert!(num("readme") >= 0.49, "the README card takes half: {fit}");
-    assert!(num("lists").abs() <= 1.0, "the lists share the rest: {fit}");
-    assert_eq!(fit["scrolls"], json!(false), "{fit}");
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -3288,4 +3090,281 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
          && !document.querySelector('#sayc .reply').checkVisibility()",
     );
     Ok(())
+}
+
+/// #295: without hooks, a bell after a say tops the say's card with the amber `Waiting for you` and
+/// `Go to the shell`, and the card keeps its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_say_shows_waiting_on_the_says_card() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card with its Reply field",
+        "document.getElementById('sbtn').classList.contains('long') \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.querySelector('#sbtn .wt').checkVisibility()",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the card's Waiting for you, with its Reply field",
+        "layout.waiting && layout.turn === 'unknown' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .wt').checkVisibility() \
+         && document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you · ')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #295: with the hooks, a bell after `Stop` only marks the end of the turn, so the say's card stays
+/// plain, with its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_turn_with_hooks_keeps_the_says_card_plain() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-stop-bell-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
+    r.drive(&["say", "Done. Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card",
+        "document.getElementById('sbtn').classList.contains('long')",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the plain card with its Reply field",
+        "layout.waiting && layout.turn === 'idle' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && !document.querySelector('#sbtn .wt').checkVisibility() \
+         && !document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+mod os {
+    //! The glance tests, which write Laura's sessions folder and match the folder's path, without
+    //! Windows' `\\?\`: a pull request runs them on macOS and Windows too (#397).
+
+    use super::*;
+
+    /// #214: after a submitted inline review, the canvas shows the project at a glance, and its
+    /// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
+    /// folder is the crate, which has a README.
+    #[test]
+    fn a_click_on_the_glance_opens_the_file() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        // The shared home (`isolate_home`): before the rig, which picks the canvas at its first turn.
+        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
+        std::fs::create_dir_all(&sessions)?;
+        let review = json!({"type": "review", "ts": 1, "pane": 1, "path": "x"});
+        std::fs::write(sessions.join("client-glance.ndjson"), format!("{review}\n"))?;
+        let mut r = bare()?;
+        let c = Client::open(&mut r, &path);
+        let at = c.until(
+        &mut r,
+        "the README card's button",
+        "layout?.canvas === 'glance' && (() => { \
+           const b = document.querySelector('#canvas .glance [data-path=\"README.md\"]')?.getBoundingClientRect(); \
+           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
+    );
+        c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+        c.until(
+        &mut r,
+        "README.md in a focused file pane",
+        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'README.md')",
+    );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// The glance at 1280×870, with a session in the crate, the rig's folder, for the sessions card. The
+    /// home is the shared one, as in `a_click_on_the_glance_opens_the_file`.
+    fn open_glance(r: &mut Rig, path: &std::path::Path) -> Result<Client> {
+        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
+        std::fs::create_dir_all(&sessions)?;
+        let root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
+        // As Laura names its folder: without Windows' `\\?\`.
+        let root = root.to_string_lossy();
+        let root = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
+        let ready = json!({"type": "ready", "ts": 1, "root": root, "title": "glance fit"});
+        let review = json!({"type": "review", "ts": 2, "pane": 1, "path": root.join("README.md")});
+        std::fs::write(
+            sessions.join("client-glance-fit.ndjson"),
+            format!("{ready}\n{review}\n"),
+        )?;
+        let c = Client::open(r, path);
+        c.resize(1280, 870);
+        c.until(
+            r,
+            "the glance's sessions card",
+            "layout?.canvas === 'glance' && document.querySelector('#canvas .glance .sess')",
+        );
+        for _ in 0..10 {
+            r.pump();
+        }
+        Ok(c)
+    }
+
+    /// #258: the glance shows README, Latest (or Changes) and Recently in this folder side by side, as
+    /// tall as the room above the drawer at its least height. The drawer covers the cards' lower part;
+    /// the user drags the drawer to its least height and sees each card in full, while the canvas holds
+    /// still. The crate's README is long, so the README card scrolls inside itself.
+    #[test]
+    fn the_glance_shows_in_full_over_the_least_drawer() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        let measure = "(() => { const c = document.getElementById('canvas'), \
+           cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
+         return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
+           bottom: Math.max(...cards.map(g => box(g).bottom)), drawer: box(document.getElementById('p0')).top, \
+           scrolls: c.scrollHeight > c.clientHeight + 1, \
+           spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
+           short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
+        let before = c.eval(measure).map_err(anyhow::Error::msg)?;
+        let rects = before["rects"].as_array().cloned().unwrap_or_default();
+        let at = |i: usize, k: usize| rects[i][k].as_f64().unwrap_or(f64::NAN);
+        assert_eq!(rects.len(), 3, "three cards: {before}");
+        assert!(
+            (0..3).all(|i| (at(i, 1) - at(0, 1)).abs() <= 1.0)
+                && at(0, 0) < at(1, 0)
+                && at(1, 0) < at(2, 0),
+            "three cards side by side: {before}"
+        );
+        assert!(
+            at(0, 2) > at(1, 2) && at(0, 2) > at(2, 2),
+            "the README card is the widest: {before}"
+        );
+        assert_eq!(before["scrolls"], json!(false), "{before}");
+        assert_eq!(before["spill"], json!(0), "{before}");
+        assert_eq!(before["short"], json!([]), "{before}");
+        let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+        assert!(
+            num(&before, "drawer") < num(&before, "bottom"),
+            "the drawer covers the cards: {before}"
+        );
+        // As in `a_drawer_step_holds_while_the_web_app_reconnects`: no socket, so the steps change the
+        // drawer and save no height to the shared home.
+        c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
+            .map_err(anyhow::Error::msg)?;
+        for _ in 0..10 {
+            c.press(CTRL_SHIFT_DOWN);
+        }
+        // A turn of the shell's `ResizeObserver`.
+        let after = c
+            .eval(&format!(
+                "new Promise(r => setTimeout(() => r({measure}), 100))"
+            ))
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(after["rects"], before["rects"], "the canvas holds still");
+        assert!(
+            num(&after, "bottom") <= num(&after, "drawer") + 1.0,
+            "the whole glance shows: {after}"
+        );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// #251: the canvas that comes back shows three skeleton cards, marked busy for a screen reader,
+    /// also after a glance with one card, until Laura's glance replaces them.
+    #[test]
+    fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        // Laura's frames, replayed: a glance with one card, the canvas hidden, then the glance again.
+        let js = "(() => {
+        const g = document.querySelector('#canvas .glance'), frame = m => ws.onmessage({ data: JSON.stringify(m) });
+        const state = () => [g.querySelectorAll('.gcard.skel').length, g.classList.contains('one'), g.getAttribute('aria-busy')];
+        const glance = { t: 'glance', readme: { name: 'README.md', html: '<p>Hi</p>' }, project: null, sessions: [] };
+        frame(glance);
+        const one = state();
+        frame({ ...layout, t: 'layout', canvas: null });
+        const hidden = state();
+        frame({ ...layout, t: 'layout', canvas: 'glance' });
+        frame(glance);
+        return [one, hidden, state()];
+    })()";
+        assert_eq!(
+            c.eval(js),
+            Ok(json!([
+                [0, true, null],
+                [3, false, "true"],
+                [0, true, null]
+            ]))
+        );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
+    /// README card takes half of the height, and the two lists share the rest.
+    #[test]
+    fn the_glance_stacks_beside_the_docked_shell() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+            .map_err(anyhow::Error::msg)?;
+        c.until(
+            &mut r,
+            "the canvas beside the docked shell",
+            "document.getElementById('canvas').classList.contains('docked')",
+        );
+        for _ in 0..10 {
+            r.pump();
+        }
+        let fit = c.eval(
+        "(() => { const c = document.getElementById('canvas'), box = e => e.getBoundingClientRect(), \
+             cards = [...c.querySelectorAll('.gcard')].map(box), p0 = document.getElementById('p0'), \
+             shell = box(p0), inset = parseFloat(getComputedStyle(p0, '::before').top); \
+           return { stacked: cards.every((g, i) => !i || (Math.abs(g.left - cards[0].left) <= 1 && g.top >= cards[i - 1].bottom)), \
+             top: cards[0].top - shell.top - inset, bottom: cards[2].bottom - shell.bottom + inset, \
+             readme: cards[0].height / (cards[2].bottom - cards[0].top), lists: cards[1].height - cards[2].height, \
+             scrolls: c.scrollHeight > c.clientHeight + 1, cards: cards.length }; })()",
+    );
+        let fit = fit.map_err(anyhow::Error::msg)?;
+        let num = |k: &str| fit[k].as_f64().unwrap_or(f64::NAN);
+        assert_eq!(fit["cards"], json!(3), "{fit}");
+        assert_eq!(fit["stacked"], json!(true), "{fit}");
+        assert!(
+            num("top").abs() <= 1.0 && num("bottom").abs() <= 1.0,
+            "in line with the shell's card: {fit}"
+        );
+        assert!(num("readme") >= 0.49, "the README card takes half: {fit}");
+        assert!(num("lists").abs() <= 1.0, "the lists share the rest: {fit}");
+        assert_eq!(fit["scrolls"], json!(false), "{fit}");
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
 }

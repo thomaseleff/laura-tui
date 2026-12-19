@@ -144,23 +144,30 @@ fn overflow_warning_covers_overflow_too_small_and_fit() {
     );
 }
 
-/// A stale `LAURA_TAB` (a name this process never served — e.g. inherited across PID reuse)
-/// fails to connect rather than silently routing into a live tab.
-#[test]
-fn stale_address_errors_rather_than_misroutes() {
-    let bogus = format!("laura-{}-deadbeef-0.sock", std::process::id());
-    let r = laura::protocol::request(&bogus, &laura::Message::Layout);
-    assert!(r.is_err(), "connecting to an unserved name must Err");
-}
+mod os {
+    //! The tests of the workspace's socket, a Unix socket or a Windows named pipe: a pull request
+    //! runs them on macOS and Windows too (#397).
 
-#[test]
-fn a_closed_tab_releases_its_socket() -> Result<()> {
-    let tab = spawn_tab()?;
-    let socket = tab.socket.clone();
-    drop(tab);
-    // A stale `LAURA_TAB` fails to connect rather than reaching a listener nobody drains.
-    // `Ok(Ok)` is the EOF path: a listener still accepted the connection, then closed it.
-    let r = laura::protocol::request(&socket, &laura::Message::Layout);
-    assert!(r.is_err(), "the closed tab's socket answered: {r:?}");
-    Ok(())
+    use super::*;
+
+    /// A stale `LAURA_TAB` (a name this process never served — e.g. inherited across PID reuse)
+    /// fails to connect rather than silently routing into a live tab.
+    #[test]
+    fn stale_address_errors_rather_than_misroutes() {
+        let bogus = format!("laura-{}-deadbeef-0.sock", std::process::id());
+        let r = laura::protocol::request(&bogus, &laura::Message::Layout);
+        assert!(r.is_err(), "connecting to an unserved name must Err");
+    }
+
+    #[test]
+    fn a_closed_tab_releases_its_socket() -> Result<()> {
+        let tab = spawn_tab()?;
+        let socket = tab.socket.clone();
+        drop(tab);
+        // A stale `LAURA_TAB` fails to connect rather than reaching a listener nobody drains.
+        // `Ok(Ok)` is the EOF path: a listener still accepted the connection, then closed it.
+        let r = laura::protocol::request(&socket, &laura::Message::Layout);
+        assert!(r.is_err(), "the closed tab's socket answered: {r:?}");
+        Ok(())
+    }
 }

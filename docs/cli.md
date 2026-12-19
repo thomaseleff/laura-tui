@@ -288,7 +288,7 @@ Each event's fields:
 | `comment` | `pane`, `line` or `selector`, `body` (the comment's text) |
 | `say` | `body` |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
-| `wait` | `said` (`true` when the agent ran `laura say` since the user last wrote to the shell) |
+| `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the drawer](navigation.md#the-drawer)) |
 | `review` | `pane`, `path`, `comments` (thread count), `body`, `error` |
 | `reply` | `body` (the text that the user sent from the Reply field under a say), `error` |
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |

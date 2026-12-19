@@ -108,7 +108,7 @@ pub(crate) enum Event {
         body: String,
     },
     /// The shell began a wait: it rang the bell or sent a notification. `said`: a say came since
-    /// the user last wrote to the shell.
+    /// the user last sent a message.
     Wait {
         said: bool,
     },

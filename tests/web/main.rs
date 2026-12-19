@@ -35,10 +35,10 @@ mod layout;
 mod links;
 mod markdown;
 mod modes;
+mod os;
 mod pages;
 mod review;
 mod shell;
-mod start;
 mod turn;
 mod views;
 

@@ -2,8 +2,9 @@
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
 //! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
-//! agent's exit forget the turn; a hook from another session changes nothing; a context clear
-//! starts the new chat's session, but not after the agent's chat exits.
+//! agent's exit forget the turn; an `Enter` at a prompt keeps the say, and a new session ends it; a
+//! hook from another session changes nothing; a context clear starts the new chat's session, but not
+//! after the agent's chat exits.
 
 use laura::tab::held_notice;
 
@@ -168,6 +169,57 @@ fn the_answered_question_ends_the_prompt() -> Result<()> {
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
     hook_on(&mut rig, "ElicitationResult", &name, question("s", "1"));
     layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    Ok(())
+}
+
+/// An `Enter` at a permission prompt answers the prompt, not the say, so the shell button keeps the
+/// say; the next `Enter`, at the agent's prompt, sends a message and ends the say (#383).
+#[test]
+fn an_enter_at_a_prompt_keeps_the_say() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-enter-say")?;
+    rig.drive(&["say", "Run the tests?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
+        l["turn"] == "unknown"
+    });
+    assert_eq!(answered["said"], true, "{answered}");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
+    Ok(())
+}
+
+/// A plan's "Yes, clear context" keeps the say at the prompt, but the new session's History holds
+/// no say, so the new session ends the say (#383).
+#[test]
+fn a_plan_approval_with_a_clear_ends_the_say() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-clear-say")?;
+    rig.drive(&["say", "Approve the plan?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
+        l["turn"] == "unknown"
+    });
+    assert_eq!(answered["said"], true, "{answered}");
+    hook_on(&mut rig, "SessionEnd", &name, json!({"reason": "clear"}));
+    session_start(&mut rig, &session("turn-clear-say-next"), "clear");
+    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
+    Ok(())
+}
+
+/// A `ready` from another session starts a new History, which holds no say (#383).
+#[test]
+fn a_ready_from_another_session_ends_the_say() -> Result<()> {
+    let (mut rig, mut ws, _name, _dir) = commented("turn-ready-say")?;
+    rig.drive(&["say", "Go?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    let next = session("turn-ready-say-next");
+    rig.drive(&["ready", "--session", &next, "--agent", "claude"]);
+    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
     Ok(())
 }
 
