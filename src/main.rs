@@ -236,7 +236,7 @@ fn line_or_selector(s: String) -> Result<(Option<u32>, Option<String>)> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    laura::log::init();
+    laura::log::init(matches!(cli.command, Some(Cmd::Hook)).then_some(HOOK_LOG));
     match cli.command {
         Some(Cmd::Open {
             path,
@@ -506,22 +506,30 @@ const CLEARED: &str = "This chat runs in a Laura workspace. After the clear, Lau
 for this chat: a new journal and History, and the laura plugin's hooks. Load the laura skill \
 before you use a laura command. This is what laura ready printed for this chat:";
 
+/// The target of `laura hook`'s events, which its log needs in `LAURA_LOG`: Claude Code runs
+/// `laura hook` at each tool use, and a log file for each would fill the folder (#337).
+const HOOK_LOG: &str = "laura::hook";
+
 /// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
 /// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
 /// the exit code as an answer to the prompt. Only a `ready` answer, to a context clear's
 /// `SessionStart`, prints: `CLEARED` and the JSON that `laura ready` prints for the new chat.
 fn hook() {
     let Ok(tab) = std::env::var("LAURA_TAB") else {
-        tracing::debug!("a hook outside a workspace");
+        tracing::debug!(target: HOOK_LOG, "a hook outside a workspace");
         return;
     };
     match hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
         Ok(r @ Response::Ready { .. }) => match ready_json(r) {
             Ok(json) => println!("{CLEARED}\n{json}"),
-            Err(e) => tracing::warn!(error = %e, "the hook's ready answer isn't JSON"),
+            Err(e) => {
+                tracing::warn!(target: HOOK_LOG, error = %e, "the hook's ready answer isn't JSON")
+            }
         },
         Ok(_) => {}
-        Err(e) => tracing::warn!(error = %e, "the hook didn't reach the workspace"),
+        Err(e) => {
+            tracing::warn!(target: HOOK_LOG, error = %e, "the hook didn't reach the workspace")
+        }
     }
 }
 

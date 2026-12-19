@@ -305,6 +305,8 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 
 Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser. The browser's log holds the browser's own warnings and errors, and no line of a page's console.
 
+`laura hook` is the exception. Claude Code runs `laura hook` at each tool use, so `laura hook` writes its file only when the filter names `laura::hook`, for example `LAURA_LOG=debug,laura::hook=debug`. With a filter that names only `laura::hook`, such as `LAURA_LOG=laura::hook=debug`, Laura writes only the hook's own lines. Add a level, as in the first example, and the hook's file also holds Laura's version line, the hook's request to the workspace and the workspace's reply. The workspace's log stays the same. Without `laura::hook` in the filter, the workspace's log still lists each hook that the workspace receives: at `debug`, the workspace writes each connection to its socket, and a hook's connection writes a `request` line with the kind `hook`.
+
 Laura writes only its own events, never the events of the libraries that Laura uses.
 
 On macOS and Linux, only the user can read the log files.
@@ -322,7 +324,7 @@ Laura writes nothing at `error`: Laura's errors are at `warn`.
 
 When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
 
-Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, or if the filter names no level and no Laura event, Laura prints one line on stderr and starts without a log.
+Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, or if the filter names no level and no Laura event, Laura prints one line on stderr and starts without a log. `laura hook` prints the line only when the filter names `laura::hook`.
 
 ## Global
 
