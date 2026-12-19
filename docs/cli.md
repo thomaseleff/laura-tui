@@ -131,7 +131,8 @@ some-cmd | laura tail   Spool piped stdin to an internal file and show it in a t
       --title <t>       Pane title, which the pane's header and the History show in place of a
                         file name, and the stem of the spool file. The stem keeps ASCII letters,
                         digits, `-`, `_`, `.` and a space; every other character becomes `-`, so a
-                        title of other characters, such as a title in Chinese, reads `tail`. On
+                        title of other characters, such as a title in Chinese, reads `tail`. A title's
+                        outer `-` goes, so `build--` names a tail `build`. On
                         Windows a title of a device name, such as `COM1.log`, also reads `tail`,
                         because Windows refuses that file name. Name a tail after the command it
                         runs or the log it shows, in a few words, such as `cargo build` or

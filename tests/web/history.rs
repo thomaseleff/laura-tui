@@ -408,6 +408,33 @@ fn a_tail_open_row_shows_the_tail_title() -> Result<()> {
     Ok(())
 }
 
+/// #277: a title's outer `-` is not part of the stem, so the row and the pane read one title.
+#[test]
+fn a_title_with_an_outer_dash_reads_one_title() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    assert!(rig.run(&["tail", "--title", "build--"]).status.success());
+    let h = history_when(&mut rig, &mut ws, "the tail's open row", |c| {
+        verbs(c).contains(&"open".to_string())
+    });
+    assert_eq!(row(&h, "open")["target"], "build", "{h}");
+    let pane = rig.tab.panels.values().next().expect("a tail pane");
+    assert_eq!(
+        pane.tail_title.as_deref(),
+        Some("build"),
+        "the pane reads the row"
+    );
+    let name = Path::new(&pane.path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(
+        name.starts_with("build-") && !name.starts_with("build--"),
+        "{name}"
+    );
+    Ok(())
+}
+
 /// A tail with no `--title` reads its default stem, `tail`, as its row's name.
 #[test]
 fn a_tail_row_without_a_title_shows_tail() -> Result<()> {
