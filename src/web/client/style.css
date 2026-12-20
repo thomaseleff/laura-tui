@@ -830,7 +830,7 @@ kbd {
 .sbtn .go { display: inline-flex; align-items: center; gap: 6px; }
 /* While the agent works: a wave runs through the letters' color, 110ms from one letter to the next,
    then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
-.sbtn .wk { color: var(--mute); font-weight: 400; }
+.sbtn .wk { color: var(--mute); }
 .sbtn .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
 @keyframes wkwave { 0%, 36%, 100% { color: var(--mute); } 18% { color: var(--fg); } }
 /* With the drawer closed, the agent's latest say. A short one stays on the bottom line. */
