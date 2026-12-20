@@ -256,6 +256,38 @@ fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     Ok(())
 }
 
+/// #404: the layout frame's `status`, which each list of workspaces shows, follows the turn; a
+/// prompt waits until the user answers it, not when the user moves to the shell; a bell waits too.
+#[test]
+fn the_status_follows_the_wait_and_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-status")?;
+    layout_when(&mut rig, &mut ws, "idle", |l| l["status"] == "idle");
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "waiting", |l| l["status"] == "waiting");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
+    assert_eq!(
+        l["status"], "waiting",
+        "a move to the shell ended the wait: {l}"
+    );
+    // `Enter` answers the prompt; Laura can't tell the turn until the next hook.
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "answered", |l| l["status"] == "idle");
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
+    hook(&mut rig, "Stop", &name);
+    layout_when(&mut rig, &mut ws, "idle", |l| l["status"] == "idle");
+    #[cfg(unix)]
+    {
+        rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+        rig.tab.pty.write(b"printf '\\007'\r")?;
+        layout_when(&mut rig, &mut ws, "the bell", |l| l["status"] == "waiting");
+    }
+    Ok(())
+}
+
 #[test]
 fn a_new_session_or_the_agents_exit_forgets_the_turn() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-forget")?;

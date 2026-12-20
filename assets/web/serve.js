@@ -209,8 +209,9 @@ function paintList() {
     here.onclick = () => showWorkspace(r.url);
     tab.onclick = () => window.open(r.url, "_blank", "noopener");
     open.append(here, tab);
-    li.append(el("span", r.waiting ? "sv-dot w" : "sv-dot"), names);
-    if (r.waiting) li.append(el("span", "sv-wait", "Waiting for you"));
+    const waiting = r.status === "waiting";
+    li.append(el("span", waiting ? "sv-dot w" : "sv-dot"), names);
+    if (waiting) li.append(el("span", "sv-wait", "Waiting for you"));
     li.append(open);
     return li;
   });
@@ -228,7 +229,7 @@ function paintChrome() {
 }
 
 // The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed.
-const railWait = () => sideNav !== "pinned" && list.some(r => r.waiting);
+const railWait = () => sideNav !== "pinned" && list.some(r => r.status === "waiting");
 
 function paintRail() {
   const p = $("pin"), pinned = sideNav === "pinned";
@@ -252,8 +253,9 @@ function paintNav() {
       const li = el("li"), b = el("button", r.url === cur ? "nr cur" : "nr");
       b.dataset.key = r.url;
       if (r.url === cur) b.setAttribute("aria-current", "true");
-      if (r.waiting) b.title = "Waiting for you";
-      b.append(el("span", r.waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
+      const waiting = r.status === "waiting";
+      if (waiting) b.title = "Waiting for you";
+      b.append(el("span", waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
       b.onclick = () => {
         if (sideNav === "floating") sideNav = "condensed";
         showWorkspace(r.url);

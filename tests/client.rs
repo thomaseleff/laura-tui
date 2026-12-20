@@ -1834,7 +1834,7 @@ fn a_framed_web_app_shows_the_session_label_without_the_switcher() -> Result<()>
     let js = "(() => {
         const list = [
             { url: location.href, title: 'my task', root: '/home/u/proj', program: 'sh', current: true },
-            { url: 'http://127.0.0.1:1/?t=x', root: '/home/u/other', program: 'sh', waiting: true },
+            { url: 'http://127.0.0.1:1/?t=x', root: '/home/u/other', program: 'sh', status: 'waiting' },
         ];
         ws.onmessage({ data: JSON.stringify({ t: 'workspaces', list, server: 'http://127.0.0.1:2/?t=y' }) });
         const $ = id => document.getElementById(id);

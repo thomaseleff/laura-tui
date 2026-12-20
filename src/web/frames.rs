@@ -91,7 +91,7 @@ pub(super) fn layout_json(
            "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(),
            // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
            "stay": tab.can_stay(),
-           "agent": tab.agent, "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
+           "agent": tab.agent, "status": tab.status(), "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
     .to_string()
 }
 

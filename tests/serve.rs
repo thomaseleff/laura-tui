@@ -308,20 +308,53 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
     type_in(&mut view_a, b"printf '\\007'\r");
     until("A waits in the Laura server's list", || {
         while read(&mut view_a).is_some() {}
-        Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == true))
+        Ok(s.record(&url_a)?.is_some_and(|w| w["status"] == "waiting"))
     })?;
     let waits = |f: &Value| {
         f["list"].as_array().is_some_and(|l| {
             l.iter()
-                .any(|w| w["url"] == url_a.as_str() && w["waiting"] == true)
+                .any(|w| w["url"] == url_a.as_str() && w["status"] == "waiting")
         })
     };
     workspaces_frame(&mut view_b, "A waits in B's list", waits)?;
     type_in(&mut view_a, b"x");
     until("A no longer waits", || {
         while read(&mut view_a).is_some() {}
-        Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == false))
+        Ok(s.record(&url_a)?.is_some_and(|w| w["status"] == "idle"))
     })?;
+    Ok(())
+}
+
+/// #404: with the hooks, a permission prompt marks the workspace as waiting in the list, also with
+/// no bell, and the list shows the agent's turn.
+#[cfg(unix)]
+#[test]
+fn a_permission_prompt_waits_in_the_list() -> Result<()> {
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    let mut view = view(&url)?;
+    // The agent runs `laura ready`, and the `laura` plugin's hooks run `laura hook`, in the shell.
+    let laura = env!("CARGO_BIN_EXE_laura");
+    type_in(
+        &mut view,
+        format!("\"{laura}\" ready --session s\r").as_bytes(),
+    );
+    for (event, want) in [
+        ("UserPromptSubmit", "working"),
+        ("PermissionRequest", "waiting"),
+        ("Stop", "idle"),
+    ] {
+        let hook = json!({"hook_event_name": event, "session_id": "s", "cwd": "/"});
+        type_in(
+            &mut view,
+            format!("printf '%s' '{hook}' | \"{laura}\" hook\r").as_bytes(),
+        );
+        until(want, || {
+            while read(&mut view).is_some() {}
+            Ok(s.record(&url)?.is_some_and(|w| w["status"] == want))
+        })?;
+    }
     Ok(())
 }
 
@@ -664,7 +697,7 @@ fn an_older_record_on_a_port_loses_also_with_a_later_visit() -> Result<()> {
     let dir = s.home.path().join(".laura").join("workspaces");
     std::fs::create_dir_all(&dir)?;
     let record = |pid: u64, started: u64, visited: u64| {
-        json!({"url": url, "root": "/", "pid": pid, "title": null, "waiting": false,
+        json!({"url": url, "root": "/", "pid": pid, "title": null, "status": "idle",
                "program": PROGRAM, "started": started, "visited": visited})
         .to_string()
     };

@@ -56,6 +56,8 @@ The wait does not end when you move the pointer over the shell, when the agent m
 
 Laura shows a wait when the program in the shell rings the terminal bell or sends a terminal notification.
 
+In Claude Code with the `laura` plugin, the plugin's hooks also tell Laura when a permission prompt or a question waits in the shell. Laura then marks the workspace as waiting with no bell. That wait ends only when you answer the prompt in the shell, for example with `Enter`, a number or `Esc`, or when the agent's tool call ends. A move to the shell does not end that wait.
+
 Claude Code's default signal depends on the terminal that started Laura. Under iTerm2 and Ghostty, Claude Code sends a terminal notification and Laura shows the wait. In other terminals, for example Windows Terminal, Claude Code sends no signal. The terminal bell works in every terminal. To set up Claude Code:
 
 1. Add this setting to `~/.claude/settings.json`:

@@ -33,12 +33,14 @@ mod history;
 mod links;
 mod mode;
 mod report;
+mod status;
 mod turn;
 mod wait;
 pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, PAGE_NOT_READY};
 use mode::DrawerView;
 pub use mode::{Draft, Mode, Overlay};
 pub use report::overflow_warning;
+pub use status::Status;
 
 /// A link that can't open a pane, in place of `Error::SplitTooSmall`.
 pub const NO_ROOM: &str = "⚠ No room for another pane. Close a pane, then click the link again.";
@@ -1117,9 +1119,14 @@ impl Tab {
         (self.history.rows(), self.history.seq(), self.history.full())
     }
 
-    /// The agent waits for the user (`wait.rs`).
+    /// The bell's wait (`wait.rs`), for the shell button and `seen`.
     pub fn waiting(&self) -> bool {
         self.wait.waiting()
+    }
+
+    /// Whether the agent waits, works or idles (`status.rs`), for each list of workspaces.
+    pub fn status(&self) -> Status {
+        Status::new(self.wait.waiting(), self.turn)
     }
 
     /// The bell count that names the current wait, for the web app's `seen`.
