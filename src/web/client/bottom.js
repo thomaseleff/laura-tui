@@ -160,9 +160,9 @@ const fold = on => {
 // the drawer closed, or the shell a pane without the focus, and only while Laura's `said` holds,
 // the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
 // to one line. While the shell waits with no say since the user last sent a message, `Waiting for
-// you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
-// with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
-// hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
+// you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and
+// `Working…` follows the name, also beside a say; while it asks, `Waiting for you` too, and a say's
+// card hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
 // itself with the amber `Waiting for you` and `Go to the shell` while the turn asks, or while the
 // shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends the turn
 // (#295). Beside the start canvas, the docked shell holds the focus, so the button has nothing to
@@ -191,7 +191,7 @@ export function paintShellButton() {
   said.hidden = !html;
   const waitSay = !!html && (ask || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (ask && !html);
   const t = `${ask || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
-  const working = layout.turn === "working", wk = working && !seen && !wait && !html;
+  const working = layout.turn === "working", wk = working && !seen && !wait;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
   b.classList.toggle("ask", waitSay);
@@ -207,7 +207,7 @@ export function paintShellButton() {
   b.querySelector(".wk").hidden = !wk;
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
+  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? `${wk ? "Working · " : ""}${said.textContent}` : wk ? "Working" : "";
   b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 

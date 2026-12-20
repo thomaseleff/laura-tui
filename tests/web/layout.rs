@@ -467,6 +467,55 @@ fn the_help_names_ctrl_enter_for_each_send() -> Result<()> {
     Ok(())
 }
 
+/// #405: the hint line names `Ctrl+Enter` by its send. Once a hook tells the agent's turn, the
+/// comment box and the review body read `quiet submit`, and the Reply field `quiet send`. Without
+/// the hooks, the comment box reads `submit now`, and the review body and the Reply field don't
+/// name `Ctrl+Enter`, which does what `Enter` does.
+#[test]
+fn ctrl_enter_names_its_send_with_and_without_hooks() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("hints-stay");
+    rig.drive(&["ready", "--session", &name, "--agent", "claude"]);
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    let note = json!({"act": "comment", "pane": 1, "line": 2, "text": "user note"});
+    assert_eq!(rig.act(&mut ws, note)["ok"], true);
+    // The mode's hint for the draft `begin` opens, and the Reply field's hint.
+    let hints = |rig: &mut Rig, ws: &mut Ws, begin: &str, stay: bool| {
+        rig.act(ws, json!({"act": begin, "pane": 1}));
+        let kind = if begin == "begin_review" {
+            "review"
+        } else {
+            "comment"
+        };
+        let layout = layout_with(rig, ws, begin, |v| {
+            v["draft"]["kind"] == kind && v["stay"] == stay
+        });
+        rig.act(ws, json!({"act": "cancel_draft"}));
+        layout_with(rig, ws, "no draft", |v| v["draft"].is_null());
+        (
+            pairs(&layout["hints"]["mode"]),
+            pairs(&layout["hints"]["reply"]),
+        )
+    };
+
+    let (comment, reply) = hints(&mut rig, &mut ws, "begin_comment", false);
+    assert!(comment.contains("Ctrl+Enter submit now"), "{comment}");
+    assert!(!reply.contains("Ctrl+Enter"), "{reply}");
+    let (review, _) = hints(&mut rig, &mut ws, "begin_review", false);
+    assert!(!review.contains("Ctrl+Enter"), "{review}");
+
+    let stop = json!({"hook_event_name": "Stop", "session_id": name});
+    assert!(rig.hook(&stop.to_string()).status.success());
+    let (comment, reply) = hints(&mut rig, &mut ws, "begin_comment", true);
+    assert!(comment.contains("Ctrl+Enter quiet submit"), "{comment}");
+    assert!(reply.contains("Ctrl+Enter quiet send"), "{reply}");
+    let (review, _) = hints(&mut rig, &mut ws, "begin_review", true);
+    assert!(review.contains("Ctrl+Enter quiet submit"), "{review}");
+    Ok(())
+}
+
 #[test]
 fn markdown_html_is_sanitized() -> Result<()> {
     let mut rig = Rig::new()?;
