@@ -367,7 +367,13 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
                 ("Esc", "cancel".into()),
             ];
             if tab.web {
-                v.insert(2, ("Ctrl+Enter", "submit now".into()));
+                // With the hooks, `Ctrl+Enter` keeps the focus on the pane (`Tab::can_stay`).
+                let label = if tab.can_stay() {
+                    "quiet submit"
+                } else {
+                    "submit now"
+                };
+                v.insert(2, ("Ctrl+Enter", label.into()));
                 v.push(("", "Click any pane to select text to paste".into()));
             }
             return v;
@@ -375,7 +381,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         // `Ctrl+Enter` keeps the focus on the pane only while a hook tells the turn.
         Hint::Review if tab.web && tab.can_stay() => vec![
             ("", "Review body"),
-            ("Ctrl+Enter", "submit"),
+            ("Ctrl+Enter", "quiet submit"),
             ("Enter", "submit and show the shell"),
             (newline, "new line"),
             ("Esc", "cancel"),
@@ -443,7 +449,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         // Beside the say's card the hint line keeps the first pairs that fit, and the field's
         // label already names the send keys.
         Hint::Reply if tab.can_stay() => vec![
-            ("Ctrl+Enter", "send"),
+            ("Ctrl+Enter", "quiet send"),
             ("Esc", "fold the say"),
             ("Enter", "send and show the shell"),
             (newline, "new line"),

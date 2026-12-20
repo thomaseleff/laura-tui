@@ -1289,7 +1289,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
         &mut r,
         "the comment's box",
         "document.activeElement?.matches('.draft textarea') \
-         && document.querySelector('.draft .fhint')?.textContent.includes('Ctrl+Enter')",
+         && document.querySelector('.draft .fhint')?.textContent === 'Ctrl+Enter submit now'",
     );
     c.type_text("Fix this now");
     c.press(CTRL_ENTER);
@@ -1311,23 +1311,23 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     Ok(())
 }
 
-/// The comment box shows `verb`, with its `Ctrl+Enter` hint and its buttons inside the card, and
-/// the hint clear of the buttons. On `one_row`, the hint and the buttons share one row, with a bar
-/// in the middle between them;
+/// The box `root` (the comment box `.draft`, or the review body `.pop.review`) shows `verb`, with its
+/// `Ctrl+Enter` hint and its buttons inside the card, and the hint clear of the buttons. On
+/// `one_row`, the hint and the buttons share one row, with a bar in the middle between them;
 /// otherwise the hint sits under the buttons, with no bar.
 #[track_caller]
-fn box_row_fits(c: &Client, r: &mut Rig, verb: &str, one_row: bool) {
+fn box_row_fits(c: &Client, r: &mut Rig, root: &str, verb: &str, one_row: bool) {
     c.until(
         r,
         &format!("the {verb} box"),
         &format!(
-            "document.activeElement?.matches('.draft textarea') \
-             && document.querySelector('.draft .btn.pri')?.textContent.startsWith('{verb}')"
+            "document.activeElement?.matches('{root} textarea') \
+             && document.querySelector('{root} .btn.pri')?.textContent.startsWith('{verb}')"
         ),
     );
     let fit = c.eval(&format!(
-        "(() => {{ const d = document.querySelector('.draft'), \
-           card = d.closest('.card').getBoundingClientRect(), \
+        "(() => {{ const d = document.querySelector('{root}'), \
+           card = d.closest('.card, .pop').getBoundingClientRect(), \
            h = d.querySelector('.fhint').getBoundingClientRect(), \
            sep = d.querySelector('.fa .sep'), p = sep.getBoundingClientRect(), \
            clear = b => h.right <= b.left || b.right <= h.left || h.bottom <= b.top || b.bottom <= h.top, \
@@ -1374,7 +1374,11 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.focus(&mut r, 1);
 
     c.press(C);
-    box_row_fits(&c, &mut r, "Comment", true);
+    box_row_fits(&c, &mut r, ".draft", "Comment", true);
+    assert_eq!(
+        c.eval("document.querySelector('.draft .fhint').textContent"),
+        Ok(json!("Ctrl+Enter submit now"))
+    );
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
 
@@ -1389,7 +1393,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
     c.press(C);
-    box_row_fits(&c, &mut r, "Comment", false);
+    box_row_fits(&c, &mut r, ".draft", "Comment", false);
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
     c.resize(1280, 800);
@@ -1397,13 +1401,13 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
     c.press(C);
-    box_row_fits(&c, &mut r, "Reply", true);
+    box_row_fits(&c, &mut r, ".draft", "Reply", true);
     c.type_text("Mine");
     c.press(ENTER);
     c.until(&mut r, "the reply", "!layout.draft && !acts.length");
 
     c.press(C);
-    box_row_fits(&c, &mut r, "Save", true);
+    box_row_fits(&c, &mut r, ".draft", "Save", true);
     c.press(ESCAPE);
     c.until(
         &mut r,
@@ -1415,6 +1419,90 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         c.eval("document.querySelector('#p1 .rows').getBoundingClientRect().width <= 290"),
         Ok(json!(true)),
         "a thread card with no box keeps its width"
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #405: once a hook tells the agent's turn, the review body shows `Ctrl+Enter quiet submit`, a bar
+/// and its buttons on one row, and in a narrow pane the hint goes under the buttons. Without the
+/// hooks, `Ctrl+Enter` does what `Enter` does, so the review body doesn't name it.
+#[test]
+fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = file_focused(&mut r, &c)?;
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.press(SHIFT_S);
+    c.until(
+        &mut r,
+        "the review body with no Ctrl+Enter",
+        "document.activeElement?.matches('.pop.review textarea') \
+         && document.querySelector('.pop.review .btn.pri').checkVisibility() \
+         && !document.querySelector('.pop.review .fhint').checkVisibility() \
+         && !document.querySelector('.pop.review .sep').checkVisibility()",
+    );
+    c.press(ESCAPE);
+    c.until(&mut r, "no review body", "!layout.draft && !acts.length");
+
+    let session = format!("client-review-hint-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.until(&mut r, "the turn", "layout.stay && layout.focus === 1");
+    c.press(SHIFT_S);
+    box_row_fits(&c, &mut r, ".pop.review", "Submit review", true);
+    c.press(ESCAPE);
+    c.until(&mut r, "no review body", "!layout.draft && !acts.length");
+
+    let other = dir.path().join("other.txt");
+    std::fs::write(&other, "two\n")?;
+    r.drive(&["open", "--no-focus", &other.to_string_lossy()]);
+    c.resize(520, 800);
+    c.until(
+        &mut r,
+        "the narrow layout",
+        &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
+    );
+    c.press(SHIFT_S);
+    box_row_fits(&c, &mut r, ".pop.review", "Submit review", false);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #405: **Submit review** names `Shift+S` in a wide pane's header; a narrower header drops the
+/// keystroke with the word `review`, and keeps **Submit**.
+#[test]
+fn submit_review_names_shift_s() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "Submit review Shift+S in the header",
+        "(() => { const el = document.getElementById('p1'), b = el.querySelector('.head .submit'), \
+             k = b.querySelector('kbd'), bb = b.getBoundingClientRect(), kb = k?.getBoundingClientRect(); \
+           return el.dataset.fit === '0' && b.innerText.replace(/\\s+/g, ' ').trim() === 'Submit review Shift+S' \
+             && k.checkVisibility() && bb.left <= kb.left && kb.right <= bb.right; })()",
+    );
+    c.resize(480, 800);
+    c.until(
+        &mut r,
+        "Submit, with no Shift+S, in a narrower header",
+        &format!(
+            "{AT_COLS} && document.getElementById('p1').dataset.fit === '1' \
+             && document.querySelector('#p1 .head .submit').checkVisibility() \
+             && document.querySelector('#p1 .head .submit').innerText.trim() === 'Submit' \
+             && !document.querySelector('#p1 .head .submit kbd').checkVisibility()"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2806,7 +2894,8 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         &mut r,
         "the field's focus and hint",
         "document.activeElement?.id === 'reply' \
-         && document.getElementById('hint').textContent.includes('Ctrl+Entersend')",
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet send') \
+         && document.querySelector('#sayc .stay').textContent.startsWith('Ctrl+Enter Quiet send')",
     );
     let one = c.until(
         &mut r,
@@ -2844,8 +2933,10 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     c.press(C);
     c.until(
         &mut r,
-        "the comment's box",
-        "document.activeElement?.matches('.draft textarea')",
+        "the comment's box, with quiet submit",
+        "document.activeElement?.matches('.draft textarea') \
+         && document.querySelector('.draft .fhint').textContent === 'Ctrl+Enter quiet submit' \
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet submit')",
     );
     c.type_text("Stay thread");
     c.press(CTRL_ENTER);
@@ -2876,7 +2967,10 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         &mut r,
         "the review body, with Ctrl+Enter",
         "document.activeElement?.matches('.pop.review textarea') \
-         && document.getElementById('hint').textContent.includes('submit and show the shell')",
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet submit') \
+         && document.getElementById('hint').textContent.includes('submit and show the shell') \
+         && document.querySelector('.pop.review .fhint').checkVisibility() \
+         && document.querySelector('.pop.review .fhint').textContent === 'Ctrl+Enter quiet submit'",
     );
     c.type_text("Stay body");
     c.press(CTRL_ENTER);

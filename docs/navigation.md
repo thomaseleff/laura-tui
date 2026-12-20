@@ -81,7 +81,7 @@ While the shell button shows a say and the shell waits for you, the top line of 
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
 - To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and opens the drawer on the shell, or shows the shell while the shell is a pane, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
-- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
+- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. With the hooks, the Reply field names `Ctrl+Enter` **Quiet send**. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
 - To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
 - In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
 - When you click anywhere but the say's card, or type outside the Reply field, Laura folds the say to one line, cut with `…`. A folded say has no Reply field.
@@ -222,7 +222,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
-| `Shift+S` | **Submit review** | Opens the review body, then submits the inline review into the chat. |
+| `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
 | `d` | Diff | Shows or hides the inline diff view against git `HEAD`. |
 | `h` | **×** on the highlight chip | Clears the agent's highlight. |
@@ -268,7 +268,7 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 | Keystroke | What Laura does |
 |---|---|
 | `Enter` | Adds the comment, saves the edit, or submits the review body. After Laura submits the inline review, Laura focuses the shell and opens the drawer. |
-| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. In the review body, submits the inline review. Laura keeps the focus on the pane, so you keep looking at the pane while the agent reads the inline review. Without the `laura` plugin's hooks, Laura focuses the shell and opens the drawer, as for `Enter`. |
+| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. In the review body, submits the inline review. Laura keeps the focus on the pane, so you keep looking at the pane while the agent reads the inline review. The comment box and the review body name `Ctrl+Enter` **quiet submit** left of their buttons. Without the `laura` plugin's hooks, Laura focuses the shell and opens the drawer, as for `Enter`: the comment box names `Ctrl+Enter` **submit now**, and the review body doesn't name `Ctrl+Enter`. |
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 

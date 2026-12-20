@@ -760,15 +760,22 @@ kbd {
 .fa .fbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 /* The comment box names `Ctrl+Enter` before its buttons, on one row with a bar between; in a card
    too narrow for the row, the hint goes under the buttons, with no bar. 412px: the Comment row's
-   width in Inter, which Laura serves, so the width is the same on each OS. The page's card (470px)
-   holds the row also for an edit, which sits past the note's avatar. */
-.fa .fhint { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
+   width with `quiet submit` in Inter, which Laura serves, so the width is the same on each OS. The
+   page's card (470px) holds the row also for an edit, which sits past the note's avatar. */
+/* `:not([hidden])`: the review body hides its hint, and so its bar, without the hooks (`paintReviewPop`). */
+.fa .fhint[hidden] + .sep { display: none; }
+.fa .fhint:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
 .fa .sep { margin: 0 auto; }
 @container (width < 412px) {
   .fa .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
   .fa .sep { display: none; }
 }
-.fa .btn.pri kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
+/* 440px: the review body's row, with **Submit review**; the popover holds it, with its padding. */
+@container (width < 440px) {
+  .pop.review .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
+  .pop.review .sep { display: none; }
+}
+.fa .btn.pri kbd, .banner .btn.pri kbd, .head .submit kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
 .pop {
   position: absolute; top: calc(3 * var(--ch)); right: 8px; z-index: 30; width: 360px; max-width: calc(100% - 16px);
   box-sizing: border-box; padding: 12px; font-size: 13px; background: #fff; border: 1px solid var(--line);
@@ -784,6 +791,7 @@ kbd {
 .pop .card { margin: 2px 0 8px; }
 .pop .card .ch .chip { flex: none; white-space: nowrap; }
 .pf { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line2); font-size: 12px; color: var(--mute); }
+.pop.review { width: 466px; }
 .pop.more { width: 260px; max-width: none; padding: 6px; }
 .pop button.mrow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border-radius: 7px; text-align: left; }
 .pop .mrow:hover { background: #f4f5f8; }
@@ -881,8 +889,8 @@ kbd {
 /* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
 .sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }
 .sayc .reply .stay > span { white-space: nowrap; }
-/* 312px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
-@container (width < 312px) {
+/* 344px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
+@container (width < 344px) {
   .sayc .reply .stay:not([hidden]) { flex-direction: column; align-items: flex-start; }
   .sayc .reply .stay .sep { display: none; }
 }

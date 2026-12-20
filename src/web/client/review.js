@@ -57,6 +57,9 @@ function wireDraft(box) {
   box.addEventListener("mousedown", e => e.target.closest("button") && e.preventDefault());
 }
 
+// `Ctrl+Enter` and its `label` before a box's buttons, with a bar between.
+const fhint = label => `<span class="fhint"><kbd>Ctrl+Enter</kbd> <span>${label}</span></span><i class="sep"></i>`;
+
 // `reply`: the thread on the draft's line, if any. `paintThreads` puts the box in that thread's card
 // (`cardHTML`'s slot) or gives the box a card of its own.
 function makeDraftCard(reply) {
@@ -66,7 +69,7 @@ function makeDraftCard(reply) {
   const at = chip(d.anchor?.[0], d.line, 40);
   c.innerHTML = `<div class="ch"><span class="anc">${at}</span>${lbl ? `<span class="lbl">${esc(lbl)}</span>` : ""}</div>`
     + `<textarea spellcheck="false" placeholder="${edit ? "Edit your comment" : `${verb} on ${at}`}"></textarea>`
-    + `<div class="fa"><span class="fhint"><kbd>Ctrl+Enter</kbd> submit now</span><i class="sep"></i><span class="fbtns"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
+    + `<div class="fa">${fhint("")}<span class="fbtns"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
     + `<button class="btn pri" data-act="save">${edit ? "Save" : verb} <kbd>Enter</kbd></button></span></div>`;
   c.querySelector("textarea").value = ui.box.text;
   wireDraft(c);
@@ -124,6 +127,8 @@ export function paintThreads(id) {
     draftCard ??= makeDraftCard(all.find(t => t.line === d.line));
     // The thread's card can go mid-draft (collapsed, lost, back on the page): the box takes or drops a card of its own.
     draftCard.className = host ? "draft" : "card draft on";
+    // With the hooks, `Ctrl+Enter` keeps the focus on the pane (`Tab::can_stay`); the hooks can start mid-draft.
+    draftCard.querySelector(".fhint > span").textContent = layout.stay ? "quiet submit" : "submit now";
     if (!host) put(d.line + 0.5, '<i class="slot"></i>');
   }
   // The thread's line is tinted, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
@@ -153,8 +158,8 @@ export function paintThreads(id) {
 }
 
 const REVIEW = '<div class="pop review"><div class="err" hidden></div><textarea spellcheck="false" placeholder="Review body (optional)"></textarea>'
-  + '<div class="fa"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>'
-  + '<button class="btn pri" data-act="save"></button></div></div>';
+  + `<div class="fa">${fhint("quiet submit")}<span class="fbtns"><button class="btn" data-act="cancel">Cancel <kbd>Esc</kbd></button>`
+  + '<button class="btn pri" data-act="save"></button></span></div></div>';
 
 // The pane's popover under its header: the review body, the thread list, or **More**. The header's
 // **Submit** button and **Submission failed** chip follow the review body.
@@ -163,7 +168,7 @@ function paintPop(id) {
   if (!el || !p) return;
   const d = draft()?.pane === id && draft().kind === "review" ? ui.box : null;
   const sb = el.querySelector(".head .submit");
-  sb.innerHTML = d?.busy ? "Submitting…" : d?.failed ? 'Retry<span class="tl"> submit</span>' : 'Submit<span class="tl"> review</span>';
+  sb.innerHTML = d?.busy ? "Submitting…" : d?.failed ? 'Retry<span class="tl"> submit</span>' : 'Submit<span class="tl"> review <kbd>Shift+S</kbd></span>';
   sb.classList.toggle("submitting", !!d?.busy);
   sb.classList.toggle("failed", !!d?.failed);
   el.querySelector(".head .sfail").hidden = !d?.failed;
@@ -224,10 +229,12 @@ function paintPop(id) {
   });
 }
 
-// The review body's popover: the failed submit and the **Submit review** button.
+// The review body's popover: the failed submit and the **Submit review** button. Without the hooks,
+// `Ctrl+Enter` does what `Enter` does, so the popover doesn't name it.
 function paintReviewPop(wrap) {
   const q = s => wrap.querySelector(s);
   const box = ui.box;
+  q(".fhint").hidden = !layout.stay;
   q(".err").hidden = !box.failed;
   q(".err").textContent = strings.draft?.failed ?? "";
   q("[data-act=save]").innerHTML = `${box.busy ? "Submitting…" : box.failed ? "Retry" : "Submit review"} <kbd>Enter</kbd>`;
