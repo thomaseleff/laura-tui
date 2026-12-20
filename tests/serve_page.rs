@@ -678,14 +678,7 @@ fn the_side_nav_dot_pulses_while_the_agent_works() -> Result<()> {
         &mut v,
         format!("\"{laura}\" ready --session s\r").as_bytes(),
     );
-    for (event, dot) in [
-        (
-            "UserPromptSubmit",
-            "d.className === 'wdot wk' && d.getAnimations()[0]?.playState === 'running'",
-        ),
-        ("PermissionRequest", "d.className === 'wdot w'"),
-        ("Stop", "d.className === 'wdot'"),
-    ] {
+    let mut hook = |event: &str, dot: &str| {
         let hook = json!({"hook_event_name": event, "session_id": "s", "cwd": "/"});
         type_in(
             &mut v,
@@ -695,7 +688,21 @@ fn the_side_nav_dot_pulses_while_the_agent_works() -> Result<()> {
             "(() => {{ const d = document.querySelector('#navp .nr .wdot'); return !!d && {dot}; }})()"
         );
         c.wait(event, &js, || while read(&mut v).is_some() {});
-    }
+    };
+    hook(
+        "UserPromptSubmit",
+        "d.className === 'wdot wk' && d.getAnimations()[0]?.playState === 'running'",
+    );
+    hook("PermissionRequest", "d.className === 'wdot w'");
+    hook("Stop", "d.className === 'wdot'");
+    c.call(
+        "Emulation.setEmulatedMedia",
+        json!({"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}),
+    );
+    hook(
+        "UserPromptSubmit",
+        "d.className === 'wdot wk' && !d.getAnimations().length",
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

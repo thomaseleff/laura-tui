@@ -899,7 +899,7 @@ kbd {
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i, .nr .wdot.wk { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
 /* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
@@ -1038,6 +1038,7 @@ body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
 .nr .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nr .t.none { font-weight: 400; color: var(--mute); }
 .nr .wdot.wk { background: var(--acc); animation: pulse 1.2s infinite; }
+@media (prefers-reduced-motion: reduce) { .nr .wdot.wk { animation: none; } }
 .ng + .ng { margin-top: 10px; }
 .ng .gh { padding: 4px 8px; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
 .sv main { max-width: 760px; width: 100%; box-sizing: border-box; margin: 14px auto 30px; padding: 0 20px; flex: 1; }
