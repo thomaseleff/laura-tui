@@ -68,7 +68,7 @@ The shell button in the middle of the bottom line shows the shell's name. While 
 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
-- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button reads `<agent> Working…`, also beside a say. A wave of light runs through the letters of `Working…`, with a short pause after each wave. With reduced motion set in your system, the letters stay still.
+- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button reads `<agent> Working…`, also beside a say. Laura darkens the letters of `Working…` one after another, with a short pause after each wave. With reduced motion set in your system, the letters stay still.
 - While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
 - While a permission prompt or a question waits and the shell button shows a say, the say stays, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell. An `Enter` that answers the prompt keeps the say.
 - While the agent waits at its prompt, the dot rests.
