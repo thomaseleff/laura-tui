@@ -3057,6 +3057,17 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
         "Working…",
         &format!("layout.turn === 'working' && {WORKING}"),
     );
+    // A say during the turn shows beside `Working…`, which stays in the name's row.
+    r.drive(&["say", "Still on it"]);
+    c.until(
+        &mut r,
+        "Working… beside the say",
+        &format!(
+            "{WORKING} && document.querySelector('#sbtn .who .wk').checkVisibility() \
+             && document.getElementById('sbtn').innerText.includes('Still on it') \
+             && document.getElementById('sbtn').getAttribute('aria-label').includes('Working · Still on it')"
+        ),
+    );
 
     // `Esc` in the shell ends the turn: no hook comes after it.
     c.focus(&mut r, 0);
@@ -3089,6 +3100,56 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
          && document.querySelector('#sbtn .gt').checkVisibility() \
          && !document.querySelector('#sayc .reply').checkVisibility()",
     );
+    Ok(())
+}
+
+/// `Working…` waves through its 10 letters, starts again at each turn, and stays still for a user
+/// who asks for reduced motion.
+#[test]
+fn working_waves_through_its_letters() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-wave-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let hook = |r: &mut Rig, event: &str| {
+        let json = json!({"hook_event_name": event, "session_id": session});
+        assert!(r.hook(&json.to_string()).status.success());
+    };
+    const WAVES: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
+         && [...document.querySelectorAll('#sbtn .wk i')].every(i => i.getAnimations() \
+              .some(a => a.animationName === 'wkwave' && a.playState === 'running'))";
+
+    hook(&mut r, "UserPromptSubmit");
+    c.until(&mut r, "the wave", WAVES);
+    assert_eq!(
+        c.eval("[...document.querySelectorAll('#sbtn .wk i')].map(i => i.textContent + i.style.getPropertyValue('--i')).join(' ')"),
+        Ok(json!("W0 o1 r2 k3 i4 n5 g6 .7 .8 .9"))
+    );
+
+    hook(&mut r, "Stop");
+    c.until(
+        &mut r,
+        "no Working… after the turn",
+        "layout.turn === 'idle' && !document.querySelector('#sbtn .wk').checkVisibility()",
+    );
+    hook(&mut r, "UserPromptSubmit");
+    c.until(&mut r, "the wave at the next turn", WAVES);
+
+    c.call(
+        "Emulation.setEmulatedMedia",
+        json!({"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}),
+    );
+    c.until(
+        &mut r,
+        "Working… with no wave",
+        "document.querySelector('#sbtn .wk').checkVisibility() \
+         && [...document.querySelectorAll('#sbtn .wk i')].every(i => !i.getAnimations().length)",
+    );
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
