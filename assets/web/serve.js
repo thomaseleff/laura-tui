@@ -254,8 +254,11 @@ function paintNav() {
       b.dataset.key = r.url;
       if (r.url === cur) b.setAttribute("aria-current", "true");
       const waiting = r.status === "waiting";
-      if (waiting) b.title = "Waiting for you";
-      b.append(el("span", waiting ? "wdot w" : "wdot"), el("span", r.title ? "t" : "t none", label(r)));
+      b.title = waiting ? `${label(r)} · Waiting for you` : label(r);
+      const dot = el("span", { waiting: "wdot w", working: "wdot wk" }[r.status] ?? "wdot");
+      // `keepFocus` rebuilds the rows on each change: the clock's phase keeps the pulse smooth.
+      if (r.status === "working") dot.style.animationDelay = `-${Date.now() % 1200}ms`;
+      b.append(dot, el("span", r.title ? "t" : "t none", label(r)));
       b.onclick = () => {
         if (sideNav === "floating") sideNav = "condensed";
         showWorkspace(r.url);

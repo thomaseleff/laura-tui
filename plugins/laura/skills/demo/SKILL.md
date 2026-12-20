@@ -373,7 +373,7 @@ _Run this beat only if `laura ready` printed `web_app` as `true`: the TUI has no
 
 > **Navigate workspaces**
 >
-> Each workspace contains a separate agent session. The **side nav** on the left lists your running workspaces and shows an amber dot when an agent is waiting for you. Click on a workspace in the **side nav** to show it.
+> Each workspace contains a separate agent session. The **side nav** on the left lists your running workspaces with a blue dot that pulses while an agent works, and an amber dot when an agent is waiting for you, also at a permission prompt. Click on a workspace in the **side nav** to show it.
 
 _The side nav shows on the Laura server's page. If your partner opened this workspace with `laura` in a terminal, add a last paragraph: "To see the side nav, start the Laura server with `laura --serve`, or with the Laura icon, and start a workspace on its page. See [The Laura server](https://thomaseleff.github.io/laura-tui/workspace/#the-laura-server)."_
 

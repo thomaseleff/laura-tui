@@ -213,7 +213,11 @@ The side nav starts condensed. The browser keeps the pin for the Laura server's 
 
 On the Laura server's page, the workspace fills the page beside the rail, and its top bar shows the session label and the folder. The browser tab shows the session label and the wait of the workspace, as when the workspace has its own browser tab. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When you opened that workspace in another browser tab meanwhile, Laura moves the workspace back to the Laura server's page when you show it there. When the workspace that the page shows ends, Laura shows the list. When another workspace that you showed ends, that workspace leaves the list, and the page keeps the workspace that you see. See [Switch workspaces](navigation.md#switch-workspaces).
 
-While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, and the list's row shows `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
+A session label that is too long for the side nav ends in "…". Hold the pointer over the row to see the whole session label.
+
+While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
+
+In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends.
 
 While the page shows, Laura updates the list on the page within 2 seconds of each change, with no reload. A page in a hidden browser tab gets the list again when the tab shows. A workspace that ended leaves the list.
 

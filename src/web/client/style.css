@@ -899,7 +899,7 @@ kbd {
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i, .nr .wdot.wk { animation: none; } }
 /* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
@@ -1027,7 +1027,8 @@ body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
 .sv.float #navp { box-shadow: 12px 0 40px rgb(16 24 40 / .12); }
 .nh { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px 10px; font-weight: 600; }
 .nh .mute { font: 500 12px var(--sans); }
-.nl { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+/* `minmax(0, 1fr)`: an `auto` track takes the label's whole width, so the label never ends in "…". */
+.nl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .nr {
   width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 16px; border: 0; border-radius: 8px;
   background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;
@@ -1036,6 +1037,7 @@ body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
 .nr.cur { background: var(--acc-soft); }
 .nr .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nr .t.none { font-weight: 400; color: var(--mute); }
+.nr .wdot.wk { background: var(--acc); animation: pulse 1.2s infinite; }
 .ng + .ng { margin-top: 10px; }
 .ng .gh { padding: 4px 8px; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
 .sv main { max-width: 760px; width: 100%; box-sizing: border-box; margin: 14px auto 30px; padding: 0 20px; flex: 1; }

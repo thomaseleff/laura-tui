@@ -201,7 +201,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
 | **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, **+** and the pin. | icon bar, sidebar |
-| **side nav** | The list beside the rail of the running workspaces by folder, each with its waiting dot, pinned beside the page or condensed to the rail. | nav panel, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. | nav panel, sidebar |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |
