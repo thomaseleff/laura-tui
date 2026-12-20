@@ -1441,12 +1441,14 @@ fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
     c.press(SHIFT_S);
     c.until(
         &mut r,
-        "the review body with no Ctrl+Enter",
-        "document.activeElement?.matches('.pop.review textarea') \
-         && document.querySelector('.pop.review .btn.pri').checkVisibility() \
-         && !document.querySelector('.pop.review .fhint').checkVisibility() \
-         && !document.querySelector('.pop.review .sep').checkVisibility() \
-         && document.querySelector('.pop.review').offsetWidth === 360",
+        "the review body with no Ctrl+Enter, at the page's size",
+        &format!(
+            "{AT_COLS} && document.activeElement?.matches('.pop.review textarea') \
+             && document.querySelector('.pop.review .btn.pri').checkVisibility() \
+             && !document.querySelector('.pop.review .fhint').checkVisibility() \
+             && !document.querySelector('.pop.review .sep').checkVisibility() \
+             && document.querySelector('.pop.review').offsetWidth === 360"
+        ),
     );
     c.press(ESCAPE);
     c.until(&mut r, "no review body", "!layout.draft && !acts.length");
@@ -3017,6 +3019,7 @@ fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
         &format!(
             "layout.stay && layout.said && !acts.length && {AT_COLS} \
              && document.querySelector('#sayc .stay').checkVisibility() \
+             && document.querySelector('#sayc .stay').textContent === 'Ctrl+Enter Quiet sendEnter Send and show the shell' \
              && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
         ),
     ));
