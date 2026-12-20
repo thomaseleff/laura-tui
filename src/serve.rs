@@ -684,13 +684,17 @@ pub fn live() -> Vec<Value> {
     }
     for path in records {
         // A record that a workspace is writing right now doesn't parse yet: skip it this time.
-        let Some(v) = std::fs::read(&path)
+        let Some(mut v) = std::fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         else {
             continue;
         };
         if v["url"].as_str().and_then(url_port).is_some_and(answers) {
+            // A record from an older Laura has `waiting` in place of `status`.
+            if v["status"].is_null() && v["waiting"] == true {
+                v["status"] = "waiting".into();
+            }
             out.push(v);
         } else {
             let _ = std::fs::remove_file(&path);

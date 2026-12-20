@@ -352,7 +352,9 @@ fn a_permission_prompt_waits_in_the_list() -> Result<()> {
         );
         until(want, || {
             while read(&mut view).is_some() {}
-            Ok(s.record(&url)?.is_some_and(|w| w["status"] == want))
+            // An older Laura reads `waiting`.
+            Ok(s.record(&url)?
+                .is_some_and(|w| w["status"] == want && w["waiting"] == (want == "waiting")))
         })?;
     }
     Ok(())
@@ -714,6 +716,32 @@ fn an_older_record_on_a_port_loses_also_with_a_later_visit() -> Result<()> {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["pid"], 999991, "{rows:?}");
     assert!(!dir.join("999990.json").exists(), "the older record stayed");
+    Ok(())
+}
+
+/// #404: during an upgrade, a record from an older Laura, with `waiting` and no `status`, waits in
+/// the Laura server's list and in a workspace's list.
+#[test]
+fn an_older_records_wait_shows_in_every_list() -> Result<()> {
+    let s = Server::start()?;
+    let taken = TcpListener::bind("127.0.0.1:0")?;
+    let old = format!("http://127.0.0.1:{}/?t=x", taken.local_addr()?.port());
+    let dir = s.home.path().join(".laura").join("workspaces");
+    std::fs::create_dir_all(&dir)?;
+    let record = json!({"url": old, "root": "/", "pid": 999990, "title": null, "waiting": true,
+                        "program": PROGRAM, "started": 1, "visited": 1});
+    std::fs::write(dir.join("999990.json"), record.to_string())?;
+    let row = s.record(&old)?.expect("the older record's row");
+    assert_eq!(row["status"], "waiting", "{row}");
+    let ws = temp()?;
+    let (_ws, url) = s.workspace(ws.path())?;
+    let mut view = view(&url)?;
+    workspaces_frame(&mut view, "the older record waits in the list", |f| {
+        f["list"].as_array().is_some_and(|l| {
+            l.iter()
+                .any(|w| w["url"] == old.as_str() && w["status"] == "waiting")
+        })
+    })?;
     Ok(())
 }
 

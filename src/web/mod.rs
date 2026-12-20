@@ -436,8 +436,10 @@ impl WebServer {
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(&dir)?;
         let root = crate::platform::strip_verbatim(self.root.clone());
+        // shortcut: `waiting` is for a Laura 0.23 workspace or server that still runs; drop it in a later release.
+        let waiting = status == crate::tab::Status::Waiting;
         let record = json!({"url": self.url, "root": root.to_string_lossy(), "pid": std::process::id(),
-                            "title": title, "status": status, "program": program,
+                            "title": title, "status": status, "waiting": waiting, "program": program,
                             "started": self.started, "visited": self.visited});
         write_private(
             &record_path(std::process::id()),
