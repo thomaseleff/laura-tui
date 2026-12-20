@@ -423,7 +423,12 @@ impl WebServer {
 
     /// Write this workspace's record, which the Laura server and the other workspaces list. The
     /// record holds the token, so only the user can read it.
-    pub fn register(&self, title: Option<&str>, waiting: bool, program: &str) -> Result<()> {
+    pub fn register(
+        &self,
+        title: Option<&str>,
+        status: crate::tab::Status,
+        program: &str,
+    ) -> Result<()> {
         let dir = workspaces_dir();
         let mut b = std::fs::DirBuilder::new();
         b.recursive(true);
@@ -431,8 +436,10 @@ impl WebServer {
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(&dir)?;
         let root = crate::platform::strip_verbatim(self.root.clone());
+        // shortcut: `waiting` is for a Laura 0.23 workspace or server that still runs; drop it in a later release.
+        let waiting = status == crate::tab::Status::Waiting;
         let record = json!({"url": self.url, "root": root.to_string_lossy(), "pid": std::process::id(),
-                            "title": title, "waiting": waiting, "program": program,
+                            "title": title, "status": status, "waiting": waiting, "program": program,
                             "started": self.started, "visited": self.visited});
         write_private(
             &record_path(std::process::id()),
@@ -455,7 +462,7 @@ impl WebServer {
                     .map(|w| {
                         let root = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
                         json!({"url": w["url"], "title": w["title"], "root": root,
-                               "program": w["program"], "waiting": w["waiting"],
+                               "program": w["program"], "status": w["status"],
                                "current": w["url"] == url.as_str()})
                     })
                     .collect();

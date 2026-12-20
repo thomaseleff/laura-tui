@@ -201,13 +201,13 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
 | **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, **+** and the pin. | icon bar, sidebar |
-| **side nav** | The list beside the rail of the running workspaces by folder, each with its waiting dot, pinned beside the page or condensed to the rail. | nav panel, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. | nav panel, sidebar |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |
 | **hint line** | A bottom line in the workspace listing the keystrokes for the current context. | footer |
 | **status bar** | The list on the right of the web app's bottom line of what needs the user's attention. | footer |
-| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review. | blocked, idle, pending |
+| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review, or whose agent shows a permission prompt or a question in the shell. | blocked, idle, pending |
 | **unseen marker** | A dot before a pane's name in the web app when the pane changed while the user worked in another pane. | notice, badge, unread dot |
 | **keystroke** | A key or key combination the user presses (`c`, `Ctrl+L`, `]d`). | key |
 | **overflow** (n., v.) | Content taller than its pane, which the user scrolls to read in full. | clipped, below the fold, doesn't fit |

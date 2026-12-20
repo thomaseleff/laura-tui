@@ -89,7 +89,7 @@ function spaceRow(w) {
   b.className = "prow";
   b.dataset.url = w ? w.url : server;
   b.innerHTML = w ? '<span class="wdot"></span><span class="name"></span><span class="mute"></span>' : '<span class="pid">+</span><span class="name">New workspace…</span>';
-  if (w?.waiting) {
+  if (w?.status === "waiting") {
     b.querySelector(".wdot").classList.add("w");
     b.insertAdjacentHTML("beforeend", '<span class="wait">Waiting for you</span>');
   }

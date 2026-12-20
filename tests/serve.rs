@@ -308,20 +308,55 @@ fn a_waiting_workspace_shows_in_every_list() -> Result<()> {
     type_in(&mut view_a, b"printf '\\007'\r");
     until("A waits in the Laura server's list", || {
         while read(&mut view_a).is_some() {}
-        Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == true))
+        Ok(s.record(&url_a)?.is_some_and(|w| w["status"] == "waiting"))
     })?;
     let waits = |f: &Value| {
         f["list"].as_array().is_some_and(|l| {
             l.iter()
-                .any(|w| w["url"] == url_a.as_str() && w["waiting"] == true)
+                .any(|w| w["url"] == url_a.as_str() && w["status"] == "waiting")
         })
     };
     workspaces_frame(&mut view_b, "A waits in B's list", waits)?;
     type_in(&mut view_a, b"x");
     until("A no longer waits", || {
         while read(&mut view_a).is_some() {}
-        Ok(s.record(&url_a)?.is_some_and(|w| w["waiting"] == false))
+        Ok(s.record(&url_a)?.is_some_and(|w| w["status"] == "idle"))
     })?;
+    Ok(())
+}
+
+/// #404: with the hooks, a permission prompt marks the workspace as waiting in the list, also with
+/// no bell, and the list shows the agent's turn.
+#[cfg(unix)]
+#[test]
+fn a_permission_prompt_waits_in_the_list() -> Result<()> {
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    let mut view = view(&url)?;
+    // The agent runs `laura ready`, and the `laura` plugin's hooks run `laura hook`, in the shell.
+    let laura = env!("CARGO_BIN_EXE_laura");
+    type_in(
+        &mut view,
+        format!("\"{laura}\" ready --session s\r").as_bytes(),
+    );
+    for (event, want) in [
+        ("UserPromptSubmit", "working"),
+        ("PermissionRequest", "waiting"),
+        ("Stop", "idle"),
+    ] {
+        let hook = json!({"hook_event_name": event, "session_id": "s", "cwd": "/"});
+        type_in(
+            &mut view,
+            format!("printf '%s' '{hook}' | \"{laura}\" hook\r").as_bytes(),
+        );
+        until(want, || {
+            while read(&mut view).is_some() {}
+            // An older Laura reads `waiting`.
+            Ok(s.record(&url)?
+                .is_some_and(|w| w["status"] == want && w["waiting"] == (want == "waiting")))
+        })?;
+    }
     Ok(())
 }
 
@@ -664,7 +699,7 @@ fn an_older_record_on_a_port_loses_also_with_a_later_visit() -> Result<()> {
     let dir = s.home.path().join(".laura").join("workspaces");
     std::fs::create_dir_all(&dir)?;
     let record = |pid: u64, started: u64, visited: u64| {
-        json!({"url": url, "root": "/", "pid": pid, "title": null, "waiting": false,
+        json!({"url": url, "root": "/", "pid": pid, "title": null, "status": "idle",
                "program": PROGRAM, "started": started, "visited": visited})
         .to_string()
     };
@@ -681,6 +716,32 @@ fn an_older_record_on_a_port_loses_also_with_a_later_visit() -> Result<()> {
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0]["pid"], 999991, "{rows:?}");
     assert!(!dir.join("999990.json").exists(), "the older record stayed");
+    Ok(())
+}
+
+/// #404: during an upgrade, a record from an older Laura, with `waiting` and no `status`, waits in
+/// the Laura server's list and in a workspace's list.
+#[test]
+fn an_older_records_wait_shows_in_every_list() -> Result<()> {
+    let s = Server::start()?;
+    let taken = TcpListener::bind("127.0.0.1:0")?;
+    let old = format!("http://127.0.0.1:{}/?t=x", taken.local_addr()?.port());
+    let dir = s.home.path().join(".laura").join("workspaces");
+    std::fs::create_dir_all(&dir)?;
+    let record = json!({"url": old, "root": "/", "pid": 999990, "title": null, "waiting": true,
+                        "program": PROGRAM, "started": 1, "visited": 1});
+    std::fs::write(dir.join("999990.json"), record.to_string())?;
+    let row = s.record(&old)?.expect("the older record's row");
+    assert_eq!(row["status"], "waiting", "{row}");
+    let ws = temp()?;
+    let (_ws, url) = s.workspace(ws.path())?;
+    let mut view = view(&url)?;
+    workspaces_frame(&mut view, "the older record waits in the list", |f| {
+        f["list"].as_array().is_some_and(|l| {
+            l.iter()
+                .any(|w| w["url"] == old.as_str() && w["status"] == "waiting")
+        })
+    })?;
     Ok(())
 }
 

@@ -78,7 +78,7 @@ fetch(plainIcon).then(r => r.text()).then(svg => {
 // browser tab, and shows these for the workspace that it shows.
 export function paintTitle() {
   document.title = `Laura · ${$("wlabel").textContent}`;
-  const href = layout?.waiting && waitIcon || plainIcon;
+  const href = layout?.status === "waiting" && waitIcon || plainIcon;
   if (icon.href !== href) icon.href = href;  // the same href again makes the browser fetch the icon again
   if (framed && server) parent.postMessage({ title: document.title, icon: href }, pageOrigin());
 }
@@ -93,7 +93,7 @@ export function paintSwitcher() {
   $("wroot").textContent = title ? root : "";
   const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
-  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.waiting);
+  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.status === "waiting");
   if (menu) $("wsw").dataset.tip = "Switch workspace";
   else delete $("wsw").dataset.tip;
   // With a Laura server, the brand opens its page; with no `href`, the brand is plain text.
@@ -132,7 +132,7 @@ function paintMenu() {
   const rows = spaces.map(w => {
     const mi = div(`mi${w.current ? " cur" : ""}${w.url === on ? " on" : ""}`);
     mi.setAttribute("role", "menuitem");
-    const wait = w.waiting && !w.current;
+    const wait = w.status === "waiting" && !w.current;
     mi.innerHTML = `<span class="wdot${wait ? " w" : ""}"></span><div class="mt"><div class="wl"></div><div class="p"></div></div>`
       + (wait ? '<span class="wait">Waiting for you</span>' : "")
       + (w.current ? '<span class="chk" aria-label="This workspace">✓</span>' : '<button class="nt" aria-label="Open in a new tab" data-tip="Open in a new tab">↗</button>');

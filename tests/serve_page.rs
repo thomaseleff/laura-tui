@@ -616,9 +616,93 @@ fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
     let row = format!(
         "(() => {{ const r = document.querySelector('#navp .nr');
             return !{dot} && !!r?.checkVisibility() && !!r.querySelector('.wdot.w')
-                && r.title === 'Waiting for you'; }})()"
+                && r.title === r.querySelector('.t').textContent + ' · Waiting for you'; }})()"
     );
     c.wait("the wait on the side nav's row", &row, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #404: a session label too long for the side nav ends in "…" inside the side nav, and the row's
+/// tooltip shows the whole session label.
+#[test]
+fn a_long_label_ends_in_an_ellipsis_with_its_title() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let mut v = view(&url)?;
+    let laura = env!("CARGO_BIN_EXE_laura");
+    let title = "a-session-label-much-too-long-for-the-side-nav-of-the-laura-server";
+    type_in(
+        &mut v,
+        format!("\"{laura}\" ready --session s --title {title}\r").as_bytes(),
+    );
+    let clipped = format!(
+        "(() => {{ const r = document.querySelector('#navp .nr'), t = r?.querySelector('.t');
+            const nav = document.getElementById('navp');
+            return t?.textContent === {title:?} && r.title === {title:?}
+                && t.scrollWidth > t.clientWidth && nav.scrollWidth === nav.clientWidth; }})()"
+    );
+    c.wait("the clipped session label", &clipped, || {
+        while read(&mut v).is_some() {}
+    });
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #404: with the hooks, a side nav row's dot pulses while the agent works, is amber at a
+/// permission prompt, and is plain once the agent's turn ends.
+#[cfg(unix)] // the hooks' JSON goes through `printf` in the shell
+#[test]
+fn the_side_nav_dot_pulses_while_the_agent_works() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let dir = temp()?;
+    let (_ws, url) = s.workspace(dir.path())?;
+    until("the workspace's row", || Ok(s.record(&url)?.is_some()))?;
+    let c = page_with(&s, &chrome, 1);
+    c.eval("document.getElementById('pin').click()")
+        .map_err(anyhow::Error::msg)?;
+    let mut v = view(&url)?;
+    let laura = env!("CARGO_BIN_EXE_laura");
+    type_in(
+        &mut v,
+        format!("\"{laura}\" ready --session s\r").as_bytes(),
+    );
+    let mut hook = |event: &str, dot: &str| {
+        let hook = json!({"hook_event_name": event, "session_id": "s", "cwd": "/"});
+        type_in(
+            &mut v,
+            format!("printf '%s' '{hook}' | \"{laura}\" hook\r").as_bytes(),
+        );
+        let js = format!(
+            "(() => {{ const d = document.querySelector('#navp .nr .wdot'); return !!d && {dot}; }})()"
+        );
+        c.wait(event, &js, || while read(&mut v).is_some() {});
+    };
+    hook(
+        "UserPromptSubmit",
+        "d.className === 'wdot wk' && d.getAnimations()[0]?.playState === 'running'",
+    );
+    hook("PermissionRequest", "d.className === 'wdot w'");
+    hook("Stop", "d.className === 'wdot'");
+    c.call(
+        "Emulation.setEmulatedMedia",
+        json!({"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}),
+    );
+    hook(
+        "UserPromptSubmit",
+        "d.className === 'wdot wk' && !d.getAnimations().length",
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
