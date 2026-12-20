@@ -217,7 +217,7 @@ A session label that is too long for the side nav ends in "…". Hold the pointe
 
 While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
 
-In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends.
+In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends, or while Laura can't tell the agent's turn, for example after you answer a permission prompt, until the tool call ends.
 
 While the page shows, Laura updates the list on the page within 2 seconds of each change, with no reload. A page in a hidden browser tab gets the list again when the tab shows. A workspace that ended leaves the list.
 
