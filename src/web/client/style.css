@@ -791,7 +791,8 @@ kbd {
 .pop .card { margin: 2px 0 8px; }
 .pop .card .ch .chip { flex: none; white-space: nowrap; }
 .pf { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line2); font-size: 12px; color: var(--mute); }
-.pop.review { width: 466px; }
+/* Only for the hint's row: without the hooks, the review body keeps `.pop`'s width. */
+.pop.review:has(.fhint:not([hidden])) { width: 466px; }
 .pop.more { width: 260px; max-width: none; padding: 6px; }
 .pop button.mrow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border-radius: 7px; text-align: left; }
 .pop .mrow:hover { background: #f4f5f8; }

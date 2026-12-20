@@ -1426,7 +1426,8 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
 
 /// #405: once a hook tells the agent's turn, the review body shows `Ctrl+Enter quiet submit`, a bar
 /// and its buttons on one row, and in a narrow pane the hint goes under the buttons. Without the
-/// hooks, `Ctrl+Enter` does what `Enter` does, so the review body doesn't name it.
+/// hooks, `Ctrl+Enter` does what `Enter` does, so the review body doesn't name it, and keeps the
+/// popover's 360px.
 #[test]
 fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1444,7 +1445,8 @@ fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
         "document.activeElement?.matches('.pop.review textarea') \
          && document.querySelector('.pop.review .btn.pri').checkVisibility() \
          && !document.querySelector('.pop.review .fhint').checkVisibility() \
-         && !document.querySelector('.pop.review .sep').checkVisibility()",
+         && !document.querySelector('.pop.review .sep').checkVisibility() \
+         && document.querySelector('.pop.review').offsetWidth === 360",
     );
     c.press(ESCAPE);
     c.until(&mut r, "no review body", "!layout.draft && !acts.length");
@@ -1456,6 +1458,10 @@ fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
     c.until(&mut r, "the turn", "layout.stay && layout.focus === 1");
     c.press(SHIFT_S);
     box_row_fits(&c, &mut r, ".pop.review", "Submit review", true);
+    assert_eq!(
+        c.eval("document.querySelector('.pop.review').offsetWidth"),
+        Ok(json!(466))
+    );
     c.press(ESCAPE);
     c.until(&mut r, "no review body", "!layout.draft && !acts.length");
 
