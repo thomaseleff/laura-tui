@@ -384,6 +384,11 @@ impl Client {
             "Emulation.setFocusEmulationEnabled",
             json!({"enabled": true}),
         );
+        // Chrome takes the OS's motion setting, which reduces motion on the macOS and Windows runners.
+        c.call(
+            "Emulation.setEmulatedMedia",
+            json!({"features": [{"name": "prefers-reduced-motion", "value": "no-preference"}]}),
+        );
         c.call("Page.enable", json!({}));
         for domain in ["Network", "Log", "Inspector"] {
             c.call(&format!("{domain}.enable"), json!({}));
