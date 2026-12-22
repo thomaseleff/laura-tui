@@ -49,7 +49,7 @@ Split a pane and render a file in the new pane, or show a page from a URL in a b
 <dt><code>dry_run</code> · boolean · <em>default: <code>false</code></em></dt>
 <dd>Report the resulting layout without changing anything.</dd>
 <dt><code>highlight</code> · [int, int] · <em>default: <code>null</code></em></dt>
-<dd><code>[start, end]</code>, applied as the pane first paints.</dd>
+<dd><code>[start, end]</code>, applied as the pane first paints. Laura opens the pane with no highlight, and returns a warning, when the lines <a href="#highlight">show nothing</a>.</dd>
 <dt><code>diff</code> · boolean · <em>default: <code>false</code></em></dt>
 <dd>Open straight into the inline diff view.</dd>
 <dt><code>panel</code> · integer · <em>default: <code>null</code></em></dt>
@@ -95,6 +95,7 @@ Split a pane and render a file in the new pane, or show a page from a URL in a b
 `opened` holds the new pane id, which `laura open` prints, and a list of warnings. Laura still opens the pane when it returns a warning. Laura returns these as warnings, not errors:
 
 - `diff` when there is nothing to diff (`no changes vs HEAD — nothing to diff`).
+- `highlight` when the lines show nothing (`pane #N shows nothing on line 12: highlight a line of a block`).
 - ``already open in pane #N — use `laura open <url> --panel N` `` when the URL is already open in browser pane N.
 - `already open in pane #N` when the file is already open in pane N, including on a `panel` replace. The warning ends with `, which has an unsubmitted inline review` when pane N has one, and reads `already open in editor pane #N` when pane N is an editor pane without one.
 
@@ -249,13 +250,14 @@ On a frozen pane, Laura returns `error` for a `range` but still clears the highl
 
 On a paused pane, Laura highlights the `range` and returns `warning`, because the user doesn't see new output in the pane: `pane #N is paused — the user doesn't see new output, so Laura highlights the content that the pane holds`. `laura highlight` prints the warning and exits 0.
 
-Line numbers are the file's source lines, matching the gutter and the inline review's `L<n>`. In markdown, Laura maps source lines to rows as the [agent reference](agent-reference.md#highlight-a-section-for-the-user) describes.
+Line numbers are the file's source lines, matching the gutter and the inline review's `L<n>`. In markdown, Laura maps source lines to rows as the [agent reference](agent-reference.md#highlight-a-section-for-the-user) describes. When no block has a line in the `range`, Laura returns the error `pane #N shows nothing on lines 12–13: highlight a line of a block` and keeps the highlight that the pane has.
 
 The highlight stays until one of these happens:
 
 - The agent sets a new highlight or clears it (no `range` and no `selector`).
 - The user presses `h` on the focused pane.
 - The agent turns the file pane into an editor pane (`open --edit` on the same file).
+- The markdown file reloads, and the highlighted lines no longer show anything.
 
 Moving focus or the cursor doesn't change the highlight. Laura clamps out-of-range lines to the file, including after a reload that shortens the file. Clearing the highlight doesn't move the cursor or scroll the pane.
 

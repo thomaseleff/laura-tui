@@ -23,6 +23,9 @@ use rig::{Rig, fake_nvim};
 /// The outlines over a file pane's rows, and comment mode there (#406).
 #[path = "client/line_marks.rs"]
 mod line_marks;
+/// The space between a markdown pane's blocks, and a copy across them (#407).
+#[path = "client/markdown_blocks.rs"]
+mod markdown_blocks;
 
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {

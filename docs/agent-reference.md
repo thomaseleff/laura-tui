@@ -86,6 +86,7 @@ In markdown:
 - Code blocks, HTML blocks, list items, blockquote lines, and callout lines keep one number per line, including blank lines.
 - Laura shows a hand-wrapped paragraph as one block, and highlights the whole block for any of the paragraph's lines.
 - Laura does the same for a fenced block or table inside a list item or blockquote.
+- A blank line between two blocks and a link's reference definition show nothing. Laura leaves such lines out at the start and the end of a range. When every line in the range shows nothing, `laura highlight` returns the error `pane #N shows nothing on line 12: highlight a line of a block` (exit 1) and keeps the highlight that the pane has. `laura open --highlight` opens the pane with no highlight and prints the same text as a warning.
 
 ## Show what changed
 

@@ -29,6 +29,13 @@ pub(crate) const DECOR: usize = 1;
 const DIFF_ADD: Color = Color::Rgb(163, 190, 140); // nord green
 const DIFF_DEL: Color = Color::Rgb(191, 97, 106); // nord red
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// The lines belong to no markdown block: blank lines between blocks, or a reference definition.
+    #[error("the lines show nothing to highlight")]
+    NothingToHighlight,
+}
+
 /// An opened file rendered beside the PTY. State logic lives here, off the render loop, so tests can build one directly.
 pub struct Panel {
     pub path: String,
@@ -396,10 +403,21 @@ impl Panel {
     }
 
     /// Highlight the rows covering source lines `start..=end` (1-based); the next frame centers them once.
-    /// Lights *every* rendered row whose source range intersects the request, so a collapsed block
+    /// An error leaves the highlight and the cursor as they were.
+    pub fn set_highlight(&mut self, start: u32, end: u32) -> Result<(), Error> {
+        let (lo, hi) = self.highlight_rows(start, end)?;
+        self.highlight = Some((lo, hi));
+        // Cursor on `lo`: in the TUI, `c` right after a highlight comments on its first line.
+        self.cursor = lo;
+        self.recenter.set(Some(true));
+        Ok(())
+    }
+
+    /// The first and last row that a highlight of source lines `start..=end` (1-based) lights:
+    /// *every* rendered row whose source range intersects the request, so a collapsed block
     /// (table/list/alert — many rows sharing one range) lights whole, not just its first row.
     /// A request that no row covers goes to the row `source_line_to_row` picks.
-    pub fn set_highlight(&mut self, start: u32, end: u32) {
+    pub(crate) fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
         let s0 = start.min(end).saturating_sub(1) as usize;
         let s1 = start.max(end).saturating_sub(1) as usize;
         // First and last rows intersecting [s0, s1]. `position`/`rposition` (not a single lookup per
@@ -416,10 +434,15 @@ impl Panel {
                 (r, r)
             }
         };
-        self.highlight = Some((lo, hi));
-        // Cursor on `lo`: in the TUI, `c` right after a highlight comments on its first line.
-        self.cursor = lo;
-        self.recenter.set(Some(true));
+        self.trim_to_blocks(lo, hi).ok_or(Error::NothingToHighlight)
+    }
+
+    /// Rows `lo..=hi` without the rows at both ends that belong to no markdown block, or `None` when
+    /// no row is left. A file without blocks keeps its rows.
+    fn trim_to_blocks(&self, lo: usize, hi: usize) -> Option<(usize, usize)> {
+        let shows =
+            |r: &usize| self.blocks.is_empty() || self.blocks.iter().any(|b| b.rows.contains(r));
+        Some(((lo..=hi).find(shows)?, (lo..=hi).rfind(shows)?))
     }
 
     /// Clear the agent-directed highlight; the pane returns to normal (undimmed) rendering.
@@ -1083,10 +1106,14 @@ impl Panel {
         } else {
             self.cursor.min(self.line_count() - 1)
         };
-        // Clamp a stored highlight so a shrunk file doesn't strand it past EOF.
+        // Clamp a stored highlight so a shrunk file doesn't strand it past EOF, and clear one that no
+        // longer shows: it would dim every block.
         if let Some((lo, hi)) = self.highlight {
             let last = self.line_count() - 1;
-            self.highlight = Some((lo.min(last), hi.min(last)));
+            match self.trim_to_blocks(lo.min(last), hi.min(last)) {
+                None => self.clear_highlight(),
+                rows => self.highlight = rows,
+            }
         }
         self.refresh_diff();
         self.source_changed = false;

@@ -45,7 +45,7 @@ fn comment_mode(r: &mut Rig, c: &Client) {
 }
 
 /// A client on pane 1, focused, with `text` in `name`, after `laura ready`.
-fn with_file(
+pub(super) fn with_file(
     chrome: &std::path::Path,
     name: &str,
     text: &str,

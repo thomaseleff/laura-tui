@@ -50,7 +50,8 @@ laura open <path>       Split a pane and render <path> in the new pane. Prints t
       --highlight <start> [end]  Highlight a line range once open (1-based, inclusive); end
                         defaults to start. Opens the pane already scrolled to and highlighting
                         the range: `laura open x.rs --highlight 40 52`. (See `laura highlight`
-                        to highlight an already-open pane.)
+                        to highlight an already-open pane.) On markdown lines that show
+                        nothing, opens the pane with no highlight and warns on stderr.
       --diff            Open straight into the inline diff view (vs git HEAD).
       --panel <id>      Replace a pane's content in place (no new split; ignores --split/--dir/--ratio/--side).
                         Errors (exit 1) while the pane has an unsubmitted inline review or
@@ -77,8 +78,9 @@ laura highlight [start|selector] [end]
                         are the file's real source lines (an editor / wc -l / git blame), for
                         markdown too — a source line inside a hand-wrapped paragraph maps to
                         that whole block: `laura highlight 40 52`. Errors (exit 1) on a
-                        frozen pane, and on an editor pane (annotate the lines with
-                        `laura comment` instead).
+                        frozen pane, on an editor pane (annotate the lines with
+                        `laura comment` instead), and on markdown lines that show nothing,
+                        such as a blank line between two blocks.
       --off             Clear the pane's highlight (start is then optional; works on a frozen
                         pane too). The user can also press `h` on the focused pane.
       --pane <id>       pane to highlight (default: the focused pane).

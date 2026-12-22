@@ -164,14 +164,13 @@ pub(super) fn block_units(
     lines: &[Line],
     base: &str,
 ) -> (Vec<String>, Option<usize>) {
-    let mut units = vec![];
-    let mut cursor = None;
+    let mut units = Units::default();
     let mut next = 0;
     for b in panel.blocks() {
         let Some(&first) = layout.starts.get(b.rows.start) else {
             continue;
         };
-        between_blocks(panel, layout, lines, next..first, &mut units, &mut cursor);
+        between_blocks(panel, layout, lines, next..first, &mut units);
         // The EOF gap tags the last line but shows below the last block, from the tail call.
         let end = layout.rows[first..]
             .iter()
@@ -181,34 +180,67 @@ pub(super) fn block_units(
         for j in (first..end).filter(|&j| layout.rows[j].comment && !layout.is_card(j)) {
             units.push(row_html(panel, &layout.rows[j], &lines[j]));
         }
-        if b.rows.contains(&panel.cursor) {
-            cursor = Some(units.len());
-        }
         let rows = &layout.rows[first..end];
-        units.push(block_html(panel, b, rows, &lines[first..end], base));
+        let html = block_html(panel, b, rows, &lines[first..end], base);
+        units.push_text(html, b.rows.end - 1, panel.cursor);
         next = end;
     }
     let tail = next..layout.rows.len();
-    between_blocks(panel, layout, lines, tail, &mut units, &mut cursor);
-    (units, cursor)
+    between_blocks(panel, layout, lines, tail, &mut units);
+    (units.html, units.cursor)
 }
 
-/// The rows of `span`, which sits between two blocks or after the last one, without the thread
-/// cards.
+/// A markdown pane's units, in order.
+#[derive(Default)]
+struct Units {
+    html: Vec<String>,
+    /// The unit of the panel's cursor: the first text unit that ends at or after the cursor's
+    /// line, else the last one, so the cursor on a line without a unit has the next one.
+    cursor: Option<usize>,
+    /// `cursor` is final.
+    found: bool,
+    /// Laura left out a blank line above the next unit.
+    spaced: bool,
+}
+
+impl Units {
+    /// Add a unit. `data-sp` marks one below a blank line, which the list spacing and a copy read.
+    fn push(&mut self, html: String) {
+        self.html.push(if std::mem::take(&mut self.spaced) {
+            html.replacen(" data-line=", " data-sp data-line=", 1)
+        } else {
+            html
+        });
+    }
+
+    /// Add a unit with text, whose last rendered line is `end`.
+    fn push_text(&mut self, html: String, end: usize, cursor: usize) {
+        if !self.found {
+            self.cursor = Some(self.html.len());
+            self.found = end >= cursor;
+        }
+        self.push(html);
+    }
+}
+
+/// The rows of `span`, which sits between two blocks or after the last one: the removed-lines rows
+/// and the lines with a thread. The other lines are blank, and the blocks' own padding spaces them.
 fn between_blocks(
     panel: &Panel,
     layout: &PanelLayout,
     lines: &[Line],
     span: Range<usize>,
-    units: &mut Vec<String>,
-    cursor: &mut Option<usize>,
+    units: &mut Units,
 ) {
     for j in span.filter(|&j| !layout.is_card(j)) {
         let row = &layout.rows[j];
-        if !row.comment && row.line == panel.cursor {
-            *cursor = Some(units.len());
+        if row.comment {
+            units.push(row_html(panel, row, &lines[j]));
+        } else if panel.threads.iter().any(|t| t.line == row.line) {
+            units.push_text(row_html(panel, row, &lines[j]), row.line, panel.cursor);
+        } else {
+            units.spaced = true;
         }
-        units.push(row_html(panel, row, &lines[j]));
     }
 }
 

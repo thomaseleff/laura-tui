@@ -190,9 +190,7 @@ fn an_unclosed_fence_keeps_its_trailing_blank_lines_out_of_the_box() -> Result<(
         code.contains("<span data-line=\"2\">code</span>\n</code></pre>"),
         "{code}"
     );
-    // The gap-fill rows show the blank lines.
-    assert!(html.contains(r#"data-line="3""#), "{html}");
-    assert!(html.contains(r#"data-line="4""#), "{html}");
+    assert_eq!(rows(&html), [], "a blank line has a row: {html}");
     Ok(())
 }
 
@@ -774,5 +772,76 @@ fn a_nested_item_is_its_own_unit() -> Result<()> {
         .unwrap_or("")
         .to_string();
     assert!(html.contains(r#"<li data-line="2" class="cur">"#), "{html}");
+    Ok(())
+}
+
+/// #407: the web app gets no row for a line that belongs to no block, and `data-sp` on the unit
+/// below it. A line with a thread, a deletion between blocks and one at the end of the file keep
+/// their rows.
+#[test]
+fn blank_lines_between_blocks_send_no_rows() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = changed_file(
+        "doc.md",
+        "# T\n\n- a\n- b\n\n- c\n\n[x]: y\n\ngone\n\nend\n\nlast\n",
+        "# T\n\n- a\n- b\n\n- c\n\n[x]: y\n\nend\n",
+    )?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    let html = |v: &Value| v["html"].as_str().unwrap_or_default().to_string();
+    let first = html(&pane_frame(&mut rig, &mut ws, 1));
+    // Each unit's line, with `sp` below a blank line and `gap` for removed lines.
+    let units = |html: &str| -> Vec<String> {
+        html.split(r#"<div class=""#)
+            .skip(1)
+            .filter(|u| u.starts_with("row") || u.starts_with("blk"))
+            .map(|u| {
+                let tag = u.split('>').next().unwrap_or("");
+                let line = tag
+                    .split(r#"data-line=""#)
+                    .nth(1)
+                    .and_then(|s| s.split('"').next());
+                let gap = if tag.starts_with("row gap") {
+                    "gap "
+                } else {
+                    ""
+                };
+                let sp = if tag.contains(" data-sp ") { "sp " } else { "" };
+                format!("{gap}{sp}{}", line.unwrap_or("?"))
+            })
+            .collect()
+    };
+    assert_eq!(
+        units(&first),
+        ["1", "sp 3", "4", "sp 6", "gap sp 10", "10", "gap 10"],
+        "{first}"
+    );
+
+    rig.drive(&["comment", "2", "on a blank line", "--pane", "1"]);
+    rig.until(&mut ws, "the blank line's row", |f| {
+        matches!(f, Frame::Json(v) if v["id"] == 1
+            && (v["t"] == "rows" && v["len"] == 8 || units(&html(v)).get(1).is_some_and(|u| u == "2")))
+    });
+    Ok(())
+}
+
+/// #407: the cursor on a line without a row belongs to the next block, or to the last one below it.
+#[test]
+fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("doc.md", "one\n\ntwo\n\nthree\n\n[x]: y\n")?;
+    rig.drive(&["open", &path]);
+    pane_frame(&mut rig, &mut ws, 1);
+    for (line, unit) in [(2, 1), (4, 2), (1, 0), (7, 2)] {
+        rig.act(
+            &mut ws,
+            json!({"act": "set_cursor", "pane": 1, "line": line}),
+        );
+        rig.until(&mut ws, &format!("the cursor of line {line}"), |f| {
+            matches!(f, Frame::Json(v) if v["t"] == "rows" && v["id"] == 1 && v["cursor"] == unit)
+        });
+    }
     Ok(())
 }

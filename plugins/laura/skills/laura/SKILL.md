@@ -74,7 +74,8 @@ laura open <path>       Split a pane and render <path> in the new pane. Prints t
       --dry-run         Print the would-be overflow report; open nothing.
       --highlight <start> [end]  Highlight a line range once open (1-based, inclusive); end
                         defaults to start. Opens the pane already scrolled to and highlighting
-                        the range: `laura open x.rs --highlight 40 52`.
+                        the range: `laura open x.rs --highlight 40 52`. Warns, with no
+                        highlight, on markdown lines that show nothing.
       --diff            Open straight into the inline diff view (vs git HEAD).
       --panel <id>      Swap a pane's file in place, no new split — same id, rect, focus.
                         Ignores --split/--dir/--ratio/--side. Errors (exit 1) while the pane
@@ -97,7 +98,8 @@ laura highlight [start|selector] [end]
                         are the file's real source lines (an editor / wc -l / git blame), for
                         markdown too — a source line inside a hand-wrapped paragraph maps to
                         that whole block: `laura highlight 40 52`. Errors (exit 1) on a
-                        frozen pane or an editor pane.
+                        frozen pane, an editor pane, and markdown lines that show nothing,
+                        such as a blank line between two blocks.
       --off             Clear the pane's highlight (start optional; works on a frozen pane;
                         your partner can also press `h`).
       --pane <id>       pane to highlight (default: the focused pane).
@@ -208,6 +210,7 @@ Each motion is a common sequence of `laura` commands, with when to use it.
 3. Run `laura highlight` again to move the highlight as the conversation moves on.
 4. Run `laura highlight --off [--pane <id>]` to clear the highlight (or your partner presses `h` on the focused pane).
    - On a frozen pane, `laura highlight` returns an error, but `--off` still clears the highlight.
+   - If `laura highlight` returns `pane #N shows nothing on line 12: highlight a line of a block`, read the markdown file and highlight a line with text. `laura open --highlight` prints the same text as a warning.
 5. In a browser pane, run `laura highlight '<selector>' --pane <id>` to highlight an element. Laura outlines the element and scrolls the page to it.
 
 **Use when** you want to show a reference while you explain with `laura say`, or when your partner asks you to explain something step by step.
