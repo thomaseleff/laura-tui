@@ -20,6 +20,9 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
+/// The cursor's line comes into view after a change of cursor, view or file (#406).
+#[path = "client/cursor_view.rs"]
+mod cursor_view;
 /// The outlines over a file pane's rows, and comment mode there (#406).
 #[path = "client/line_marks.rs"]
 mod line_marks;

@@ -215,11 +215,12 @@ fn a_highlight_marks_a_page() -> Result<()> {
     rig.drive(&["open", &path]);
     rig.drive(&["highlight", "--pane", "1", "4"]);
     page_frame(&mut rig, &mut ws, 1, |v| v["highlight"] == json!([4, 4]));
-    // The page scrolls to the highlight, so `d` doesn't jump to it again.
+    // The page scrolls to the highlight, so `d` shows the cursor's line and doesn't jump to the
+    // highlight again.
     let toggle = json!({"act": "toggle_diff", "pane": 1});
     rig.act(&mut ws, toggle.clone());
     let frame = pane_frame(&mut rig, &mut ws, 1);
-    assert_eq!(frame["recenter"], false, "{frame}");
+    assert_eq!(frame["recenter"], "line", "{frame}");
     rig.act(&mut ws, toggle);
     page_frame(&mut rig, &mut ws, 1, |_| true);
     rig.drive(&["highlight", "--off", "--pane", "1"]);

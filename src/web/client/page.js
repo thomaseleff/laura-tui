@@ -111,7 +111,8 @@
       if (!hl.length && at(lo)) hl = [at(lo)];
     }
     const cur = cursor == null ? null : real(at(cursor));
-    // `again`: the pane grew after a jump that it was too small to show.
+    // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
+    // was too small to show.
     if ((cursor !== last || e.data.again) && cur) {
       // A jump centers an element off screen, or puts its top at the top when it's taller than
       // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.

@@ -92,6 +92,7 @@ impl Tab {
                 let p = self.panel_mut(pane)?;
                 if let Some(row) = p.thread_jump(next) {
                     p.cursor = row;
+                    p.show_cursor();
                 }
             }
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
@@ -134,6 +135,11 @@ impl Tab {
             A::ToggleEditorView { pane } => {
                 let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
                 e.editor_view = !e.editor_view;
+                if !e.editor_view
+                    && let Some(p) = self.panels.get(&pane)
+                {
+                    p.show_cursor();
+                }
             }
             A::Dock => self.dock()?,
             A::Drawer => self.docked = false,

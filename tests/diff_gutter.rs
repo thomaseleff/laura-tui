@@ -362,9 +362,11 @@ fn scroll_offset_ignores_neighbor_deletion_gap() -> Result<()> {
     // 16-row deletion block. It has no wraps/comments, so its correct viewport
     // anchor is its own single row — not dragged 16 rows further by the deletion
     // rows queued for the line below it.
-    panel.move_cursor(9);
     let layout = panel.layout(80);
     let view_h = 5;
+    // The frame after `d`, which shows the cursor's line at the top.
+    assert_eq!(panel.scroll_offset(&layout, view_h), 0);
+    panel.move_cursor(9);
     let expected = layout.starts[9].saturating_sub(view_h - 1);
     assert_eq!(
         panel.scroll_offset(&layout, view_h),

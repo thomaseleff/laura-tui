@@ -667,3 +667,30 @@ fn the_shell_keeps_its_size_while_the_user_drags() -> Result<()> {
     }
     Ok(())
 }
+
+/// In the TUI, `n` puts an off-screen thread in the middle of the pane, and keeps the view when the
+/// thread is on screen (`scroll_offset`, which the TUI draws from).
+#[test]
+fn n_centers_an_off_screen_thread() -> Result<()> {
+    const VIEW: usize = 20;
+    let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
+    let (mut tab, _dir, _) = tab_with("a.txt", &text)?;
+    let n = |tab: &mut Tab, line: &str| {
+        drive(tab, &["comment", line, "x", "--pane", "1"]);
+        tab.act(UserAction::JumpThread {
+            pane: 1,
+            next: true,
+        })
+        .expect("n");
+        let p = &tab.panels[&1];
+        let layout = p.layout(80);
+        let off = p.scroll_offset(&layout, VIEW);
+        (p.cursor, off, layout.starts[p.cursor] - off)
+    };
+    let (cursor, off, row) = n(&mut tab, "100");
+    assert_eq!(cursor, 99);
+    assert!((5..15).contains(&row), "row {row} of the view");
+    let (cursor, again, _) = n(&mut tab, "101");
+    assert_eq!((cursor, again), (100, off), "L101 is on screen");
+    Ok(())
+}

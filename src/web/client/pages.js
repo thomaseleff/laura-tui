@@ -155,9 +155,9 @@ export function onPane(m) {
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
 // Scrolls the pane to its highlight; a page's frame scrolls itself. A `jump` (a frame's
-// `recenter: "line"`, from `Panel::jump_to_line`) centers the cursor's line, also the line inside
+// `recenter: "line"`, from `Panel::show_cursor`) centers the cursor's line, also the line inside
 // a markdown block, only when that line is off screen. A page gets the jump in `page`'s `jump`,
-// and `again` when its pane grows after a jump.
+// and `again` with the frame that brings the jump, or when its pane grows after a jump.
 export function toHighlight(id, jump) {
   // Page input gets no `acted` reply (`web.rs`), so `send`, not `act`.
   if (pane(id)?.kind === "browser") return send({ act: "browser_reveal", pane: id });
@@ -176,6 +176,10 @@ export function toHighlight(id, jump) {
     const b = rows.getBoundingClientRect();
     // A target taller than the pane shows its top, as the TUI and an HTML page do.
     if (r.top < b.top || r.bottom > b.bottom) rows.scrollTop += r.top - b.top - Math.max(0, (rows.clientHeight - r.height) / 2);
+    // The cursor's open thread comes into view as far as its line stays.
+    const card = rows.querySelector(".card.on:not(.draft)")?.getBoundingClientRect();
+    const top = (lineBox(t) ?? t.getBoundingClientRect()).top;
+    if (card?.bottom > b.bottom) rows.scrollTop += Math.min(card.bottom - b.bottom, Math.max(0, top - b.top));
     return;
   }
   const h = rows.querySelector(".hl");
@@ -206,7 +210,7 @@ export function onPage(m) {
   // A new frame loads after later frames came, so the jump stays until the cursor moves.
   const jump = m.jump || (!!f.state?.jump && f.state.cursor === m.cursor);
   f.state = { cursor: m.cursor, line: m.line, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
-  f.contentWindow?.postMessage(f.state, "*");
+  f.contentWindow?.postMessage({ ...f.state, again: m.jump }, "*");
   // A too-small pane hides its page, which can't scroll; the `.narrow` observer scrolls again.
   if (m.jump && tooSmall(el)) el.hlLater = { jump: true };
   // The diff view's rows, if the page was in it.

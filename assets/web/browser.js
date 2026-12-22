@@ -76,7 +76,13 @@ if (window === top) {
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
-    if (state.cursor?.line !== lastCursor) c?.scrollIntoView({ block: "nearest" });
+    if (c && (state.jump || state.cursor.line !== lastCursor)) {
+      // As page.js: a jump centers an element off screen, or shows the top of one taller than the view.
+      const r = c.getBoundingClientRect(), off = state.jump && (r.top < 0 || r.bottom > innerHeight);
+      c.scrollIntoView({ block: !off ? "nearest" : r.height > innerHeight ? "start" : "center" });
+    }
+    // Once: a page that changes draws the same state again.
+    state.jump = false;
     if (state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
     lastCursor = state.cursor?.line;
     lastHl = state.highlight?.line;

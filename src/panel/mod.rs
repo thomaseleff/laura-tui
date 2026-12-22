@@ -65,9 +65,10 @@ pub struct Panel {
     /// view only moves at its edges, and a card added or collapsed above it doesn't shift the lines
     /// on screen (#69). `Cell` because render holds `&Panel`; a panel never crosses threads.
     scroll: Cell<(usize, usize)>,
-    /// Set by `set_highlight` (`Some(true)`) and `jump_to_line` (`Some(false)`); the next
-    /// `scroll_offset` centers the highlight (or the jumped-to line, if it's off screen) and clears it.
-    /// The web app takes it too: rows as a frame's `recenter`, an HTML page as `page`'s `jump`.
+    /// Set by `set_highlight` (`Some(true)`), and by `jump_to_line` and `show_cursor` (`Some(false)`);
+    /// the next `scroll_offset` centers the highlight (or the cursor's line, if it's off screen) and
+    /// clears it. The web app takes it too: rows as a frame's `recenter`, an HTML page as `page`'s
+    /// `jump`, a browser pane's page as `scene`'s `jump`.
     recenter: Cell<Option<bool>>,
     /// Review threads, keyed by rendered-line index (1:1 with `styled`); cleared on submit (#45).
     pub threads: Vec<Thread>,
@@ -346,7 +347,9 @@ impl Panel {
         let shown = self.cursor_thread().is_some() || focus && hold;
         let cursor = at(self.cursor).filter(|_| shown);
         let highlight = self.highlight.and_then(|(row, _)| at(row));
-        json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight})
+        // browser.js centers a new highlight itself.
+        let jump = self.take_recenter() == Some(false);
+        json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight, "jump": jump})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`
@@ -381,7 +384,10 @@ impl Panel {
     /// / untracked — because a diff view with no diff is a lie. Returns the warning.
     pub fn set_diff_view(&mut self, on: bool) -> Result<(), String> {
         if !on {
-            self.diff_view = false;
+            if self.diff_view {
+                self.diff_view = false;
+                self.show_cursor();
+            }
             return Ok(());
         }
         if self.git_missing {
@@ -390,7 +396,10 @@ impl Panel {
         if !self.changes.iter().any(Option::is_some) && self.removed.is_empty() {
             return Err("no changes vs HEAD — nothing to diff".into());
         }
-        self.diff_view = true;
+        if !self.diff_view {
+            self.diff_view = true;
+            self.show_cursor();
+        }
         Ok(())
     }
 
@@ -516,6 +525,14 @@ impl Panel {
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
         self.recenter.set(Some(false));
+    }
+
+    /// The next frame centers the cursor's line once, if it's off screen. A fresh highlight's own
+    /// recenter wins.
+    pub(crate) fn show_cursor(&self) {
+        if self.recenter.get().is_none() {
+            self.recenter.set(Some(false));
+        }
     }
 
     /// The cursor row's first source line, 1-based: the `L<n>` an inline review quotes.
@@ -1133,6 +1150,7 @@ impl Panel {
             // A resume with no new output still moves the cursor to the last line.
             if self.follow && !self.source_changed {
                 self.cursor = self.line_count() - 1;
+                self.show_cursor();
             }
         }
     }

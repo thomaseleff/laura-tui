@@ -219,6 +219,9 @@ impl Tab {
         let mut warnings = self.install_panel(id, &path, follow, highlight, diff, area);
         if let Some(page) = page {
             self.browsers.insert(id, page);
+        } else {
+            // The pane keeps the last file's scroll in the web app.
+            self.panels[&id].show_cursor();
         }
         warnings.extend(dup);
         self.log_event(Event::Open {
