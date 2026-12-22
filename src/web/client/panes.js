@@ -39,22 +39,9 @@ function makePane(p) {
   for (const b of el.querySelectorAll(".head, .banner, .rows, .cbtn, .cmhint")) {
     b.addEventListener("mousedown", e => e.target.closest("button") && e.preventDefault());
   }
-  const rows = el.querySelector(".rows"), btn = el.querySelector(".cbtn");
-  btn.addEventListener("click", () => {
-    if (draft()) return followFocus(true);
-    focusPane(p.id);
-    act({ act: "set_cursor", pane: p.id, line: +btn.dataset.line });
-    begin(p.id, "comment");
-  });
+  const rows = el.querySelector(".rows");
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
-  // The `+` follows the hovered line: a row, a block, or a block's code line, table row or item.
-  rows.addEventListener("mouseover", e => {
-    const t = e.target.closest("[data-line]"), u = t?.closest(".rows > [data-row]");
-    el.plus = u && { row: u.dataset.row, line: t.dataset.line, inner: t !== u };
-    placePlus(p.id);
-  });
-  rows.addEventListener("scroll", () => placePlus(p.id));
-  rows.addEventListener("click", e => cardClick(p.id, e));
+  rowsPointer(el, p.id);
   const banner = el.querySelector(".banner");
   new ResizeObserver(() => el.style.setProperty("--bn", banner.offsetHeight + "px")).observe(banner);
   // `data-fit` doesn't resize the pane, so this doesn't loop.
@@ -86,18 +73,38 @@ function makePane(p) {
     const k = pane(p.id)?.kind;
     if (!draft() && k && k !== "file") focusPane(p.id);
   });
+  return el;
+}
+
+// The pointer on a file pane's rows: the `+` beside the line under it, a thread's card, and a click
+// on a line or a link.
+function rowsPointer(el, id) {
+  const rows = el.querySelector(".rows"), btn = el.querySelector(".cbtn");
+  btn.addEventListener("click", () => {
+    if (draft()) return followFocus(true);
+    focusPane(id);
+    act({ act: "set_cursor", pane: id, line: +btn.dataset.line });
+    begin(id, "comment");
+  });
+  // The `+` follows the hovered line: a row, a block, or a block's code line, table row or item.
+  rows.addEventListener("mouseover", e => {
+    const t = e.target.closest("[data-line]"), u = t?.closest(".rows > [data-row]");
+    el.plus = u && { row: u.dataset.row, line: t.dataset.line, inner: t !== u };
+    placePlus(id);
+  });
+  rows.addEventListener("scroll", () => placePlus(id));
+  rows.addEventListener("click", e => cardClick(id, e));
   el.addEventListener("click", e => {
     if (!getSelection().isCollapsed) return;
     // A draft keeps its pane and line; a click only gives the draft its focus back.
     if (draft()) return followFocus(true);
-    if (pane(p.id)?.kind !== "file") return;
-    focusPane(p.id);
+    if (pane(id)?.kind !== "file") return;
+    focusPane(id);
     const row = e.target.closest("[data-line]");
-    if (row) act({ act: "set_cursor", pane: p.id, line: +row.dataset.line });
+    if (row) act({ act: "set_cursor", pane: id, line: +row.dataset.line });
     const a = e.target.closest("a[data-href]");
-    if (a) act({ act: "open_link", pane: p.id, href: a.dataset.href });
+    if (a) act({ act: "open_link", pane: id, href: a.dataset.href });
   });
-  return el;
 }
 
 // The shell's pane holds the History beside the shell's xterm; `drawer_view` shows one of them.
