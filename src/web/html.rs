@@ -159,11 +159,9 @@ fn change_attr(change: Option<ChangeKind>) -> &'static str {
 }
 
 /// A markdown pane as one unit per rendered block (#89): the removed-lines rows inside it go above
-/// it; the browser draws the thread cards below. A block's `data-line` is its first source line. Each of the
-/// block's [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at` places the
-/// highlight within it, as a fraction of its rows. A block's `data-row` starts
-/// with `b`, so copy never joins it to a row. `base` is the pane's file route URL for the file's
-/// folder, which a relative image's `src` starts with.
+/// it; the browser draws the thread cards below. Returns the units and the index of the cursor's.
+/// `base` is the pane's file route URL for the file's folder, which a relative image's `src` starts
+/// with.
 pub(super) fn block_units(
     panel: &Panel,
     layout: &PanelLayout,
@@ -171,19 +169,6 @@ pub(super) fn block_units(
     focused: bool,
     base: &str,
 ) -> (Vec<String>, Option<usize>) {
-    let rows = |span: Range<usize>, units: &mut Vec<String>, cursor: &mut Option<usize>| {
-        for j in span {
-            let row = &layout.rows[j];
-            // A thread's card rows: the browser draws the card from `threads`.
-            if row.comment && j > layout.starts[row.line] && !layout.eof.contains(&j) {
-                continue;
-            }
-            if !row.comment && row.line == panel.cursor {
-                *cursor = Some(units.len());
-            }
-            units.push(row_html(panel, row, &lines[j]));
-        }
-    };
     let mut units = vec![];
     let mut cursor = None;
     let mut next = 0;
@@ -191,85 +176,115 @@ pub(super) fn block_units(
         let Some(&first) = layout.starts.get(b.rows.start) else {
             continue;
         };
-        rows(next..first, &mut units, &mut cursor);
-        // The EOF gap tags the last line but shows below the last block, from the tail `rows` call.
+        between_blocks(panel, layout, lines, next..first, &mut units, &mut cursor);
+        // The EOF gap tags the last line but shows below the last block, from the tail call.
         let end = layout.rows[first..]
             .iter()
             .position(|r| r.line >= b.rows.end)
             .map_or(layout.rows.len(), |k| first + k)
             .min(layout.eof.start);
-        let mut gutter: Vec<Span> = lines[first]
-            .spans
-            .iter()
-            .take(GUTTER_SPANS)
-            .cloned()
-            .collect();
-        let mut change: Option<ChangeKind> = None;
-        for (i, (row, line)) in layout.rows[first..end]
-            .iter()
-            .zip(&lines[first..end])
-            .enumerate()
-        {
-            if !row.comment {
-                // The highlighted number shows if any row of the block has one.
-                if panel
-                    .highlight
-                    .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line))
-                    && let (Some(n), Some(s)) = (gutter.get_mut(0), line.spans.first())
-                {
-                    n.style = s.style;
-                }
-                // The block takes one tint, its rows' highest-ranked change.
-                change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
-            } else if first + i > layout.starts[row.line] {
-                continue;
-            } else {
-                units.push(row_html(panel, row, line));
-            }
+        for j in (first..end).filter(|&j| layout.rows[j].comment && !layout.is_card(j)) {
+            units.push(row_html(panel, &layout.rows[j], &lines[j]));
         }
-        let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
-        let has_cursor = b.rows.contains(&panel.cursor);
-        let cur = focused && has_cursor && !on_card(panel, b) && !on_stop(panel, b);
-        let hl = panel
-            .highlight
-            .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);
-        let cls = if cur {
-            " cur"
-        } else if panel.highlight.is_some() && !hl {
-            " dim"
-        } else {
-            ""
-        };
-        if has_cursor {
+        if b.rows.contains(&panel.cursor) {
             cursor = Some(units.len());
         }
-        // The highlight's midpoint, so the browser centers it rather than the whole block.
-        let at = match panel.highlight {
-            Some((lo, hi)) if hl => {
-                let mid = (lo.max(b.rows.start) + hi.min(b.rows.end - 1)) as f64 / 2.0 + 0.5;
-                let at = (mid - b.rows.start as f64) / b.rows.len() as f64;
-                format!(r#" data-at="{at:.3}""#)
-            }
-            _ => String::new(),
-        };
-        let mut h = String::with_capacity(md.len() + 200);
-        let _ = write!(
-            h,
-            r#"<div class="blk{cls}{}" data-line="{}" data-row="b{}"{at}{}>{GAP}"#,
-            if hl { " hl" } else { "" },
-            panel.row_source_line(&layout.rows[first]),
-            b.rows.start,
-            change_attr(change),
-        );
-        spans_html(&mut h, &gutter);
-        h.push_str(r#"</span><div class="md">"#);
-        h.push_str(&md);
-        h.push_str("</div></div>");
-        units.push(h);
+        let rows = &layout.rows[first..end];
+        units.push(block_html(
+            panel,
+            b,
+            rows,
+            &lines[first..end],
+            focused,
+            base,
+        ));
         next = end;
     }
-    rows(next..layout.rows.len(), &mut units, &mut cursor);
+    let tail = next..layout.rows.len();
+    between_blocks(panel, layout, lines, tail, &mut units, &mut cursor);
     (units, cursor)
+}
+
+/// The rows of `span`, which sits between two blocks or after the last one, without the thread
+/// cards.
+fn between_blocks(
+    panel: &Panel,
+    layout: &PanelLayout,
+    lines: &[Line],
+    span: Range<usize>,
+    units: &mut Vec<String>,
+    cursor: &mut Option<usize>,
+) {
+    for j in span.filter(|&j| !layout.is_card(j)) {
+        let row = &layout.rows[j];
+        if !row.comment && row.line == panel.cursor {
+            *cursor = Some(units.len());
+        }
+        units.push(row_html(panel, row, &lines[j]));
+    }
+}
+
+/// Block `b`'s unit, from its layout `rows` and their `lines`. Its `data-line` is its first source
+/// line, and each of its [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at`
+/// places the highlight within it, as a fraction of its rows. Its `data-row` starts with `b`, so
+/// copy never joins it to a row.
+fn block_html(
+    panel: &Panel,
+    b: &Block,
+    rows: &[PanelRow],
+    lines: &[Line],
+    focused: bool,
+    base: &str,
+) -> String {
+    let mut gutter: Vec<Span> = lines[0].spans.iter().take(GUTTER_SPANS).cloned().collect();
+    let mut change: Option<ChangeKind> = None;
+    for (row, line) in rows.iter().zip(lines).filter(|(row, _)| !row.comment) {
+        // The highlighted number shows if any row of the block has one.
+        if panel
+            .highlight
+            .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line))
+            && let (Some(n), Some(s)) = (gutter.get_mut(0), line.spans.first())
+        {
+            n.style = s.style;
+        }
+        // The block takes one tint, its rows' highest-ranked change.
+        change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
+    }
+    let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
+    let cur = focused && b.rows.contains(&panel.cursor) && !on_card(panel, b) && !on_stop(panel, b);
+    let hl = panel
+        .highlight
+        .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);
+    let cls = if cur {
+        " cur"
+    } else if panel.highlight.is_some() && !hl {
+        " dim"
+    } else {
+        ""
+    };
+    // The highlight's midpoint, so the browser centers it rather than the whole block.
+    let at = match panel.highlight {
+        Some((lo, hi)) if hl => {
+            let mid = (lo.max(b.rows.start) + hi.min(b.rows.end - 1)) as f64 / 2.0 + 0.5;
+            let at = (mid - b.rows.start as f64) / b.rows.len() as f64;
+            format!(r#" data-at="{at:.3}""#)
+        }
+        _ => String::new(),
+    };
+    let mut h = String::with_capacity(md.len() + 200);
+    let _ = write!(
+        h,
+        r#"<div class="blk{cls}{}" data-line="{}" data-row="b{}"{at}{}>{GAP}"#,
+        if hl { " hl" } else { "" },
+        panel.row_source_line(&rows[0]),
+        b.rows.start,
+        change_attr(change),
+    );
+    spans_html(&mut h, &gutter);
+    h.push_str(r#"</span><div class="md">"#);
+    h.push_str(&md);
+    h.push_str("</div></div>");
+    h
 }
 
 /// `md`, a block's HTML, with `class="cur"` on the one of the block's [`Block::stops`] that has

@@ -1161,6 +1161,13 @@ impl PanelLayout {
     pub fn text_col(&self) -> usize {
         self.gutter_width + DECOR
     }
+
+    /// Whether row `j` is one of a thread's card rows, which the TUI draws and the web app doesn't.
+    /// A removed-lines row sits before its line's start, or in `eof`.
+    pub(crate) fn is_card(&self, j: usize) -> bool {
+        let row = &self.rows[j];
+        row.comment && j > self.starts[row.line] && !self.eof.contains(&j)
+    }
 }
 
 /// A removed-lines row for `n` lines, tagged `line`, its dashes reaching the edge of text width `tw`.

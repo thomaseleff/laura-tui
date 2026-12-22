@@ -269,9 +269,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
                 .iter()
                 .zip(&lines)
                 .enumerate()
-                .filter(|(j, (row, _))| {
-                    !row.comment || *j <= layout.starts[row.line] || layout.eof.contains(j)
-                })
+                .filter(|(j, _)| !layout.is_card(*j))
                 .map(|(_, rl)| rl)
                 .collect();
             // The row `panel_lines` draws the band on.
