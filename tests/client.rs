@@ -20,6 +20,9 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
+/// `c` answers the thread that `n` found, or the thread under the pointer (#406).
+#[path = "client/answer_thread.rs"]
+mod answer_thread;
 /// The cursor's line comes into view after a change of cursor, view or file (#406).
 #[path = "client/cursor_view.rs"]
 mod cursor_view;

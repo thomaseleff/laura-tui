@@ -372,6 +372,8 @@ export function confirmDraft(now = false) {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
         if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        // The thread is gone, so `c` doesn't answer it.
+        if (a.act !== "comment" || !box.text.trim()) ui.found = null;
         endDraft(d.pane);
         return goThread(d.pane);
       }

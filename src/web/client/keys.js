@@ -33,11 +33,19 @@ const FILE_KEYS = {
   d: p => ({ act: "toggle_diff", pane: p }),
   p: p => ({ act: "toggle_pause", pane: p }),
   r: p => ({ act: "toggle_thread", pane: p }),
-  n: p => ({ act: "jump_thread", pane: p, next: true }),
-  N: p => ({ act: "jump_thread", pane: p, next: false }),
+  n: p => jump(p, true),
+  N: p => jump(p, false),
   x: p => ({ act: "close", pane: p }),
   h: p => ({ act: "clear_highlight", pane: p }),
 };
+
+function jump(pane, next) {
+  ui.found = pane;
+  return { act: "jump_thread", pane, next };
+}
+
+// The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it.
+addEventListener("pointermove", () => (ui.found = null), true);
 
 // Ends a keystroke that Laura takes: the page and its other listeners don't see it.
 function take(e) {
@@ -199,10 +207,12 @@ function browserPaneKey(e, ctrl, k, id) {
   if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
-  // `c` comments on the element under the pointer; off the page, it turns on comment mode.
+  // `c` answers a thread first, then comments on the element under the pointer; off the page, it turns
+  // on comment mode.
   // Before `laura ready`, the pick returns the notice that asks for it.
   if (bare && e.key === "c") {
     take(e);
+    if (layout.agent && answerThread(id)) return;
     // On a pin, `c` comments in the pin's thread.
     if (el.pinAt) return beginAt(id, el.pinAt);
     if (!el.at && layout.agent) return setCommentMode(id);
@@ -214,13 +224,25 @@ function browserPaneKey(e, ctrl, k, id) {
   if (bare && ["x", "n", "N", "r", "h"].includes(e.key)) return take(e), act(FILE_KEYS[e.key](id));
 }
 
-// `c` on a file pane: a comment on the line under the pointer, or comment mode with no line there. On
-// a page, the cursor's element, or comment mode with no element there.
+// `c` answers a thread before it reads the pointer's line or element: the thread that `n` or `N` found,
+// else the thread whose card is under the pointer. Laura takes the acts in order, so its cursor is on
+// the found thread by then. True when there is such a thread.
+function answerThread(id) {
+  const el = $("p" + id);
+  if (ui.found === id && el.threads?.some(t => !t.lost)) return begin(id, "comment"), true;
+  const card = el.querySelector(".card[data-th]:hover");
+  if (card) beginAt(id, +card.dataset.th);
+  return !!card;
+}
+
+// `c` on a file pane: a thread's answer, a comment on the line under the pointer, or comment mode with
+// no line there. On a page, the cursor's element, or comment mode with no element there.
 function commentKey(id) {
   const el = $("p" + id), fr = frameOf(id);
   if (!fr && tooSmall(el)) return;
   // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
   if (!layout.agent || fr?.rect || pane(id).diff) return begin(id, "comment");
+  if (answerThread(id)) return;
   const t = !fr && lineAt(el);
   if (t) beginAt(id, +t.dataset.line);
   else setCommentMode(id);

@@ -221,7 +221,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `↑` `↓` | — | Scrolls the pane. |
 | `n` `N` | — | Moves the cursor to the next or previous thread. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. When the pointer is on no line, turns on [comment mode](workspace.md#comment-mode). |
+| `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line and no thread, turns on [comment mode](workspace.md#comment-mode). |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
@@ -361,7 +361,7 @@ A [browser pane](workspace.md#show-a-web-app-in-a-browser-pane) shows a page fro
 |---|---|---|
 | `Alt+←` `Alt+→` | Back, Forward | Goes to the previous or next page. |
 | `↑` `↓` `PageUp` `PageDown` `Space` | — | Scrolls the page. |
-| `c` | Comment mode | Comments on the element under the pointer. When the pointer is not on the page, turns on comment mode. |
+| `c` | Comment mode | Comments on the element under the pointer, or in a thread as in a file pane. When the pointer is on neither the page nor a thread, turns on comment mode. |
 | `n` `N`, `r`, `Shift+S`, `h`, `x` | — | Work as in a file pane. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and the highlight, and reloads the page. Starts Laura's browser again when it stopped. |
 | `Esc` | — | Gives the keystrokes back to Laura, or else moves the focus to the shell. |
