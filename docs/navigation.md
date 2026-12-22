@@ -231,7 +231,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `x` | Close | Closes the pane. |
 | `Esc` | — | Focuses the shell. While the drawer is in use, Laura opens the drawer. |
 
-Laura outlines the cursor's line in the focused pane, and shows the line's number above the outline, such as `L42`. To move the cursor, click a line. A comment, `n` and `N`, a link to a heading and the agent's highlight also move the cursor.
+Laura outlines the cursor's line in the focused pane, and shows the line's number above the outline, such as `L42`. At the top of the pane, Laura shows the number after the line's text, or shows no number when the text fills the width. To move the cursor, click a line. A comment, `n` and `N`, a link to a heading and the agent's highlight also move the cursor.
 
 Before the agent runs `laura ready`, the hint line shows `c` and `Shift+S` dimmed. Hover over a dimmed keystroke to see ``Available after the agent runs `laura ready` ``.
 

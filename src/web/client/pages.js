@@ -88,7 +88,11 @@ export function paintLines(id) {
   const o = layer.getBoundingClientRect(), on = ui.commentMode === id;
   const mark = (cls, t, tag) => {
     const b = t && lineBox(t);
-    if (b) addMark(layer, cls, new DOMRect(b.left - o.left, b.top - o.top, b.width, b.height), tag && "L" + t.dataset.line);
+    if (!b) return;
+    const l = addMark(layer, cls, new DOMRect(b.left - o.left, b.top - o.top, b.width, b.height), tag && "L" + t.dataset.line);
+    // No room above or after a line that fills the width: a tag would hide the line's text.
+    const r = l?.getBoundingClientRect();
+    if (r && r.bottom > b.top && r.left < b.right) l.remove();
   };
   if (layout.focus === id) mark("cur", cursorLine(rows), !on);
   if (on) mark("hov", lineAt(el), true);

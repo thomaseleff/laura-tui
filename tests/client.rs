@@ -27,6 +27,47 @@ mod line_marks;
 #[path = "client/markdown_blocks.rs"]
 mod markdown_blocks;
 
+/// Pane 1 shows `tests/common/browser.rs`'s page `/tall` in a browser pane, focused, after `laura ready`.
+fn tall_page(chrome: &std::path::Path) -> Result<(Rig, Client)> {
+    let (mut r, _) = browser_rig::rig(chrome.to_path_buf())?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, chrome);
+    let url = format!("{}/tall", browser_rig::serve());
+    assert_eq!(browser_rig::open(&mut r, &url), 1);
+    c.until(
+        &mut r,
+        "the page, at the pane's size",
+        &format!("document.querySelector('#p1 .url')?.value === '{url}' && document.getElementById('p1').bitmap && {AT_COLS}"),
+    );
+    c.focus(&mut r, 1);
+    Ok((r, c))
+}
+
+/// Pump `r` until `js` is truthy in the HTML page of pane 1.
+#[track_caller]
+fn in_page(r: &mut Rig, c: &Client, what: &str, js: &str) -> Value {
+    let src = c
+        .until(
+            r,
+            "the page's frame",
+            "document.querySelector('#p1 iframe')?.src",
+        )
+        .as_str()
+        .expect("a URL")
+        .to_string();
+    let t0 = std::time::Instant::now();
+    loop {
+        r.pump();
+        let v = c.eval_in_frame(&src, js);
+        if let Ok(v) = &v
+            && !matches!(v, Value::Null | Value::Bool(false))
+        {
+            return v.clone();
+        }
+        assert!(t0.elapsed() < common::DEADLINE, "{what}: {js} is {v:?}");
+    }
+}
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;

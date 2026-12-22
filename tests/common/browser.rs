@@ -293,6 +293,12 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Wheel",
             "<div style=height:5000px></div><script>onscroll = () => document.title = 'y' + scrollY</script>",
         ),
+        // A short element at the top, and one below the view, in an element taller than the view.
+        "/tall" => (
+            0,
+            "Tall",
+            "<main><b id=top>Top</b><div style=height:5000px></div><p id=end>End</p></main>",
+        ),
         "/cursor" => (
             0,
             "Cursor",

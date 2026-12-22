@@ -197,10 +197,18 @@ const add = (layer, cls, style, text) => {
   return d;
 };
 
-// An outline around `box`, in px from `layer`'s top left, with its `tag` above it, as on a page (draw.js).
+// An outline around `box`, in px from `layer`'s top left, with its `tag`, which it returns. The tag goes
+// above the outline; with no room there, after the outline's right edge, at most at the layer's. An
+// outline out of view has no tag. `place` in draw.js, which runs in a page, follows the same rule.
 export function addMark(layer, cls, box, tag) {
   add(layer, "mk " + cls, { left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
-  if (tag) add(layer, "mk-tag", { left: box.left - 4 + "px", top: Math.max(0, box.top - 20) + "px" }, tag);
+  if (!tag || box.bottom <= 0 || box.top >= layer.clientHeight) return null;
+  const t = add(layer, "mk-tag", { left: box.left - 4 + "px", top: box.top - 20 + "px" }, tag);
+  if (box.top < 20) {
+    t.style.left = Math.min(box.right + 4, layer.clientWidth - t.offsetWidth) + "px";
+    t.style.top = Math.min(Math.max(0, box.top), box.bottom - 16) + "px";
+  }
+  return t;
 }
 
 // A browser pane's outlines, tags and pins, drawn over the canvas as the agent's marks are: the page

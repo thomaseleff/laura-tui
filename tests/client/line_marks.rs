@@ -66,6 +66,27 @@ pub(super) fn with_file(
     Ok((r, c, dir))
 }
 
+/// A client on the HTML page `html` in pane 1, focused, after `laura ready`.
+pub(super) fn with_page(
+    chrome: &std::path::Path,
+    html: &str,
+) -> Result<(Rig, Client, tempfile::TempDir)> {
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, chrome);
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("page.html");
+    std::fs::write(&path, html)?;
+    assert_eq!(r.drive(&["open", &path.to_string_lossy()]), "1");
+    c.until(
+        &mut r,
+        "the page loaded, at the page's size",
+        &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
+    );
+    c.focus(&mut r, 1);
+    Ok((r, c, dir))
+}
+
 /// #406: the cursor is an outline around its line's text, with an `L<n>` tag, while the pane has the
 /// focus: a wrapped line whole, a code line, a table row and a nested item.
 #[test]
@@ -75,25 +96,26 @@ fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
     };
     let long = "word ".repeat(80);
     let (mut r, c, dir) = with_file(&path, "a.txt", &format!("first\n    {long}\n\nlast\n"))?;
-    let cursor = |r: &mut Rig, line: u32, sel: &str| {
+    let cursor = |r: &mut Rig, line: u32, sel: &str, tag: &str| {
         let acted = format!("act({{ act: 'set_cursor', pane: 1, line: {line} }})");
         c.eval(&acted).expect("the cursor");
         c.until(
             r,
             &format!("the outline on line {line}"),
             &format!(
-                "!acts.length && {} && {TAGS}.join() === 'L{line}'",
+                "!acts.length && {} && {TAGS}.join() === '{tag}'",
                 same(&mark("cur"), &text_box(sel))
             ),
         );
     };
-    cursor(&mut r, 2, "> [data-line=\"2\"]");
+    // The line fills the width, near the top: no room for its tag.
+    cursor(&mut r, 2, "> [data-line=\"2\"]", "");
     assert!(
         c.eval("document.querySelectorAll('#p1 .rows > [data-line=\"2\"]').length > 1")
             == Ok(json!(true)),
         "line 2 wraps"
     );
-    cursor(&mut r, 1, "> [data-line=\"1\"]");
+    cursor(&mut r, 1, "> [data-line=\"1\"]", "L1");
     // A blank line shows no outline.
     c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
         .unwrap();
@@ -114,9 +136,9 @@ fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
         "the markdown",
         "document.querySelector('#p1 .rows > .blk')",
     );
-    cursor(&mut r, 3, "> [data-line=\"3\"]");
-    cursor(&mut r, 7, "pre [data-line=\"7\"]");
-    cursor(&mut r, 11, "li [data-line=\"11\"]");
+    cursor(&mut r, 3, "> [data-line=\"3\"]", "L3");
+    cursor(&mut r, 7, "pre [data-line=\"7\"]", "L7");
+    cursor(&mut r, 11, "li [data-line=\"11\"]", "L11");
     // The outer item's outline leaves out its nested item.
     let bottom = c.eval(&format!("{}[3]", mark("cur"))).unwrap();
     c.eval("act({ act: 'set_cursor', pane: 1, line: 10 })")
@@ -182,7 +204,7 @@ fn a_thread_above_the_cursor_does_not_scroll_the_pane() -> Result<()> {
     );
     c.eval("document.querySelector('#p1 .rows').scrollTo({ top: 2000, behavior: 'instant' })")
         .unwrap();
-    // Off screen, the outline is out of its layer, which clips it.
+    // Off screen, the outline is out of its layer, which clips it, and has no tag.
     r.drive(&["comment", "3", "a thread above", "--pane", "1"]);
     c.until(
         &mut r,
@@ -479,6 +501,166 @@ fn a_thread_keeps_its_line_plain() -> Result<()> {
     assert_eq!(
         c.eval("getComputedStyle(document.querySelector('#p1 .row.has-th')).backgroundColor"),
         Ok(json!("rgba(0, 0, 0, 0)"))
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The tag in pane 1's layer `layer` as `[text, left, top, right, bottom]`, or `null`.
+fn tag(layer: &str) -> String {
+    format!(
+        "(t => t && (b => [t.textContent, b.left, b.top, b.right, b.bottom])(t.getBoundingClientRect())) \
+         (document.querySelector('#p1 {layer} .mk-tag'))"
+    )
+}
+
+/// The first review of PR 413: with no room above a line, its tag goes after the line's text, and with
+/// no room there, the line has no tag.
+#[test]
+fn a_tag_at_the_top_covers_no_text() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
+    let (mut r, c, dir) = with_file(&path, "a.txt", &text)?;
+    let after = |line: u32| {
+        format!(
+            "((t, b) => t?.[0] === 'L{line}' && t[1] >= b[2] && t[2] < b[3] && t[4] > b[1])({}, {})",
+            tag("> .marks"),
+            text_box(&format!("> [data-line=\"{line}\"]"))
+        )
+    };
+    c.until(&mut r, "L1 after its line's text", &after(1));
+    comment_mode(&mut r, &c);
+    hover_line(&mut r, &c, 1);
+    c.until(
+        &mut r,
+        "the hovered L1 after its line's text",
+        &format!("{} && {}", mark("hov"), after(1)),
+    );
+    c.press(ESCAPE);
+
+    let wide = dir.path().join("wide.txt");
+    std::fs::write(&wide, "x".repeat(1000))?;
+    r.drive(&["open", "--panel", "1", &wide.to_string_lossy()]);
+    c.until(
+        &mut r,
+        "an outline with no tag",
+        &format!(
+            "!acts.length && document.querySelector('#p1 .rows').textContent.includes('xxx') && {} && !{TAGS}.length",
+            mark("cur")
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// An outline out of view has no tag, above the pane and just below its bottom edge.
+#[test]
+fn a_line_out_of_view_has_no_tag() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &text)?;
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 60 })")
+        .unwrap();
+    let shown = format!("!acts.length && {TAGS}.join() === 'L60'");
+    c.until(&mut r, "L60", &shown);
+    // `edge`: how far the line's top is below the top of the pane's rows, in px.
+    for edge in ["-60", "rows.clientHeight + 5"] {
+        c.eval(&format!(
+            "(rows => rows.scrollBy({{ behavior: 'instant', top: document.querySelector('#p1 .rows > [data-line=\"60\"]') \
+               .getBoundingClientRect().top - rows.getBoundingClientRect().top - ({edge}) }}))(document.querySelector('#p1 .rows'))"
+        ))
+        .unwrap();
+        c.until(
+            &mut r,
+            "no tag",
+            &format!("{} && !{TAGS}.length", mark("cur")),
+        );
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// An HTML page's tag follows the same rule, and an element that fills the width shows its tag in the
+/// view's top right corner.
+#[test]
+fn a_page_s_tag_covers_no_text_at_the_top() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html><style>body { margin: 0 }</style>\n<b>Top</b>\n<div style='height: 5000px'>\n</div>\n<main style='height: 3000px'></main>\n",
+    )?;
+    const TAG: &str = "[...document.documentElement.children].filter(e => e.localName === 'div' && e.style.zIndex === '2147483647' \
+         && e.style.display === 'block').map(e => [e.textContent, e.getBoundingClientRect()])[0]";
+    let cursor = |line: u32| {
+        c.eval(&format!(
+            "act({{ act: 'set_cursor', pane: 1, line: {line} }})"
+        ))
+        .unwrap();
+    };
+    cursor(2);
+    in_page(
+        &mut r,
+        &c,
+        "L2 after its element",
+        &format!(
+            "(t => t && t[0].startsWith('L2 ') && t[1].left >= document.querySelector('b').getBoundingClientRect().right)({TAG})"
+        ),
+    );
+    in_page(
+        &mut r,
+        &c,
+        "no tag after a scroll",
+        &format!("(scrollTo(0, 1000), scrollY > 0 && !{TAG})"),
+    );
+    cursor(5);
+    in_page(
+        &mut r,
+        &c,
+        "L5 in the top right corner",
+        &format!(
+            "(t => (scrollTo(0, 5500), t && t[0].startsWith('L5 ') && t[1].top === 0 && Math.abs(t[1].right - document.documentElement.clientWidth) < 1))({TAG})"
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+#[test]
+fn a_browser_pane_s_tag_covers_no_text_at_the_top() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = tall_page(&path)?;
+    let cur = "document.querySelector('#p1 .view .mk.cur')?.getBoundingClientRect()";
+    let tag = tag(".view .marks");
+    r.drive(&["comment", "#top", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the tag after its element",
+        &format!("((t, b) => t && b && t[0].includes('top') && t[1] >= b.right)({tag}, {cur})"),
+    );
+    c.press(END);
+    c.until(
+        &mut r,
+        "no tag after a scroll",
+        &format!("(b => b && b.bottom < document.querySelector('#p1 .view').getBoundingClientRect().top)({cur}) && !{tag}"),
+    );
+    r.drive(&["comment", "main", "another", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the tag in the top right corner",
+        &format!(
+            "((t, v) => t && t[0].includes('main') && Math.abs(t[3] - v.right) < 1 && Math.abs(t[2] - v.top) < 1) \
+             ({tag}, document.querySelector('#p1 .view .marks').getBoundingClientRect())"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

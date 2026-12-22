@@ -18,13 +18,16 @@ const lauraDraw = ({ label, pick, onRect, onPin }) => {
   const tag = mkTag(), curTag = mkTag();
   // An element's box, or null when it shows nowhere, such as inside a closed `<dialog>`.
   const box = el => (el?.getClientRects().length ? el.getBoundingClientRect() : null);
+  // Above the outline, else after its right edge, at most at the view's; none for an outline out of
+  // view. `addMark` in browser-pane.js follows the same rule, which a page's script can't import.
   const place = (t, el) => {
-    const h = box(el);
-    t.style.display = h ? "block" : "none";
-    if (!h) return;
+    const h = box(el), shows = !!h && h.bottom > 0 && h.top < innerHeight;
+    t.style.display = shows ? "block" : "none";
+    if (!shows) return;
     t.textContent = label(el);
-    t.style.left = h.left - 4 + "px";
-    t.style.top = Math.max(0, h.top - 20) + "px";
+    const above = h.top >= 20;
+    t.style.left = (above ? h.left - 4 : Math.min(h.right + 4, document.documentElement.clientWidth - t.offsetWidth)) + "px";
+    t.style.top = (above ? h.top - 20 : Math.min(Math.max(0, h.top), h.bottom - 16)) + "px";
   };
   // Each thread's pin: its authors and comment count, at its element's top-right corner. A click on
   // a pin opens its thread and reaches none of the page's handlers.
