@@ -26,7 +26,7 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
+use crate::panel::cursor::{cursor_block, on_card, on_stop, toggle_block_threads};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
@@ -681,7 +681,6 @@ impl WebServer {
             snap_to_block(tab, pane);
         }
         let handled = match a {
-            UserAction::MoveCursor { pane, delta } => step(tab.panel_mut(pane)?, delta),
             UserAction::ToggleThread { pane, line: None } => {
                 toggle_block_threads(tab.panel_mut(pane)?)
             }

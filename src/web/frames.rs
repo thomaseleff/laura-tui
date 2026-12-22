@@ -72,6 +72,7 @@ pub(super) fn layout_json(
         "mode": view::mode_hint(tab).map(|h| view::hint(tab, h)),
         "workspace": view::hint(tab, view::Hint::Workspace),
         "file": view::hint(tab, view::Hint::File),
+        "line_comment_mode": view::hint(tab, view::Hint::LineCommentMode),
         "comment_mode": view::hint(tab, view::Hint::CommentMode),
         "browser_typing": view::hint(tab, view::Hint::BrowserTyping),
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),
@@ -260,7 +261,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         let (rows, cursor) = if !panel.diff_view && !panel.blocks().is_empty() {
             // No route (no randomness, a missing file): `/f/-/` finds nothing.
             let base = bases.get(&id).map_or("/f/-/", |b| b.2.as_str());
-            block_units(panel, &layout, &lines, tab.focus == id, base)
+            block_units(panel, &layout, &lines, base)
         } else {
             // The thread cards go; the browser draws threads from `threads`. The removed-lines rows
             // sit before their line's start, or in `eof` below the last line, so they stay.

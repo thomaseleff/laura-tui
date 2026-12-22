@@ -26,6 +26,11 @@ To [resize two panes](navigation.md#resize-panes), drag the border between them.
 
 The TUI shows a [collapsed thread](navigation.md#threads-and-inline-reviews) as a gray row with the authors' names, for example `L42 · You, claude · 2 comments`. In a narrow pane, Laura cuts the row with `…`. In the TUI, press `r` on the line to expand the thread.
 
+## In a file pane
+
+- The cursor is a band over its line. Press `↑` or `↓` to move the cursor one row.
+- `c` comments on the cursor's line. The TUI has no comment mode.
+
 ## Global keystrokes
 
 `Ctrl+P` opens the panes popup, which finds a pane by id only. Type a pane id, then press `Enter`. A single-digit id focuses the pane at once.

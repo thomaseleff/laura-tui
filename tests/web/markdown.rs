@@ -102,33 +102,6 @@ fn a_comment_on_a_block_lands_on_its_first_line() -> Result<()> {
 }
 
 #[test]
-fn arrow_keys_reach_every_row_of_a_markdown_pane() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file(
-        "doc.md",
-        "# T\n\n```rust\nfn a() {}\nfn b() {}\n```\n\nafter\n\n",
-    )?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let mut lines = vec![];
-    for delta in [1, 1, 1, 1, 1, -1, -1, -1, -1] {
-        let acted = rig.act(
-            &mut ws,
-            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
-        );
-        assert_eq!(acted["ok"], true, "{acted}");
-        rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
-        let draft = rig.draft();
-        lines.push(draft["line"].clone());
-    }
-    assert_eq!(lines, [5, 7, 8, 9, 9, 8, 7, 5, 4], "{lines:?}");
-    Ok(())
-}
-
-#[test]
 fn a_highlight_marks_markdown_blocks() -> Result<()> {
     let mut rig = Rig::new()?;
     let (_dir, path) = file("doc.md", "# T\n\nalpha\nbeta\n\nafter\n")?;
@@ -311,28 +284,11 @@ fn a_thread_on_an_inner_line_shows_under_its_block() -> Result<()> {
     assert_eq!(frame["card"], 5, "{frame}");
     let html = frame["html"].as_str().unwrap_or("").to_string();
     assert!(!html.contains("agent note"), "{html}");
-    let (_, quote) = blocks(&html)
-        .into_iter()
-        .find(|(l, _)| *l == 3)
-        .expect("the quote's block");
-    assert!(
-        !quote.split('>').next().unwrap_or("").contains(" cur"),
-        "{quote}"
-    );
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "move_cursor", "pane": 1, "delta": 1}),
-    );
-    assert_eq!(acted["ok"], true, "{acted}");
-    // `↓` in the last block keeps the thread's row.
+    // A comment on the card joins its thread.
     rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
     let draft = rig.draft();
     assert_eq!(draft["line"], 5, "{draft}");
-    // `↑` from the card goes to its block.
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "move_cursor", "pane": 1, "delta": -1}),
-    );
+    let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
     let draft = rig.draft();
@@ -681,26 +637,6 @@ fn a_markdown_block_shows_its_removed_lines_above_it() -> Result<()> {
 }
 
 #[test]
-fn arrow_up_from_an_inner_row_leaves_the_block() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file("doc.md", "# T\n\n> a\n>\n> b\n")?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    // The highlight puts the cursor on the quote's last row, which isn't a stop.
-    rig.drive(&["highlight", "--pane", "1", "5"]);
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "move_cursor", "pane": 1, "delta": -1}),
-    );
-    assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
-    let draft = rig.draft();
-    assert_eq!(draft["line"], 2, "{draft}");
-    Ok(())
-}
-
-#[test]
 fn a_code_line_is_its_own_unit() -> Result<()> {
     let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
@@ -715,23 +651,15 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
         let span = format!(r#"<span data-line="{line}">"#);
         assert!(blocks(&html)[1].1.contains(&span), "{html}");
     }
-    let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let mut lines = vec![];
-    for delta in [1, 1, 1, -1] {
+    for line in [4, 6, 5] {
         rig.act(
             &mut ws,
-            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
+            json!({"act": "set_cursor", "pane": 1, "line": line}),
         );
         rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
         let draft = rig.draft();
-        lines.push(draft["line"].clone());
+        assert_eq!(draft["line"], line, "{draft}");
     }
-    assert_eq!(lines, [5, 6, 8, 6], "{lines:?}");
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
-    let draft = rig.draft();
-    assert_eq!(draft["line"], 5, "{draft}");
     let acted = rig.act(
         &mut ws,
         json!({"act": "comment", "pane": 1, "line": 5, "text": "line note"}),
@@ -742,7 +670,7 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
         &mut ws,
         json!({"act": "jump_thread", "pane": 1, "next": true}),
     );
-    // The cursor shows on the code line, not on the block.
+    // The cursor shows on the code line.
     let mut view = rig.connect();
     let html = pane_frame(&mut rig, &mut view, 1)["html"]
         .as_str()
@@ -751,10 +679,6 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
     let code = &blocks(&html)[1].1;
     assert!(
         code.contains(r#"<span data-line="5" class="cur">"#),
-        "{code}"
-    );
-    assert!(
-        !code.split('>').next().unwrap_or("").contains(" cur"),
         "{code}"
     );
     // The line keeps its cursor while another pane has focus, so the browser doesn't scroll.

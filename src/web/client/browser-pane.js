@@ -188,6 +188,21 @@ export function onShot(m) {
 // A pin's authors: each one's initial, and whether it's an agent.
 export const pinWho = t => [...new Set(authors(t))].map(a => [([...who(a)][0] ?? "?").toUpperCase(), a !== null]);
 
+const add = (layer, cls, style, text) => {
+  const d = document.createElement("div");
+  d.className = cls;
+  Object.assign(d.style, style);
+  if (text) d.textContent = text;
+  layer.append(d);
+  return d;
+};
+
+// An outline around `box`, in px from `layer`'s top left, with its `tag` above it, as on a page (draw.js).
+export function addMark(layer, cls, box, tag) {
+  add(layer, "mk " + cls, { left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
+  if (tag) add(layer, "mk-tag", { left: box.left - 4 + "px", top: Math.max(0, box.top - 20) + "px" }, tag);
+}
+
 // A browser pane's outlines, tags and pins, drawn over the canvas as the agent's marks are: the page
 // holds none of them, so the agent's screenshots and snapshots show the page as the user's browser
 // would. browser.js sends the boxes in the frame's px.
@@ -201,18 +216,7 @@ export function paintMarks(id) {
   const m = el.marks;
   if (!m) return;
   const t = emuFit(el), x = n => t.x + n * t.s, y = n => t.y + n * t.s;
-  const add = (cls, style, text) => {
-    const d = document.createElement("div");
-    d.className = cls;
-    Object.assign(d.style, style);
-    if (text) d.textContent = text;
-    layer.append(d);
-    return d;
-  };
-  const box = (cls, [top, l, b, r], tag) => {
-    add("mk " + cls, { left: x(l) + "px", top: y(top) + "px", width: (r - l) * t.s + "px", height: (b - top) * t.s + "px" });
-    if (tag) add("mk-tag", { left: x(l) - 4 + "px", top: Math.max(0, y(top) - 20) + "px" }, tag);
-  };
+  const box = (cls, [top, l, b, r], tag) => addMark(layer, cls, new DOMRect(x(l), y(top), (r - l) * t.s, (b - top) * t.s), tag);
   for (const [, ...b] of m.th) box("th", b);
   if (m.hl) box("hl", m.hl);
   if (m.cur) box("cur", ...m.cur);
@@ -221,7 +225,7 @@ export function paintMarks(id) {
   for (const [line, top, , , r] of m.th) {
     const th = el.threads?.find(t => t.line === line);
     if (!th) continue;
-    const pin = add("mk-pin", { left: Math.max(0, Math.min(x(r) - 8, view.clientWidth - 60)) + "px", top: Math.max(0, y(top) - 12) + "px" });
+    const pin = add(layer, "mk-pin", { left: Math.max(0, Math.min(x(r) - 8, view.clientWidth - 60)) + "px", top: Math.max(0, y(top) - 12) + "px" });
     for (const [initial, agent] of pinWho(th)) {
       pin.append(Object.assign(document.createElement("span"), { className: agent ? "av agent" : "av", textContent: initial }));
     }

@@ -14,7 +14,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
-- `pages.js`: a file pane's rows and pages, comment mode, and a page's pins.
+- `pages.js`: a file pane's rows and pages, the outlines over its rows, comment mode, and a page's pins.
 - `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
 - `keys.js`: the keydown listener, one function for each mode and each kind of pane, and the window's paste, copy and resize.
 - `workspaces.js`: the workspace switcher, its menu, the browser tab, and the overlay.

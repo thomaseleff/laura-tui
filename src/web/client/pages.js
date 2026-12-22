@@ -1,10 +1,11 @@
-// A file pane's rows and pages: the rows from Laura, an HTML file's page in its frame, the
-// highlight's scroll, comment mode, the place of the cursor's thread on a page, and a page's pins.
+// A file pane's rows and pages: the rows from Laura, a line's box and the outlines over the rows, an
+// HTML file's page in its frame, the highlight's scroll, comment mode, the place of the cursor's
+// thread on a page, and a page's pins.
 
 import { $, act, draft, layout, pane, root, send, ui } from "./state.js";
 import { tooSmall } from "./head.js";
-import { focusPane, followFocus, placePlus } from "./panes.js";
-import { emuFit, pinWho } from "./browser-pane.js";
+import { focusPane, followFocus } from "./panes.js";
+import { addMark, emuFit, pinWho } from "./browser-pane.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
 import { begin, goThread, keepDraft, paintThreads, reveal, units } from "./review.js";
 
@@ -21,11 +22,81 @@ function cursorEl(rows) {
   return rows.querySelector(".card.on:not(.draft)") ?? unit?.querySelector(".md .cur") ?? unit;
 }
 
+// The cursor's line, never its thread: the line inside the block that the cursor is on, else its row
+// or block. A block's first line has no `.cur`; its element carries the block's `data-line`.
+function cursorLine(rows) {
+  const u = units(rows)[rows.dataset.cursor];
+  return u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
+}
+
+// The boxes of `el`'s own text, past the indentation and the trailing spaces, without the gutter
+// and the text of a line inside `el`. A code block inside a list item or a quote counts whole.
+function textRects(el) {
+  const rs = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const at = n.nodeType === 1 ? n : n.parentElement;
+    if (at.closest(".g") || at.closest("[data-line]") !== el) continue;
+    if (n.nodeType === 1) {
+      if (n.matches("img, input, hr, pre")) rs.push(n.getBoundingClientRect());
+      continue;
+    }
+    const from = n.data.search(/\S/);
+    if (from < 0 || (at.closest("pre") && el.contains(at.closest("pre")))) continue;
+    const r = document.createRange();
+    r.setStart(n, from);
+    r.setEnd(n, n.data.trimEnd().length);
+    rs.push(...r.getClientRects());
+  }
+  return rs;
+}
+
+// The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
+// wrapped line, a code block whole, a table's rows. `null` for a line that shows no text, and for a
+// removed-lines row, which is not a line of the file.
+function lineBox(t) {
+  if (t.matches(".gap")) return null;
+  const md = t.querySelector(":scope > .md"), c = md?.childElementCount === 1 ? md.firstElementChild : t;
+  let rs;
+  if (c.matches("table")) rs = [...c.rows].map(r => r.getBoundingClientRect());
+  else if (c.matches("pre, tr")) rs = [c.getBoundingClientRect()];
+  // The diff view's `-` rows carry the `data-row` of the line below them.
+  else if (t.matches(".row")) rs = [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap)[data-row="${t.dataset.row}"]`)]
+    .filter(r => r.dataset.change === t.dataset.change).flatMap(textRects);
+  else rs = textRects(t);
+  if (!rs.length) return null;
+  // A code block and a table scroll sideways, so a long line shows up to their edges.
+  const clip = c.closest("pre, table")?.getBoundingClientRect() ?? { left: -Infinity, right: Infinity };
+  const left = Math.max(clip.left, Math.min(...rs.map(r => r.left))), right = Math.min(clip.right, Math.max(...rs.map(r => r.right)));
+  const top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom));
+  return right > left ? new DOMRect(left, top, right - left, bottom - top) : null;
+}
+
+// The innermost line of pane `el` under the pointer, or `null` off the lines and on a blank one. Read
+// when needed: a reload or a scroll can put another line under a still pointer.
+export function lineAt(el) {
+  const t = [...el.querySelectorAll(".rows [data-line]:hover")].at(-1);
+  return t && lineBox(t) ? t : null;
+}
+
+// The outlines over a file pane's rows, as on a page: the cursor's line while the pane has the
+// focus, and in comment mode the line under the pointer.
+export function paintLines(id) {
+  const el = $("p" + id), layer = el?.querySelector(":scope > .marks"), rows = el?.querySelector(".rows");
+  if (!layer) return;
+  layer.replaceChildren();
+  if (pane(id)?.kind !== "file" || frameOf(id)) return;
+  const o = layer.getBoundingClientRect(), on = ui.commentMode === id;
+  const mark = (cls, t, tag) => {
+    const b = t && lineBox(t);
+    if (b) addMark(layer, cls, new DOMRect(b.left - o.left, b.top - o.top, b.width, b.height), tag && "L" + t.dataset.line);
+  };
+  if (layout.focus === id) mark("cur", cursorLine(rows), !on);
+  if (on) mark("hov", lineAt(el), true);
+}
+
 export function onPane(m) {
   const el = $("p" + m.id), rows = el?.querySelector(".rows");
   if (!rows) return;
-  // A page's `pane` frame is its diff view, which has no page to comment on.
-  if (ui.commentMode === m.id) setCommentMode(null);
   el.querySelector(":scope > iframe")?.remove();
   // ponytail: compares text, so a reload that only changes a color doesn't flash
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
@@ -61,8 +132,9 @@ export function onPane(m) {
     reloaded(m.id);
   }
   rows.dataset.cursor = String(m.cursor);
-  // A step inside a block, or onto its thread, keeps the block's index, so the key adds the line.
-  const cur = cursorEl(rows), key = `${m.cursor}:${cur?.dataset.line ?? "L" + cur?.dataset.th}`;
+  // The line, not the unit's index: a thread or a row above the cursor must not scroll back a pane
+  // that the user scrolled.
+  const cur = cursorEl(rows), key = cur?.dataset.line ?? "L" + cur?.dataset.th;
   if (m.recenter) toHighlight(m.id, m.recenter === "line");
   else if (key !== rows.dataset.key) {
     reveal(cur, "nearest");
@@ -72,7 +144,7 @@ export function onPane(m) {
   }
   rows.dataset.key = key;
   goThread(m.id);
-  placePlus(m.id);
+  paintLines(m.id);
 }
 
 // A page's frame: an HTML file pane's iframe, or a browser pane's view.
@@ -93,21 +165,10 @@ export function toHighlight(id, jump) {
   const rows = el.querySelector(".rows");
   if (!rows) return;
   if (jump) {
-    // A block's first line has no `.cur`; its element carries the block's `data-line`.
-    const u = units(rows)[rows.dataset.cursor];
-    const t = u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
+    const t = cursorLine(rows);
     if (!t) return;
-    // The bounding box, since a `.cur`'s `offsetTop` can be relative to its block. An `<li>`'s box
-    // holds its nested list, which can be taller than the pane, so measure the item's own text.
-    const g = document.createRange(), sub = t.tagName === "LI" && t.querySelector(":scope > ul, :scope > ol");
-    // A wrapped line is one unit per row, all with the line's `data-row`.
-    let end = t;
-    if (t === u) while (end.nextElementSibling?.matches(`[data-row="${u.dataset.row}"]`)) end = end.nextElementSibling;
-    g.selectNodeContents(t);
-    if (sub) g.setEndBefore(sub);
-    else if (end !== t) g.setEndAfter(end);
-    let r = g.getBoundingClientRect();
-    if (!r.height) r = t.getBoundingClientRect(); // an item with no text before its list
+    // Its text's box: an `<li>`'s own box holds its nested list, which can be taller than the pane.
+    const r = lineBox(t) ?? t.getBoundingClientRect();
     const b = rows.getBoundingClientRect();
     // A target taller than the pane shows its top, as the TUI and an HTML page do.
     if (r.top < b.top || r.bottom > b.bottom) rows.scrollTop += r.top - b.top - Math.max(0, (rows.clientHeight - r.height) / 2);
@@ -156,11 +217,13 @@ export function onPage(m) {
   paintThreads(m.id);
 }
 
-// Turns comment mode on for page pane `id`, or off with `null`. Leaving it hides the cursor's
-// thread until the cursor moves, so the user can click what the card covered.
+// Turns comment mode on for pane `id`, or off with `null`. Leaving it hides the cursor's thread on a
+// page until the cursor moves, so the user can click what the card covered.
 export function setCommentMode(id) {
   const old = ui.commentMode;
   ui.commentMode = id;
+  // A file pane takes no click while text is selected.
+  if (id !== null) getSelection().removeAllRanges();
   for (const i of [old, id]) {
     if (i === null) continue;
     const el = $("p" + i);

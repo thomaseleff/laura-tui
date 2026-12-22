@@ -217,10 +217,10 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 
 | Keystroke | Button | What Laura does |
 |---|---|---|
-| `↑` `↓` | — | Moves the cursor. |
+| `↑` `↓` | — | Scrolls the pane. |
 | `n` `N` | — | Moves the cursor to the next or previous thread. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
+| `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. When the pointer is on no line, turns on [comment mode](workspace.md#comment-mode). |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
@@ -229,6 +229,8 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `p` | Pause \| Resume | Pauses or resumes a tail pane, or a file pane that the agent opened with `--follow`. |
 | `x` | Close | Closes the pane. |
 | `Esc` | — | Focuses the shell. While the drawer is in use, Laura opens the drawer. |
+
+Laura outlines the cursor's line in the focused pane, and shows the line's number above the outline, such as `L42`. To move the cursor, click a line. A comment, `n` and `N`, a link to a heading and the agent's highlight also move the cursor.
 
 Before the agent runs `laura ready`, the hint line shows `c` and `Shift+S` dimmed. Hover over a dimmed keystroke to see ``Available after the agent runs `laura ready` ``.
 
@@ -242,7 +244,7 @@ Laura tints each line changed since git `HEAD`:
 - A **blue** row is a modified line.
 - A **red** `── N lines removed ──` row shows where lines were deleted.
 
-Laura draws the cursor and the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
+Laura draws the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
 
 In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for a modified line, and a `-` row is red.
 
@@ -272,7 +274,7 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 
-To delete your comment, press `c` on its line, clear the text, and press `Enter`. While the box is open, you can click another pane to select text and paste the text into the comment.
+To delete your comment, point at its line and press `c`, clear the text, and press `Enter`. While the box is open, you can click another pane to select text and paste the text into the comment.
 
 ## Pane header
 
@@ -325,8 +327,8 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 
 Laura shows a markdown file as rendered markdown.
 
-- Press `↑` or `↓` to move the cursor one block at a time: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, the cursor moves one code line, table row or nested list item at a time.
-- When you comment on one of those lines, Laura puts the comment on that line. Anywhere else in a block, Laura puts the comment on the block's first line.
+- Comment on a block: a heading, a paragraph, a list item, a table, a quote or a code block. Laura puts the comment on the block's first line.
+- Comment on one code line, table row or nested list item inside a block. Laura puts the comment on that line.
 - When the agent highlights a line in a block, Laura highlights the whole block.
 - Scroll a wide table or code block sideways with the mouse or trackpad.
 - Press `d` to see the changes as source lines.
@@ -347,7 +349,7 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.
-- To comment with a click, see [Comment on an HTML page](workspace.md#comment-on-an-html-page).
+- To comment with a click, see [Comment mode](workspace.md#comment-mode).
 
 ## Browser panes
 

@@ -6,7 +6,7 @@ import { $, act, draft, esc, layout, pane, patchModes, ui } from "./state.js";
 import { headClick, ic, tip, TOOLS } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { clearRetryNotice, paintHint, paintStatus } from "./bottom.js";
-import { frameOf } from "./pages.js";
+import { frameOf, paintLines } from "./pages.js";
 import { strings } from "./main.js";
 
 // The comment's box (`draft()`).
@@ -131,7 +131,7 @@ export function paintThreads(id) {
     draftCard.querySelector(".fhint > span").textContent = layout.stay ? "quiet submit" : "submit now";
     if (!host) put(d.line + 0.5, '<i class="slot"></i>');
   }
-  // The thread's line is tinted, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
+  // `has-th` marks the thread's line, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
   const anchored = new Set(ts.map(t => f ? null : us.findLast(u => +u.dataset.line <= t.line && u.dataset.change !== "removed") ?? null));
   for (const u of us) u.classList.toggle("has-th", anchored.has(u));
   const fresh = el.thLines ? ts.filter(t => !el.thLines.has(t.line)) : [];
@@ -155,6 +155,8 @@ export function paintThreads(id) {
   });
   el.querySelector(".head .threads .avs").outerHTML = avs(all.flatMap(authors));
   paintPop(id);
+  // The cards move the lines below them.
+  paintLines(id);
 }
 
 const REVIEW = '<div class="pop review"><div class="err" hidden></div><textarea spellcheck="false" placeholder="Review body (optional)"></textarea>'
@@ -322,7 +324,12 @@ export function cardClick(id, e) {
   focusPane(id);
   if (b.dataset.act === "delete") return act({ act: "comment", pane: id, line: +c.dataset.th, text: "" });
   if (b.dataset.act !== "reply") return act({ act: "toggle_thread", pane: id, line: +c.dataset.th });
-  act({ act: "set_cursor", pane: id, line: +c.dataset.th });
+  beginAt(id, +c.dataset.th);
+}
+
+// A comment on `line`: the cursor goes there, and the comment box opens.
+export function beginAt(id, line) {
+  act({ act: "set_cursor", pane: id, line });
   begin(id, "comment");
 }
 

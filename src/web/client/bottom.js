@@ -57,7 +57,8 @@ export function paintHint() {
   const here = document.activeElement?.id === "reply" ? h.reply : document.activeElement?.matches?.(".head .url") ? h.browser_url
     : b?.dialog ? (b.dialog.type === "beforeunload" ? h.browser_leave : h.browser_dialog) : typing ? h.browser_typing : h.pane;
   // As the keydown listener: comment mode's hint only over a file or browser pane's own plain hint.
-  const own = ui.commentMode !== null && (f?.kind === "file" || b) && here === h.pane ? h.comment_mode : here;
+  const own = ui.commentMode !== null && (f?.kind === "file" || b) && here === h.pane
+    ? frameOf(ui.commentMode) ? h.comment_mode : h.line_comment_mode : here;
   // The first mode with a hint shows it, so under the help and the overlay the hint line shows the
   // mode below them; with no such mode, the hint line shows the pane's.
   // Laura's `mode` hint is its first mode's with a hint; until Laura's reply to a new mode, the pane's.

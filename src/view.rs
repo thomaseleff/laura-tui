@@ -286,8 +286,10 @@ pub enum Hint {
     File,
     /// No popup or draft: the focused pane's keystrokes.
     Pane,
-    /// The web app's comment mode on an HTML page.
+    /// The web app's comment mode on an HTML page or in a browser pane.
     CommentMode,
+    /// The web app's comment mode on a file pane's rows.
+    LineCommentMode,
     /// The web app's focused HTML page, which takes clicks in place of the arrows.
     Page,
     /// The web app's focused browser pane.
@@ -460,7 +462,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             (newline, "new line"),
         ],
         Hint::Pane if !pty => [
-            vec![("↑ ↓", "move")],
+            vec![("↑ ↓", if tab.web { "scroll" } else { "move" })],
             when(tab.agent || tab.web, vec![("c", "comment")]),
             vec![("n N", "threads"), ("r", "collapse")],
             when(tab.agent || tab.web, vec![("Shift+S", "submit")]),
@@ -480,6 +482,10 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::Pane => shell_hint(tab),
         Hint::CommentMode => vec![
             ("", "Click an element to comment"),
+            ("Esc", "leave comment mode"),
+        ],
+        Hint::LineCommentMode => vec![
+            ("", "Click a line to comment"),
             ("Esc", "leave comment mode"),
         ],
     };
@@ -624,10 +630,21 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         (
             "In a focused file pane",
             vec![
-                ("↑ ↓", "Move the cursor"),
+                if web {
+                    ("↑ ↓", "Scroll the pane")
+                } else {
+                    ("↑ ↓", "Move the cursor")
+                },
                 ("n N", "Next / previous thread"),
                 ("← →", "Scroll pre-formatted lines sideways"),
-                ("c", "Comment on the cursor"),
+                if web {
+                    (
+                        "c",
+                        "Comment on the line under the pointer, or turn on comment mode",
+                    )
+                } else {
+                    ("c", "Comment on the cursor")
+                },
                 ("r", "Collapse or expand a thread"),
                 ("Shift+S", "Submit the inline review"),
                 ("Ctrl+R", "Refresh the pane"),
@@ -684,9 +701,9 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
             ],
         ));
         groups.push((
-            "Comment mode on an HTML page",
+            "Comment mode in a file pane or on an HTML page",
             vec![
-                ("click", "Comment on an element"),
+                ("click", "Comment on a line or an element"),
                 ("Esc", "Leave comment mode"),
             ],
         ));

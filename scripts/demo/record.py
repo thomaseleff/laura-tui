@@ -74,7 +74,7 @@ OVERLAY = """addEventListener("DOMContentLoaded", () => {
 BOXES = ".draft textarea, .pop.review textarea"
 TYPE_DELAY = 75
 BEAT = 600
-LABELS = {"Control+a": "Ctrl+A", "Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Control+Enter": "Ctrl+Enter", "Escape": "Esc", "ArrowDown": "↓", "ArrowUp": "↑",
+LABELS = {"Control+a": "Ctrl+A", "Control+p": "Ctrl+P", "Control+l": "Ctrl+L", "Control+r": "Ctrl+R", "Control+Backquote": "Ctrl+`", "Control+Enter": "Ctrl+Enter", "Escape": "Esc",
           "Control+Shift+ArrowUp": "Ctrl+Shift+↑", "Control+Shift+ArrowDown": "Ctrl+Shift+↓"}
 
 
@@ -237,28 +237,9 @@ class User:
         await self.focused(pane)
 
     async def goto_line(self, pane, line):
+        """Clicks the line, which leaves the pointer on it: `c` comments on the line under the pointer."""
         await self.focus(pane)
-        await self.page.locator(f"#p{pane} .rows[data-key]").first.wait_for()
-        rows = self.page.locator(f"#p{pane} .rows").first
-
-        def at(key):
-            # The key is `<idx>:<line>`. On the thread of a line, the key is `<idx>:L<line>`. The thread is immediately below the line.
-            ln = key.split(":", 1)[1]
-            return int(ln[1:]) + 0.5 if ln.startswith("L") else int(ln)
-
-        key, last, n = await rows.get_attribute("data-key"), None, 0
-        # The open thread of a line counts as the line. The web app puts the cursor on the thread, and `c` adds a reply to the thread.
-        while at(key) not in (line, line + 0.5):
-            way = "ArrowDown" if at(key) < line else "ArrowUp"
-            if n == 60 or last not in (None, way):
-                raise RuntimeError(f"the cursor in pane {pane} cannot reach L{line}")
-            last, n = way, n + 1
-            await self.keys(f"{LABELS[way]} ×{n}")
-            await self.page.keyboard.press(way)
-            await self.page.locator(f'#p{pane} .rows:not([data-key="{key}"])').first.wait_for()
-            key = await rows.get_attribute("data-key")
-            await self.page.wait_for_timeout(100)
-        await self.page.wait_for_timeout(BEAT)
+        await self.click(self.page.locator(f'#p{pane} .rows [data-line="{line}"]:not(.gap)').last)
 
     async def keys(self, label):
         await self.page.evaluate("t => window.__keys(t)", label)

@@ -313,7 +313,7 @@ fn the_cursor_keeps_the_highlights_band() -> Result<()> {
     };
     // No inline background on the cursor's row, so the highlight's band shows through.
     let first = tag(1);
-    assert!(first.starts_with(r#"class="row hl cur""#), "{first}");
+    assert!(first.starts_with(r#"class="row hl""#), "{first}");
     assert!(!first.contains("background:"), "{first}");
     assert!(tag(2).starts_with(r#"class="row hl""#), "{}", tag(2));
     Ok(())

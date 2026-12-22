@@ -8,7 +8,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::panel::PanelLayout;
-use crate::panel::cursor::{on_card, on_stop};
 use crate::render::{Block, escape};
 use crate::view::GUTTER_SPANS;
 use crate::{ChangeKind, Panel, PanelRow};
@@ -111,28 +110,25 @@ pub(super) fn tag_lines(html: &str, tail: &str) -> String {
     out
 }
 
-/// The gutter's first cell, blank, so the cursor's bar never touches a wide line number.
+/// The gutter's first cell, blank.
 const GAP: &str = r#"<span class="g"> "#;
 
 /// One layout row. `data-line` is the 1-based source line the browser sends back; `data-row` the
 /// rendered line, which copy joins on. The gutter, after [`GAP`], can't be selected. `hl` marks a highlighted row,
-/// which the browser scrolls to on `recenter`; `cur` marks the cursor's row.
+/// which the browser scrolls to on `recenter`.
 pub(super) fn row_html(panel: &Panel, row: &PanelRow, line: &Line) -> String {
     let highlighted = !row.comment
         && panel
             .highlight
             .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line));
-    // `panel_lines` marks the cursor's row with a background; `.cur` paints it, so `.hl` wins.
-    let cur = line.style.bg.is_some();
     let change = change_attr(row.change);
     let mut h = String::with_capacity(160);
     let _ = write!(
         h,
-        r#"<div class="row{}{}{}" data-line="{}" data-row="{}"{change}{}>{GAP}"#,
+        r#"<div class="row{}{}" data-line="{}" data-row="{}"{change}{}>{GAP}"#,
         // Only removed-lines rows reach here as comment rows: the browser draws the cards.
         if row.comment { " gap" } else { "" },
         if highlighted { " hl" } else { "" },
-        if cur { " cur" } else { "" },
         panel.row_source_line(row),
         row.line,
         style_attr(Style {
@@ -166,7 +162,6 @@ pub(super) fn block_units(
     panel: &Panel,
     layout: &PanelLayout,
     lines: &[Line],
-    focused: bool,
     base: &str,
 ) -> (Vec<String>, Option<usize>) {
     let mut units = vec![];
@@ -190,14 +185,7 @@ pub(super) fn block_units(
             cursor = Some(units.len());
         }
         let rows = &layout.rows[first..end];
-        units.push(block_html(
-            panel,
-            b,
-            rows,
-            &lines[first..end],
-            focused,
-            base,
-        ));
+        units.push(block_html(panel, b, rows, &lines[first..end], base));
         next = end;
     }
     let tail = next..layout.rows.len();
@@ -228,14 +216,7 @@ fn between_blocks(
 /// line, and each of its [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at`
 /// places the highlight within it, as a fraction of its rows. Its `data-row` starts with `b`, so
 /// copy never joins it to a row.
-fn block_html(
-    panel: &Panel,
-    b: &Block,
-    rows: &[PanelRow],
-    lines: &[Line],
-    focused: bool,
-    base: &str,
-) -> String {
+fn block_html(panel: &Panel, b: &Block, rows: &[PanelRow], lines: &[Line], base: &str) -> String {
     let mut gutter: Vec<Span> = lines[0].spans.iter().take(GUTTER_SPANS).cloned().collect();
     let mut change: Option<ChangeKind> = None;
     for (row, line) in rows.iter().zip(lines).filter(|(row, _)| !row.comment) {
@@ -251,13 +232,10 @@ fn block_html(
         change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
     }
     let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
-    let cur = focused && b.rows.contains(&panel.cursor) && !on_card(panel, b) && !on_stop(panel, b);
     let hl = panel
         .highlight
         .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);
-    let cls = if cur {
-        " cur"
-    } else if panel.highlight.is_some() && !hl {
+    let cls = if panel.highlight.is_some() && !hl {
         " dim"
     } else {
         ""
@@ -288,7 +266,7 @@ fn block_html(
 }
 
 /// `md`, a block's HTML, with `class="cur"` on the one of the block's [`Block::stops`] that has
-/// the cursor. Marked focused or not, so the browser's scroll target doesn't change with focus.
+/// the cursor. The browser outlines it, and scrolls to it.
 /// The file's text can't fake ` data-line="N">`: every `>` in it is escaped.
 fn mark_cursor_stop(panel: &Panel, b: &Block, md: String) -> String {
     let Some(&(_, n)) = b.stops().iter().find(|&&(row, _)| row == panel.cursor) else {

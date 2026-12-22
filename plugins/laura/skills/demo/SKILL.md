@@ -183,7 +183,7 @@ laura comment 11 "Should the message say Hello World, or Hello, World! with a co
 >
 > I just drafted a plan and brought it up as a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app.
 >
-> I left you a question on the plan. Focus the pane and select L11, then press **c** to reply. Press **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
+> I left you a question on the plan. Click L11, then press **c** to reply. Press **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
 
 _Then **wait** for the `[laura review · …]` block. If your partner sends `Next` instead, reply: "Submit your inline review with `Shift+S` (or refresh with `Ctrl+R` to skip it), then continue."_
 
@@ -315,7 +315,7 @@ for i in 1 2 3; do curl -s http://127.0.0.1:8000/; echo; sleep 1; done
 >
 > I started the app and pulled up the logs in a pane. I asked the app for the greeting three times, and the logs show each request.
 >
-> Just like any pane in the workspace, focus the pane and press **c** on a line to comment.
+> Just like any pane in the workspace, click a line, then press **c** to comment.
 >
 > Send **Next** to wrap up with a walkthrough on navigating multiple workspaces.
 
@@ -356,7 +356,7 @@ laura comment 1 "nice - should the name come from the command line?" --pane "$ED
 > I left a comment on L1. In the editor view, Neovim shows my comment as a `✎` sign on L1, and the pane's border shows `[review: 1]`. To read the whole thread, press `]d`.
 >
 > 1. Press `Ctrl+L` to flip the pane to its **file view**. The file view shows the saved file, with my comment as a card, and takes the usual pane keystrokes.
-> 2. On L1, press `c`, type a reply, then press `Enter`.
+> 2. Click L1, press `c`, type a reply, then press `Enter`.
 > 3. Press `Shift+S`, then `Enter`, to submit. Laura submits the inline review into the chat and flips the pane back to the editor view.
 >
 > Submit your inline review with `Shift+S` to continue.
