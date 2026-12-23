@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::browser::{origin, page_of};
 use crate::layout::Handle;
 use crate::panel::cursor::card_line;
-use crate::panel::{Author, Thread, is_page};
+use crate::panel::{Author, Recenter, Thread, is_page};
 use crate::protocol::{PTY_PANE, PaneId};
 use crate::tab::Draft;
 use crate::{Panel, PanelRow, Rect, Tab, view};
@@ -239,8 +239,8 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             && let Some((_, _, page)) = bases.get(&id)
         {
             let highlight = panel.highlight_lines();
-            // A highlight (`Some(true)`) needs no flag: the page centers a new highlight itself.
-            let jump = panel.take_recenter() == Some(false);
+            // A `Highlight` needs no flag: the page centers a new highlight itself.
+            let jump = panel.take_recenter() == Some(Recenter::Line);
             // A jump's pane can get the focus after this frame, so the page scrolls now.
             let cursor = (tab.focus == id || jump).then(|| panel.cursor_line());
             let msg = json!({"t": "page", "id": id, "page": page, "cursor": cursor,
@@ -305,8 +305,8 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         // The browser centers the highlight, or the cursor's line inside its block.
         let recenter = match recenter {
             None => json!(false),
-            Some(true) => json!("highlight"),
-            Some(false) => json!("line"),
+            Some(Recenter::Highlight) => json!("highlight"),
+            Some(Recenter::Line) => json!("line"),
         };
         let mut msg = match (v.panes.get(&id), diff) {
             (Some((old, old_cursor, _, old_threads)), Some(diff)) => {

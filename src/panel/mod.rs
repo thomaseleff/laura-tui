@@ -36,6 +36,15 @@ pub enum Error {
     NothingToHighlight,
 }
 
+/// What the next frame scrolls to, once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Recenter {
+    /// A fresh highlight: its lines go to the middle.
+    Highlight,
+    /// The cursor's line goes to the middle when it is off screen.
+    Line,
+}
+
 /// An opened file rendered beside the PTY. State logic lives here, off the render loop, so tests can build one directly.
 pub struct Panel {
     pub path: String,
@@ -65,11 +74,9 @@ pub struct Panel {
     /// view only moves at its edges, and a card added or collapsed above it doesn't shift the lines
     /// on screen (#69). `Cell` because render holds `&Panel`; a panel never crosses threads.
     scroll: Cell<(usize, usize)>,
-    /// Set by `set_highlight` (`Some(true)`), and by `jump_to_line` and `show_cursor` (`Some(false)`);
-    /// the next `scroll_offset` centers the highlight (or the cursor's line, if it's off screen) and
-    /// clears it. The web app takes it too: rows as a frame's `recenter`, an HTML page as `page`'s
-    /// `jump`, a browser pane's page as `scene`'s `jump`.
-    recenter: Cell<Option<bool>>,
+    /// The next `scroll_offset` scrolls to it and clears it. The web app takes it too: rows as a
+    /// frame's `recenter`, an HTML page as `page`'s `jump`, a browser pane's page as `scene`'s `jump`.
+    recenter: Cell<Option<Recenter>>,
     /// Review threads, keyed by rendered-line index (1:1 with `styled`); cleared on submit (#45).
     pub threads: Vec<Thread>,
     /// Autoscroll: pin the cursor to the last line on every reload (tail/`--follow`).
@@ -348,7 +355,7 @@ impl Panel {
         let cursor = at(self.cursor).filter(|_| shown);
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         // browser.js centers a new highlight itself.
-        let jump = self.take_recenter() == Some(false);
+        let jump = self.take_recenter() == Some(Recenter::Line);
         json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight, "jump": jump})
     }
 
@@ -418,7 +425,7 @@ impl Panel {
         self.highlight = Some((lo, hi));
         // Cursor on `lo`: in the TUI, `c` right after a highlight comments on its first line.
         self.cursor = lo;
-        self.recenter.set(Some(true));
+        self.recenter.set(Some(Recenter::Highlight));
         Ok(())
     }
 
@@ -476,7 +483,7 @@ impl Panel {
     pub fn clear_highlight(&mut self) {
         self.highlight = None;
         // A highlight cleared before its frame centers nothing; a pending jump stays.
-        if self.recenter.get() == Some(true) {
+        if self.recenter.get() == Some(Recenter::Highlight) {
             self.recenter.set(None);
         }
     }
@@ -541,14 +548,14 @@ impl Panel {
     /// line once, if it's off screen.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
-        self.recenter.set(Some(false));
+        self.recenter.set(Some(Recenter::Line));
     }
 
     /// The next frame centers the cursor's line once, if it's off screen. A fresh highlight's own
     /// recenter wins.
     pub(crate) fn show_cursor(&self) {
         if self.recenter.get().is_none() {
-            self.recenter.set(Some(false));
+            self.recenter.set(Some(Recenter::Line));
         }
     }
 
@@ -589,9 +596,8 @@ impl Panel {
         crate::render::heading_line(&self.source_lines.join("\n"), slug)
     }
 
-    /// A pending one-time recenter, cleared: `Some(true)` for a fresh highlight, `Some(false)` for
-    /// a jump to the cursor's line.
-    pub fn take_recenter(&self) -> Option<bool> {
+    /// The pending scroll request, cleared.
+    pub(crate) fn take_recenter(&self) -> Option<Recenter> {
         self.recenter.take()
     }
 
@@ -1082,7 +1088,8 @@ impl Panel {
         // Fresh agent highlight (`set_highlight` leaves the cursor on its first line), or a jump:
         // center the span once, or top-anchor it when it's taller than the pane (margin saturates
         // to 0) so the reader starts at its top. A jump to a line on screen keeps the view.
-        if let Some(hl) = self.take_recenter() {
+        if let Some(recenter) = self.take_recenter() {
+            let hl = recenter == Recenter::Highlight;
             let (lo, hi) = self
                 .highlight
                 .filter(|_| hl)
