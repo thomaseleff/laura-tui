@@ -537,6 +537,22 @@ pub fn outlined_until(
     }
 }
 
+/// Wait until pane `id`'s page outlines the element at (50, 125), or no longer does: only comment mode does.
+#[track_caller]
+pub fn pointer_outlined(r: &mut Rig, ws: &mut Ws, id: u64, on: bool, what: &str) {
+    let start = Instant::now();
+    // A new page gets no move from a pointer that is still, so the pointer moves each time.
+    for i in 0.. {
+        mouse(ws, id, "move", 50.0 + f64::from(i % 2), 125.0);
+        r.idle(ws, 1);
+        let page = r.tab.browsers.get(&id);
+        if page.is_some_and(|p| p.marks()["hov"].is_null() != on) {
+            return;
+        }
+        assert!(start.elapsed() < common::DEADLINE, "timed out: {what}");
+    }
+}
+
 /// The next frame of type `t` for `id`.
 #[track_caller]
 pub fn event(r: &mut Rig, ws: &mut Ws, t: &str, id: u64) -> Value {

@@ -1078,3 +1078,49 @@ fn a_dialog_during_a_press_ends_the_press() -> Result<()> {
     c.until(&mut r, "the comment box", "!acts.length && layout.draft");
     Ok(())
 }
+
+/// #406: comment mode ends when a file takes the page's place, also for the pane's next page.
+#[test]
+fn a_file_in_a_pages_place_ends_comment_mode() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/two")?;
+    comment_mode(&mut r, &c);
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "one\n")?;
+    r.drive(&["open", file.to_str().unwrap(), "--panel", "1"]);
+    c.until(
+        &mut r,
+        "the file, with comment mode off",
+        "!!document.querySelector('#p1 [data-line=\"1\"]') && !document.querySelector('.comment-mode')",
+    );
+    let url = format!("{}/hover", browser_rig::serve());
+    r.drive(&["open", &url, "--panel", "1"]);
+    c.until(
+        &mut r,
+        "the new page",
+        "layout.panes.find(p => p.id === 1)?.kind === 'browser' && !!document.querySelector('#p1 .view canvas')",
+    );
+    // The page's title names the hover: the page has the move that would outline its element.
+    let at = c.eval("(b => [b.x + 50, b.y + 25])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")?;
+    let start = std::time::Instant::now();
+    let mut after = 0;
+    for i in 0.. {
+        c.hover(
+            at[0].as_f64().unwrap() + f64::from(i % 2),
+            at[1].as_f64().unwrap(),
+        );
+        r.pump();
+        let page = r.tab.browsers.get(&1);
+        after += u8::from(page.is_some_and(|p| p.title() == "in"));
+        assert!(page.is_none_or(|p| p.marks()["hov"].is_null()));
+        if after == 30 {
+            break;
+        }
+        assert!(start.elapsed() < common::DEADLINE, "the page gets no hover");
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

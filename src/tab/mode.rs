@@ -1,7 +1,8 @@
 //! The workspace's input modes, which the TUI and the web app both read: an overlay (the theme
 //! wizard, the help, the pane selector or the quit question), the lock that `F12` turns on, and
 //! the draft of a comment or a review body. The first mode on takes a keystroke before any pane.
-//! Beside them, the drawer's view (the History or the shell) and whether the user minimized it.
+//! Beside them, the web app's comment mode, the drawer's view (the History or the shell) and whether
+//! the user minimized it.
 
 use serde::{Deserialize, Serialize};
 
@@ -71,6 +72,8 @@ pub(super) struct Modes {
     overlay: Option<Overlay>,
     lock: Lock,
     draft: Option<Draft>,
+    /// The pane in comment mode, which the view turns on and off. Laura can replace the pane's page.
+    comment_mode: Option<PaneId>,
     pub(super) drawer: DrawerView,
     drawer_state: DrawerState,
 }
@@ -125,6 +128,19 @@ impl Tab {
             Draft::Comment { pane, .. } => Some(*pane),
             Draft::Review { .. } => None,
         }
+    }
+
+    /// The view turned comment mode on or off in `pane`.
+    pub(super) fn set_comment_mode(&mut self, pane: PaneId, on: bool) {
+        if on {
+            self.modes.comment_mode = Some(pane);
+        } else if self.modes.comment_mode == Some(pane) {
+            self.modes.comment_mode = None;
+        }
+    }
+
+    pub(super) fn comment_mode(&self) -> Option<PaneId> {
+        self.modes.comment_mode
     }
 
     /// A browser pane's comment draft names its element.

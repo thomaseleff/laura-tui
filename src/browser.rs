@@ -1059,8 +1059,6 @@ pub struct Page {
     rect: Value,
     /// The boxes that the web app outlines, as browser.js last sent them, for a new view.
     marks: Value,
-    /// Comment mode: a hover outlines the element under the pointer.
-    pub comment: bool,
     /// The popups this page opened that Laura closed, so a later event doesn't load one again.
     popups: HashSet<String>,
 }
@@ -1154,7 +1152,6 @@ impl Page {
             drawn: None,
             rect: Value::Null,
             marks: Value::Null,
-            comment: false,
             popups: HashSet::new(),
         };
         let attached = cdp.call(
@@ -1554,9 +1551,8 @@ impl Page {
         self.send("Runtime.evaluate", params)
     }
 
-    /// Draw the pane's threads and cursor (`Panel::scene`) on the page, with comment mode.
-    pub fn draw(&mut self, mut scene: Value) {
-        scene["comment"] = self.comment.into();
+    /// Draw the pane's threads and cursor (`Panel::scene`) on the page.
+    pub fn draw(&mut self, scene: Value) {
         let scene = scene.to_string();
         if self.world.is_none() || self.drawn.as_ref() == Some(&scene) {
             return;

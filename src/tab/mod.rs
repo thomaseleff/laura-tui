@@ -392,7 +392,7 @@ pub enum UserAction {
         x: f64,
         y: f64,
     },
-    /// Comment mode on a browser pane: a hover outlines the element under the pointer.
+    /// Comment mode, on any kind of pane: on a browser pane, a hover outlines the element under the pointer.
     BrowserCommentMode {
         pane: PaneId,
         on: bool,

@@ -285,7 +285,8 @@ export function setCommentMode(id) {
       el.shut = i === ui.commentMode ? null : el.line;
       paintThreads(i);
     }
-    if (pane(i)?.kind === "browser") send({ act: "browser_comment_mode", pane: i, on: i === ui.commentMode });
+    // For each kind of pane: a file can take the place of a page whose comment mode Laura holds.
+    send({ act: "browser_comment_mode", pane: i, on: i === ui.commentMode });
     const f = frameOf(i);
     if (!f?.state) continue;
     f.state.comment = i === ui.commentMode;

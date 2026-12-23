@@ -339,7 +339,8 @@ impl Panel {
 
     /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor is `null`
     /// unless it is `outlined`; `line` is always its line, so the page tells a move from a new outline.
-    pub(crate) fn scene(&self, focus: bool, commenting: bool) -> Value {
+    /// `comment_mode`: a hover outlines the element under the pointer.
+    pub(crate) fn scene(&self, focus: bool, commenting: bool, comment_mode: bool) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
             Some(json!({"line": line + 1, "selector": a.selector, "quote": a.quote, "url": a.url}))
@@ -372,7 +373,7 @@ impl Panel {
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         let jump = self.take_recenter();
         json!({"focus": focus, "cursor": cursor, "line": self.cursor_line(), "threads": threads,
-               "highlight": highlight, "jump": jump})
+               "highlight": highlight, "jump": jump, "comment": comment_mode})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`

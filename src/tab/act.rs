@@ -186,7 +186,7 @@ impl Tab {
             A::BrowserPick { pane, found, x, y } => {
                 return self.pick(pane, found, x, y).map(Some);
             }
-            A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
+            A::BrowserCommentMode { pane, on } => self.set_comment_mode(pane, on),
             A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
         Ok(None)
