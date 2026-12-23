@@ -20,16 +20,13 @@ const lauraInView = el => {
   return lauraBoxes(el).every(b => r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right);
 };
 
-// Scrolls to `el` when it is not in view. A `jump` puts it in the middle, or its top at the top when it
-// is taller than a box. Without a jump, an element that is larger than a box and starts in view shows
-// already: `nearest` would cut off the space before it. For an element that fits, `nearest` only
-// moves it off a scroll bar.
+// Scrolls to `el`. A `jump` puts it in the middle, or its top at the top when it is taller than a box, also
+// when a part of it is in view. Without a jump, any part in view is enough, and so is the pointer on it: an
+// element can show outside its own box, such as a dialog in an empty `div`.
 const lauraShow = (el, jump) => {
   const r = el.getBoundingClientRect(), boxes = lauraBoxes(el);
   if (jump && boxes.some(b => r.top < b.top || r.bottom > b.bottom)) {
     return el.scrollIntoView({ block: boxes.some(b => r.height > b.height) ? "start" : "center" });
   }
-  const larger = boxes.some(b => r.height > b.height || r.width > b.width);
-  const starts = boxes.every(b => r.top >= b.top && r.top < b.bottom && r.left >= b.left && r.left < b.right);
-  if (!larger || !starts) el.scrollIntoView({ block: "nearest" });
+  if (!lauraInView(el) && !el.matches(":hover")) el.scrollIntoView({ block: "nearest" });
 };

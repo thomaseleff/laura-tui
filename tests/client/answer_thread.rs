@@ -527,3 +527,22 @@ fn c_reads_a_browser_panes_pin_and_its_emulated_page() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #406: `c` on an element that shows outside its own box, such as a dialog in an empty `div` low on
+/// the page, keeps the page's scroll.
+#[test]
+fn c_keeps_the_scroll_on_an_element_that_shows_elsewhere() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>two</p>\n<div style='height: 3000px'></div>\n<div id=modal></div>\n\
+         <script>modal.innerHTML = '<div id=dlg style=\"position:fixed; top:200px; left:20px; width:300px; height:80px\">Dialog</div>'</script>\n",
+    )?;
+    point_at(&mut r, &c, "#dlg", 4);
+    c_opens_the_box_on(&mut r, &c, 4);
+    assert_eq!(in_page(&mut r, &c, "the scroll", "[scrollY]"), json!([0]));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

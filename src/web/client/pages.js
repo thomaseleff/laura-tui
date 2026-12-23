@@ -223,7 +223,12 @@ export function onPage(m) {
     f = document.createElement("iframe");
     f.setAttribute("sandbox", "allow-scripts allow-forms");
     // The first post can come before the page's script listens.
-    f.addEventListener("load", () => f.contentWindow?.postMessage(f.state, "*"));
+    f.addEventListener("load", () => {
+      f.contentWindow?.postMessage(f.state, "*");
+      // A page that loads in a too-small pane shows Laura's position once the pane grows. A new frame
+      // loads once with no page.
+      if (f.state && tooSmall(el)) el.hlLater ||= { jump: !f.state.highlight && "line" };
+    });
     el.insertBefore(f, rows);
     paintHint();
   }

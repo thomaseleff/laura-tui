@@ -970,3 +970,189 @@ fn the_same_highlight_shows_again() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #406: a click beside an open comment box moves no cursor, and the page doesn't remember it: a later
+/// click in the thread list scrolls to that element.
+#[test]
+fn a_page_shows_a_clicked_thread_again() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>two</p>\n<p id=a style='margin-top: 300px'>A</p>\n<div style='height: 5000px'></div>\n<p id=z>Z</p>\n",
+    )?;
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    in_page(
+        &mut r,
+        &c,
+        "the pin",
+        "document.querySelector('[data-laura-pin] > [data-line]')",
+    );
+    point_at(&mut r, &c, "p", 2);
+    c.press(C);
+    c.until(
+        &mut r,
+        "the box",
+        "!acts.length && layout.draft?.line === 2 && document.activeElement?.matches('textarea')",
+    );
+    c.eval("addEventListener('message', e => e.data?.laura === 'line' && (window.clicked = e.data.line))").unwrap();
+    let a = in_page(
+        &mut r,
+        &c,
+        "A",
+        "(b => [b.x + 5, b.y + b.height / 2])(document.getElementById('a').getBoundingClientRect())",
+    );
+    let f = c
+        .eval("(b => [b.x, b.y])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+        .unwrap();
+    let (x, y) = (
+        a[0].as_f64().unwrap() + f[0].as_f64().unwrap(),
+        a[1].as_f64().unwrap() + f[1].as_f64().unwrap(),
+    );
+    c.hover(x, y);
+    c.click(x, y);
+    c.until(&mut r, "the click", "window.clicked === 3");
+    c.hover(2.0, 2.0);
+    c.until(
+        &mut r,
+        "the pointer off the page",
+        "document.querySelector('#p1 iframe').at === null",
+    );
+    c.until(
+        &mut r,
+        "the box again",
+        "document.activeElement?.matches('textarea')",
+    );
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!acts.length && !layout.draft");
+    in_page(
+        &mut r,
+        &c,
+        "a scroll away",
+        "(scrollTo(0, 3000), scrollY === 3000)",
+    );
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+        .unwrap();
+    in_page(
+        &mut r,
+        &c,
+        "A in view",
+        "(b => b.bottom > 0 && b.top < innerHeight)(document.getElementById('a').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a click in the thread list scrolls back to the element that the user commented on first.
+#[test]
+fn a_browser_pane_shows_a_picked_thread_again() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    let at = c
+        .eval("(b => [b.x + 12, b.y + 12])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")
+        .unwrap();
+    c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.until(
+        &mut r,
+        "the pointer on the page",
+        "document.getElementById('p1').at",
+    );
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment box",
+        "!acts.length && layout.draft && document.activeElement?.matches('textarea')",
+    );
+    c.type_text("hi");
+    c.press(ENTER);
+    let on = |sel: &str| {
+        format!("!acts.length && document.getElementById('p1').marks?.cur?.[1] === '{sel}'")
+    };
+    c.until(
+        &mut r,
+        "the thread",
+        &format!(
+            "!layout.draft && document.getElementById('p1').threads?.length === 1 && {}",
+            on("#a")
+        ),
+    );
+    let first = c
+        .eval("document.getElementById('p1').threads[0].line")
+        .unwrap();
+    r.drive(&["comment", "#d", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the agent's thread",
+        "document.getElementById('p1').threads?.length === 2",
+    );
+    c.press(N);
+    c.until(&mut r, "the agent's element", &on("#d"));
+    c.eval(&format!(
+        "act({{ act: 'set_cursor', pane: 1, line: {first} }})"
+    ))
+    .unwrap();
+    // An element out of view has no tag.
+    c.until(&mut r, "the first element", &on("#a"));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a page that loads while its pane is too small to show it shows the cursor's element once the
+/// pane grows.
+#[test]
+fn a_page_that_loads_in_a_small_pane_shows_the_element_later() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>Top</p>\n<div style='height: 5000px'></div>\n<p id='end'>End</p>\n",
+    )?;
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 4 })")
+        .unwrap();
+    c.until(
+        &mut r,
+        "the cursor",
+        "!acts.length && document.getElementById('p1').line === 4",
+    );
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a\n")?;
+    let small = "document.querySelector('#p1 .narrow').offsetHeight > 0";
+    r.drive(&[
+        "open",
+        &file.to_string_lossy(),
+        "--split",
+        "1",
+        "--dir",
+        "v",
+        "--ratio",
+        "88",
+    ]);
+    c.until(&mut r, "a small pane", small);
+    drop(c);
+    let c = Client::open(&mut r, &path);
+    c.until(
+        &mut r,
+        "a small pane",
+        &format!("document.querySelector('#p1 iframe') && {small}"),
+    );
+    in_page(
+        &mut r,
+        &c,
+        "the page",
+        "document.querySelector('[data-laura-line]') && document.readyState === 'complete'",
+    );
+    r.drive(&["close", "2"]);
+    c.until(&mut r, "a large pane", &format!("!({small})"));
+    in_page(
+        &mut r,
+        &c,
+        "the element",
+        "(b => b.top >= -1 && b.bottom <= innerHeight + 1)(document.getElementById('end').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

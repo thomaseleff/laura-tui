@@ -59,9 +59,6 @@ if (window === top) {
   const here = () => /^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0];
   const vv = visualViewport;
   let state = null, apply = null, lastCursor, lastHl, lastLost = null, timer = 0, rect;
-  // The element that `pick` found last, which is in view under the pointer. Not `:hover`: the page
-  // gets no move from a pointer that stays still while the pane opens.
-  let picked = null;
   // The lines of the threads whose element this document has shown.
   const seen = new Set();
   // Draws the threads on this page; returns the lines of those whose element is not on the page.
@@ -80,7 +77,7 @@ if (window === top) {
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
     const again = state.jump === "highlight", jump = !again && state.jump;
-    if (c && (jump || (state.cursor.line !== lastCursor && c !== picked))) lauraShow(c, jump);
+    if (c && (jump || state.cursor.line !== lastCursor)) lauraShow(c, jump);
     // Once: a page that changes draws the same state again.
     state.jump = null;
     if (again || state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
@@ -126,7 +123,7 @@ if (window === top) {
       [x, y] = [x / vv.scale + vv.offsetLeft, y / vv.scale + vv.offsetTop];
       // ponytail: no selector reaches into a shadow root or a frame, so the element is the web
       // component or the frame; add piercing selectors when users comment inside web components.
-      const el = picked = document.elementsFromPoint(x, y).find(e => e.matches("body *"));
+      const el = document.elementsFromPoint(x, y).find(e => e.matches("body *"));
       if (!el) return null;
       return name(el, selectorOf(el));
     },
