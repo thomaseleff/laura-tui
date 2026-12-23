@@ -340,9 +340,12 @@ export function begin(id, kind, msg) {
   });
 }
 
-// The box follows Laura's draft: a draft gets a box, and a box with no draft goes. `onLayout` paints it.
+// The box follows Laura's draft: a draft gets a box, and a box with no draft goes. A comment's draft
+// shows its thread's card again, which comment mode or its pin hid. `onLayout` paints both.
 export function followDraft() {
-  if (draft()) ui.box ??= { text: "", busy: false, failed: false };
+  const d = draft(), el = d?.kind === "comment" && $("p" + d.pane);
+  if (el) el.shut = null;
+  if (d) ui.box ??= { text: "", busy: false, failed: false };
   else if (ui.box) {
     ui.box = null;
     draftCard?.remove();

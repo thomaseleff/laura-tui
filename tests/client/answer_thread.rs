@@ -858,3 +858,57 @@ fn c_does_nothing_in_a_small_browser_pane() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #406: a reply shows its thread's card, which comment mode hid, and the card stays after `Enter`.
+#[test]
+fn a_reply_shows_the_card_that_comment_mode_hid() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    // `point` puts the pointer on the thread's element, beside its card.
+    let replies = |r: &mut Rig, c: &Client, sel: &str, point: &dyn Fn(&mut Rig, &Client)| {
+        r.drive(&["comment", sel, "a thread", "--pane", "1"]);
+        c.press(N);
+        let card = "document.querySelector('#p1 .card[data-th]:not(.shut)')";
+        c.until(r, "the card", card);
+        comment_mode(r, c);
+        c.press(ESCAPE);
+        c.until(r, "no card", &format!("!acts.length && !{card}"));
+        point(r, c);
+        c.press(C);
+        c.until(
+            r,
+            "the reply box below the agent's comment",
+            &format!(
+                "!acts.length && {card}?.textContent.includes('a thread') \
+                 && document.activeElement?.matches('#p1 .card[data-th] textarea')"
+            ),
+        );
+        c.type_text("mine");
+        c.press(ENTER);
+        c.until(
+            r,
+            "the card with both comments",
+            &format!(
+                "!acts.length && !layout.draft && {card}?.querySelectorAll('.cm').length === 2"
+            ),
+        );
+        assert_eq!(c.errors(), json!([]));
+    };
+    let (mut r, c, _dir) = with_page(&path, "<!doctype html>\n<p>two</p>\n<p>three</p>\n")?;
+    replies(&mut r, &c, "3", &|r, c| point_at(r, c, "p + p", 3));
+    drop((r, c));
+    let (mut r, c) = with_url(&path, "/rows")?;
+    replies(&mut r, &c, "#b", &|r, c| {
+        let at = c
+            .eval("(b => [b.right - 60, b.y + 300])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")
+            .unwrap();
+        c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        c.until(
+            r,
+            "the pointer on the page",
+            "document.getElementById('p1').at",
+        );
+    });
+    Ok(())
+}
