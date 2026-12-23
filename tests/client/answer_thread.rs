@@ -184,7 +184,8 @@ fn c_comments_under_the_pointer_on_a_page() -> Result<()> {
     c_opens_the_box_on(&mut r, &c, 2);
 
     r.drive(&["comment", "4", "a thread", "--pane", "1"]);
-    point_at(&mut r, &c, "[data-laura-pin] > [data-line]", 4);
+    // A new pin gets its place at the page's next rendering step.
+    point_at(&mut r, &c, "[data-laura-pin] > [style*=\" top:\"]", 4);
     c_opens_the_box_on(&mut r, &c, 4);
 
     // `n` finds the thread, until the pointer moves, also inside the same element.

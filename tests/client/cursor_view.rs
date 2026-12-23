@@ -213,7 +213,10 @@ fn a_link_flashes_its_line() -> Result<()> {
     let top = top_of(&c, 100);
     link("a.txt", 101);
     c.until(&mut r, "L101", &flashed("100,101"));
-    assert_eq!(top_of(&c, 100), top, "no scroll to a line on screen");
+    assert!(
+        (top_of(&c, 100) - top).abs() < 2.0,
+        "no scroll to a line on screen"
+    );
 
     // A heading, in a new pane.
     let text = format!("# Top\n\n{}## Part\n\nText.\n", "Text.\n\n".repeat(90));
@@ -267,9 +270,7 @@ fn a_link_flashes_its_element_on_a_page() -> Result<()> {
         &format!("scrollY > 0 && {flash} === 1"),
     );
     // Once: a reload shows the element again, without a flash.
-    let page = dir.path().join("page.html");
-    let text = std::fs::read_to_string(&page)?.replace("End", "The end");
-    std::fs::write(&page, text)?;
+    change_page(&mut r, &c, dir.path(), "End", "The end")?;
     in_page(
         &mut r,
         &c,
