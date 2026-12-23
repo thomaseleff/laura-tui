@@ -367,10 +367,7 @@ impl Panel {
             .collect();
         let cursor = at(self.cursor).filter(|_| self.outlined(commenting));
         let highlight = self.highlight.and_then(|(row, _)| at(row));
-        // browser.js centers a new highlight itself.
-        let jump = self
-            .take_recenter()
-            .is_some_and(|r| r != Recenter::Highlight);
+        let jump = self.take_recenter();
         json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight, "jump": jump})
     }
 
@@ -442,6 +439,13 @@ impl Panel {
         self.cursor = lo;
         self.recenter.set(Some(Recenter::Highlight));
         Ok(())
+    }
+
+    /// Highlight a browser pane's element. The cursor stays where the user left it.
+    pub(crate) fn highlight_element(&mut self, selector: &str, quote: &str, url: &str) {
+        let row = self.anchor(selector, quote, url);
+        self.highlight = Some((row, row));
+        self.recenter.set(Some(Recenter::Highlight));
     }
 
     /// The first and last row that a highlight of source lines `start..=end` (1-based) lights:

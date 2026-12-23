@@ -964,7 +964,13 @@ const TEXT: &str = "textarea, select, input:not([type=checkbox], [type=radio], [
 const PAGE_JS: &str = include_str!("../assets/web/browser-page.js");
 
 /// Finds the threads' elements in each document, in the isolated world `laura`.
-const BROWSER_JS: &str = concat!("{\n", include_str!("../assets/web/browser.js"), "\n}");
+const BROWSER_JS: &str = concat!(
+    "{\n",
+    include_str!("../assets/web/show.js"),
+    "\n",
+    include_str!("../assets/web/browser.js"),
+    "\n}"
+);
 
 /// What `Page::poll` reports to the tab.
 #[derive(Debug, PartialEq)]

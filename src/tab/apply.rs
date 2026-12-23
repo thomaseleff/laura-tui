@@ -582,9 +582,7 @@ impl Tab {
     pub(super) fn highlight_element(&mut self, target: PaneId, sel: &str) -> Result<(), Error> {
         let (s, q, u) = self.element(target, sel)?;
         if let Some(p) = self.panels.get_mut(&target) {
-            // Not `set_highlight`: the cursor stays where the user left it.
-            let row = p.anchor(&s, &q, &u);
-            p.highlight = Some((row, row));
+            p.highlight_element(&s, &q, &u);
         }
         self.log_event(Event::Highlight {
             pane: target,

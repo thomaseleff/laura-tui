@@ -327,15 +327,15 @@ fn n_shows_the_thread_again_on_a_page() -> Result<()> {
     )?;
     r.drive(&["comment", "4", "a thread", "--pane", "1"]);
     let shown = "(b => b.top >= 0 && b.bottom <= innerHeight)(document.getElementById('end').getBoundingClientRect())";
+    const AWAY: &str = "(scrollTo(0, 0), scrollY === 0)";
     c.press(N);
     in_page(&mut r, &c, "the thread", shown);
+    // Laura sends the same message again.
+    in_page(&mut r, &c, "a scroll away", AWAY);
+    c.press(N);
+    in_page(&mut r, &c, "the only thread again", shown);
     // The next frame, without the jump, leaves the scroll alone.
-    in_page(
-        &mut r,
-        &c,
-        "a scroll away",
-        "(scrollTo(0, 0), scrollY === 0)",
-    );
+    in_page(&mut r, &c, "a scroll away", AWAY);
     r.drive(&["comment", "2", "another", "--pane", "1"]);
     in_page(
         &mut r,
@@ -387,7 +387,7 @@ fn n_shows_the_thread_again_in_a_browser_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c) = tall_page(&path)?;
+    let (mut r, c) = with_url(&path, "/tall")?;
     r.drive(&["comment", "#top", "a thread", "--pane", "1"]);
     let top = "(m => m?.cur && m.cur[0][0] >= 0)(document.getElementById('p1').marks)";
     c.press(N);
@@ -773,6 +773,200 @@ fn a_page_keeps_the_space_above_a_tall_element() -> Result<()> {
         in_page(&mut r, &c, "the changed page", &top("Taller")),
         json!([0])
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a page's own box that scrolls cuts off an element too, so Laura shows the element in the box.
+#[test]
+fn a_page_shows_the_cursors_element_in_a_box() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    // The page's own listener runs its timer after Laura's script took the message and scrolled.
+    let html = |name: &str, overflow: &str, space: u32, el: &str| {
+        format!(
+            "<!doctype html>\n<style>body, p {{ margin: 0 }} #box {{ height: 300px; overflow: {overflow} }}</style>\n\
+             <script>addEventListener('message', () => setTimeout(() => (document.body.dataset.got = '{name}')))</script>\n\
+             <div id='box'><div style='height: {space}px'></div>\n<p style='{el}'>{name}</p>\n\
+             <p id='short' style='height: 40px'>Short</p>\n<div style='height: 2000px'></div></div>\n"
+        )
+    };
+    let below = html("below", "auto", 350, "height: 5000px");
+    let (mut r, c, dir) = with_page(&path, &below)?;
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 5 })")
+        .unwrap();
+    c.until(
+        &mut r,
+        "the cursor",
+        "!acts.length && document.getElementById('p1').line === 5",
+    );
+    drop(c);
+    let c = Client::open(&mut r, &path);
+    let scroll = |name: &str| {
+        format!(
+            "document.body?.dataset.got === '{name}' && [document.getElementById('box').scrollTop, scrollX]"
+        )
+    };
+    assert_eq!(
+        in_page(&mut r, &c, "a tall element below", &scroll("below")),
+        json!([350, 0])
+    );
+    let wide = html("wide", "visible", 0, "width: 9999px; margin-left: 60px");
+    change_page(&mut r, &c, dir.path(), &below, &wide)?;
+    assert_eq!(
+        in_page(&mut r, &c, "a wide element", &scroll("wide")),
+        json!([0, 0])
+    );
+    let tall = html("tall", "auto", 60, "height: 320px");
+    change_page(&mut r, &c, dir.path(), &wide, &tall)?;
+    assert_eq!(
+        in_page(&mut r, &c, "the space above it", &scroll("tall")),
+        json!([0, 0])
+    );
+    // Below the box's end, and inside the window.
+    r.drive(&["comment", "6", "a thread", "--pane", "1"]);
+    c.focus(&mut r, 1);
+    c.press(N);
+    in_page(
+        &mut r,
+        &c,
+        "the thread's element in the middle of the box",
+        "(b => Math.abs((b.top + b.bottom) / 2 - 150) <= 1)(document.getElementById('short').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+#[test]
+fn a_browser_pane_shows_the_threads_element_in_a_box() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/box")?;
+    r.drive(&["highlight", "#box", "--pane", "1"]);
+    r.drive(&["comment", "#short", "a thread", "--pane", "1"]);
+    c.press(N);
+    // Each box is `[top, left, bottom, right]`.
+    c.until(
+        &mut r,
+        "the thread's element in the middle of the box",
+        "(m => m?.cur && m.hl && Math.abs(m.cur[0][0] + m.cur[0][2] - m.hl[0] - m.hl[2]) <= 2)(document.getElementById('p1').marks)",
+    );
+    // `#tall` starts above the box's view now, and `c` on it keeps the scroll.
+    let thread = "document.getElementById('p1').marks.th[0].slice(1)";
+    let before = c.eval(thread).unwrap();
+    let at = c
+        .eval(
+            "((b, m) => [b.x + b.width / 2, b.y + m.hl[0] + 40])\
+             (document.querySelector('#p1 .view canvas').getBoundingClientRect(), document.getElementById('p1').marks)",
+        )
+        .unwrap();
+    c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.until(
+        &mut r,
+        "the pointer on the page",
+        "document.getElementById('p1').at",
+    );
+    c.press(C);
+    c.until(
+        &mut r,
+        "the tall element's outline",
+        "layout.draft && (b => b[2] - b[0] > 300)(document.getElementById('p1').marks.cur[0])",
+    );
+    assert_eq!(c.eval(thread).unwrap(), before);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a click moves no cursor while a comment box is open, so the page doesn't go back to the box's
+/// element when the box closes.
+#[test]
+fn a_page_keeps_its_scroll_after_a_click_beside_an_open_box() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>two</p>\n<p style='height: 5000px'>Tall</p>\n",
+    )?;
+    point_at(&mut r, &c, "p", 2);
+    c.press(C);
+    const BOX: &str =
+        "!acts.length && layout.draft?.line === 2 && document.activeElement?.matches('textarea')";
+    c.until(&mut r, "the comment box", BOX);
+    c.type_text("hi");
+    in_page(
+        &mut r,
+        &c,
+        "a scroll",
+        "(scrollTo(0, 2000), scrollY === 2000)",
+    );
+    let o = c
+        .eval("(b => [b.x + 30, b.bottom - 60])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+        .unwrap();
+    let (x, y) = (o[0].as_f64().unwrap(), o[1].as_f64().unwrap());
+    // The page reports the click a moment later, and the web app gives the keystrokes back to the box.
+    c.eval("addEventListener('message', e => e.data?.laura === 'line' && (window.clicked = e.data.line))")
+        .unwrap();
+    c.hover(x, y);
+    c.click(x, y);
+    c.until(&mut r, "the click", "window.clicked === 3");
+    c.hover(2.0, 2.0);
+    c.until(
+        &mut r,
+        "the pointer off the page",
+        "document.querySelector('#p1 iframe').at === null",
+    );
+    c.until(&mut r, "the comment box again", BOX);
+    c.press(ENTER);
+    in_page(
+        &mut r,
+        &c,
+        "the thread's pin",
+        "document.querySelector('[data-laura-pin] > [data-line]')",
+    );
+    assert_eq!(in_page(&mut r, &c, "the scroll", "scrollY"), 2000);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: `laura highlight` on the lines that have the highlight shows them again, as in a file pane.
+#[test]
+fn the_same_highlight_shows_again() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>Top</p>\n<div style='height: 5000px'></div>\n<p id='end'>End</p>\n",
+    )?;
+    let shown = "(b => b.top >= 0 && b.bottom <= innerHeight)(document.getElementById('end').getBoundingClientRect())";
+    r.drive(&["highlight", "4", "--pane", "1"]);
+    in_page(&mut r, &c, "the highlight", shown);
+    in_page(
+        &mut r,
+        &c,
+        "a scroll away",
+        "(scrollTo(0, 0), scrollY === 0)",
+    );
+    r.drive(&["highlight", "4", "--pane", "1"]);
+    in_page(&mut r, &c, "the highlight again", shown);
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/tall")?;
+    let top = "(b => b && b[0] >= 0)(document.getElementById('p1').marks?.hl)";
+    r.drive(&["highlight", "#top", "--pane", "1"]);
+    c.until(&mut r, "the highlight", top);
+    c.press(END);
+    c.until(
+        &mut r,
+        "a scroll away",
+        "document.getElementById('p1').marks.hl[2] < 0",
+    );
+    r.drive(&["highlight", "#top", "--pane", "1"]);
+    c.until(&mut r, "the highlight again", top);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

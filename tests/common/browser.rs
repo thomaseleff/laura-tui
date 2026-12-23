@@ -299,6 +299,14 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Tall",
             "<main><b id=top>Top</b><div style=height:5000px></div><p id=end>End</p></main>",
         ),
+        // `#tall` is taller than its box, and `#short` starts below the box's end.
+        "/box" => (
+            0,
+            "Box",
+            "<main id=box style='height:300px; overflow:auto'><div style=height:60px></div>
+             <p id=tall style='height:320px; margin:0'>Tall</p><p id=short style='height:40px; margin:0'>Short</p>
+             <div style=height:2000px></div></main>",
+        ),
         "/cursor" => (
             0,
             "Cursor",

@@ -1,6 +1,6 @@
-// What Laura draws on a page, shared by an HTML file pane's page (page.js) and a browser pane's page
-// (browser.js): the outlines, the tags above the hovered and the cursor's elements, each thread's
-// pin, and the cursor's element's box, which the workspace floats the cursor's thread beside.
+// What Laura draws on an HTML file pane's page, for page.js: the outlines, the tags above the hovered
+// and the cursor's elements, each thread's pin, and the cursor's element's box, which the workspace
+// floats the cursor's thread beside.
 // `label(el)` is an element's tag text, `pick(target)` the element a hover in comment mode outlines,
 // `onRect(box)` takes the cursor's element's box, and `onPin(line)` a click on a thread's pin.
 // Returns `apply`, which draws one state.

@@ -235,12 +235,14 @@ export function onPage(m) {
   }
   // Target "*": the frame's origin is opaque, and line numbers aren't secret.
   const threads = m.threads.map(t => ({ line: t.line, n: t.notes.length, who: pinWho(t) }));
-  // A new frame loads after later frames came, so the jump stays until the cursor moves.
-  const jump = m.jump || (f.state?.line === m.line && f.state.jump);
+  // A new frame loads after later frames came, so the jump stays until the cursor moves. A highlight is
+  // no jump to the cursor.
+  const hl = m.jump === "highlight", now = !hl && m.jump;
+  const jump = now || (f.state?.line === m.line && f.state.jump);
   f.state = { cursor: m.cursor, line: m.line, focus: m.focus, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
-  f.contentWindow?.postMessage({ ...f.state, again: !!m.jump }, "*");
+  f.contentWindow?.postMessage({ ...f.state, again: !!now, scroll: hl }, "*");
   // A too-small pane hides its page, which can't scroll; the `.narrow` observer scrolls again.
-  if (m.jump && tooSmall(el)) el.hlLater = { jump: m.jump };
+  if (m.jump && tooSmall(el)) el.hlLater = { jump: now };
   // The diff view's rows, if the page was in it.
   for (const u of units(rows)) u.remove();
   rows.dataset.cursor = "";

@@ -1112,9 +1112,11 @@ fn reconcile(bases: &mut Bases, files: &Files, root: &Path, tab: &Tab) {
         };
         let page = format!("/f/{n}/{}?v={:016x}", pct_encode(name), content_hash(p));
         if *url != page {
-            // The block keeps `lauraDraw` out of the page's globals.
+            // The block keeps `lauraDraw` and show.js's functions out of the page's globals.
             let script = concat!(
                 "<script>{\n",
+                include_str!("../../assets/web/show.js"),
+                "\n",
                 include_str!("client/draw.js"),
                 "\n",
                 include_str!("client/page.js"),

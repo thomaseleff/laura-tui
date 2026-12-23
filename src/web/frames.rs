@@ -245,19 +245,19 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             && let Some((_, _, page)) = bases.get(&id)
         {
             let highlight = panel.highlight_lines();
-            // A `Highlight` needs no flag: the page centers a new highlight itself.
-            let jump = recenter_json(panel.take_recenter().filter(|r| *r != Recenter::Highlight));
+            let recenter = panel.take_recenter();
             // `cursor` stays without the focus, so the page keeps its scroll when the focus comes back (#243).
             let line = panel.cursor_line();
             let msg = json!({"t": "page", "id": id, "page": page,
                              "cursor": outlined.then_some(line), "line": line, "focus": tab.focus == id,
                              "threads": threads_json(panel), "card": card_line(panel),
-                             "highlight": highlight, "jump": jump})
+                             "highlight": highlight, "jump": recenter_json(recenter)})
             .to_string();
             // A later `d` sends the whole `pane`, not a `rows` diff, and doesn't jump to the
             // highlight the page already scrolled to.
             v.panes.remove(&id);
-            if v.pages.get(&id) != Some(&msg) {
+            // The same request again, such as a second `n` on one thread, scrolls again.
+            if recenter.is_some() || v.pages.get(&id) != Some(&msg) {
                 v.send(Outbound::Text(msg.clone()));
                 v.pages.insert(id, msg);
             }

@@ -222,7 +222,7 @@ fn a_review_body_outlines_nothing_in_a_browser_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c) = tall_page(&path)?;
+    let (mut r, c) = with_url(&path, "/tall")?;
     let (x, y) = middle(&c, "#p1 .view canvas");
     c.hover(x, y);
     c.until(
@@ -885,7 +885,7 @@ fn a_browser_pane_s_tag_covers_no_text_at_the_top() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c) = tall_page(&path)?;
+    let (mut r, c) = with_url(&path, "/tall")?;
     let cur = "document.querySelector('#p1 .view .mk.cur')?.getBoundingClientRect()";
     let tag = tag(".view .marks");
     r.drive(&["comment", "#top", "a thread", "--pane", "1"]);

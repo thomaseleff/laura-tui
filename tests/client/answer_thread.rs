@@ -301,7 +301,7 @@ fn c_answers_a_thread_in_a_browser_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c) = tall_page(&path)?;
+    let (mut r, c) = with_url(&path, "/tall")?;
     r.drive(&["comment", "#end", "a thread", "--pane", "1"]);
     c.until(
         &mut r,

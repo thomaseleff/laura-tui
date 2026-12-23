@@ -31,7 +31,7 @@
       e.stopImmediatePropagation();
       const el = pick(t);
       // A click on blank space picks nothing, and focuses the pane and gives the keystrokes back too.
-      post(el ? { laura: "line", line: (last = +el.dataset.lauraLine), pick: true } : { laura: "line", line: null });
+      post(el ? { laura: "line", line: (clicked = +el.dataset.lauraLine), pick: true } : { laura: "line", line: null });
       return;
     }
     const el = t?.closest("[data-laura-line]");
@@ -53,7 +53,7 @@
       : u.pathname.startsWith(dir) ? u.pathname.slice(dir.length) + u.hash : null;
     if (to != null || here) e.preventDefault();
     // The clicked element is in view, so the cursor that comes back for it doesn't scroll.
-    if (el) last = +el.dataset.lauraLine;
+    if (el) clicked = +el.dataset.lauraLine;
     // After the click's default action, which moves focus to a label's field.
     setTimeout(() => {
       const a = document.activeElement;
@@ -94,7 +94,9 @@
   addEventListener("pointermove", e => point(e, true), true);
   addEventListener("mouseover", e => point(e, false), true);
   addEventListener("mouseout", e => e.relatedTarget || post({ laura: "at", line: (over = null) }), true);
-  let last, lastHl;
+  // The line of the last message, and of a click until its message comes: with a comment box open, a
+  // click moves no cursor.
+  let last, lastHl, clicked;
   addEventListener("message", e => {
     if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
     const { cursor, threads, highlight } = e.data;
@@ -128,20 +130,15 @@
     // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
     // was too small to show. The element under the pointer is in view. A page that just loaded has no
     // scroll to keep, so its first message shows Laura's position.
-    if (anchor && (e.data.again || (![last, over].includes(e.data.line) && (cursor != null || e.data.jump || last === undefined)))) {
-      // A jump centers an element off screen, or puts its top at the top when it's taller than
-      // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
-      const r = anchor.getBoundingClientRect();
-      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) anchor.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
-      // An element taller than the view with its top in view shows already: `nearest` would cut off the
-      // space above it.
-      else if (r.height <= innerHeight || r.top < 0 || r.top >= innerHeight) anchor.scrollIntoView({ block: "nearest" });
+    if (anchor && (e.data.again || (![last, over, clicked].includes(e.data.line) && (cursor != null || e.data.jump || last === undefined)))) {
+      lauraShow(anchor, e.data.jump);
       // A link's element has no outline, so it flashes once, as a file pane's line (`.flash` in style.css).
       const green = { background: "#d6f2e1", easing: "ease-out" };
       if (e.data.jump === "link") anchor.animate([green, { ...green, offset: .3 }, {}], 2600);
     }
     last = e.data.line;
-    // `scroll`: a click on the pane header's highlight chip.
+    if (last === clicked) clicked = null;
+    // `scroll`: a click on the pane header's highlight chip, or `laura highlight` on the same lines.
     if (e.data.scroll || String(highlight) !== lastHl) hl[0]?.scrollIntoView({ block: "center" });
     lastHl = String(highlight);
     apply({ threads: drawn, cur: e.data.focus && cursor != null ? anchor : null, anchor, hl, comment });

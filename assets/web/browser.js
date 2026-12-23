@@ -76,14 +76,12 @@ if (window === top) {
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
-    if (c && (state.jump || state.cursor.line !== lastCursor)) {
-      // As page.js: a jump centers an element off screen, or shows the top of one taller than the view.
-      const r = c.getBoundingClientRect(), off = state.jump && (r.top < 0 || r.bottom > innerHeight);
-      c.scrollIntoView({ block: !off ? "nearest" : r.height > innerHeight ? "start" : "center" });
-    }
+    const again = state.jump === "highlight", jump = !again && state.jump;
+    // The element under the pointer is in view.
+    if (c && (jump || (state.cursor.line !== lastCursor && !c.matches(":hover")))) lauraShow(c, jump);
     // Once: a page that changes draws the same state again.
-    state.jump = false;
-    if (state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
+    state.jump = null;
+    if (again || state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
     lastCursor = state.cursor?.line;
     lastHl = state.highlight?.line;
     return lost;

@@ -33,12 +33,12 @@ mod line_marks;
 #[path = "client/markdown_blocks.rs"]
 mod markdown_blocks;
 
-/// Pane 1 shows `tests/common/browser.rs`'s page `/tall` in a browser pane, focused, after `laura ready`.
-fn tall_page(chrome: &std::path::Path) -> Result<(Rig, Client)> {
+/// Pane 1 shows `tests/common/browser.rs`'s page `route` in a browser pane, focused, after `laura ready`.
+fn with_url(chrome: &std::path::Path, route: &str) -> Result<(Rig, Client)> {
     let (mut r, _) = browser_rig::rig(chrome.to_path_buf())?;
     r.tab.agent = true;
     let c = Client::open(&mut r, chrome);
-    let url = format!("{}/tall", browser_rig::serve());
+    let url = format!("{}{route}", browser_rig::serve());
     assert_eq!(browser_rig::open(&mut r, &url), 1);
     c.until(
         &mut r,
