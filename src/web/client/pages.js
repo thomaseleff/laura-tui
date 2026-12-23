@@ -44,6 +44,39 @@ function textRects(el) {
   return rs;
 }
 
+// The rows of wrapped line `t`. The diff view's `-` rows carry the `data-row` of the line below them.
+const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap)[data-row="${t.dataset.row}"]`)]
+  .filter(r => r.dataset.change === t.dataset.change);
+
+// Flashes `el` once, in green: a reload changed it, or a link went to it.
+function flash(el) {
+  el.classList.remove("flash");
+  void el.offsetWidth; // restarts the animation
+  el.classList.add("flash");
+}
+
+// The line that keeps its place when the diff view turns on or off, and its distance from the top of
+// the rows: the outlined line in view, else the highlight's, else the first line that starts in view,
+// else the line that fills the view. At the top the pane stays at the top. No line in an empty pane.
+function placeOf(el, rows) {
+  const b = rows.getBoundingClientRect(), all = [...rows.querySelectorAll("[data-line]")];
+  const top = t => t.getBoundingClientRect().top - b.top;
+  const seen = t => top(t) >= -1 && top(t) < b.height;
+  const t = [el.outlined && cursorLine(rows), ...rows.querySelectorAll(".hl")].find(t => t && seen(t));
+  if (!t && all.length && rows.scrollTop < 1) return { line: 0, top: top(all[0]) };
+  const u = t ?? all.find(seen) ?? all.findLast(t => top(t) < b.height);
+  return u && { line: +u.dataset.line, gone: u.dataset.change === "removed", top: Math.max(0, top(u)) };
+}
+
+// Puts the last line at or above `at.line` where `placeOf` found that line. A removed line carries the
+// `data-line` of the line below it, so only a removed line goes back to one.
+function putBack(rows, at) {
+  const all = [...rows.querySelectorAll("[data-line]")];
+  const line = all.findLast(t => +t.dataset.line <= at.line)?.dataset.line;
+  const t = all.find(t => t.dataset.line === line && (at.gone || t.dataset.change !== "removed")) ?? all[0];
+  if (t) rows.scrollTop += t.getBoundingClientRect().top - rows.getBoundingClientRect().top - at.top;
+}
+
 // The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
 // wrapped line, a code block whole, a table's rows. `null` for a line that shows no text, and for a
 // removed-lines row, which is not a line of the file.
@@ -53,9 +86,7 @@ function lineBox(t) {
   let rs;
   if (c.matches("table")) rs = [...c.rows].map(r => r.getBoundingClientRect());
   else if (c.matches("pre, tr")) rs = [c.getBoundingClientRect()];
-  // The diff view's `-` rows carry the `data-row` of the line below them.
-  else if (t.matches(".row")) rs = [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap)[data-row="${t.dataset.row}"]`)]
-    .filter(r => r.dataset.change === t.dataset.change).flatMap(textRects);
+  else if (t.matches(".row")) rs = rowsOf(t).flatMap(textRects);
   else rs = textRects(t);
   if (!rs.length) return null;
   // A code block and a table scroll sideways, so a long line shows up to their edges.
@@ -102,6 +133,7 @@ export function onPane(m) {
   el.querySelector(":scope > iframe")?.remove();
   // ponytail: compares text, so a reload that only changes a color doesn't flash
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
+  const at = m.recenter === "view" && placeOf(el, rows);
   el.threads = m.threads;
   el.card = m.card;
   el.outlined = m.outlined;
@@ -127,17 +159,17 @@ export function onPane(m) {
     // Not by index: a line inserted mid-file moves every row below it, and a moved row doesn't flash.
     const us = units(rows);
     for (const u of m.t === "rows" ? m.rows.map(([i]) => us[i]).filter(Boolean) : us) {
-      if (before.has(unitText(u))) continue;
-      u.classList.remove("flash");
-      void u.offsetWidth; // restarts the animation
-      u.classList.add("flash");
+      if (!before.has(unitText(u))) flash(u);
     }
     reloaded(m.id);
   }
   // Only Laura asks a pane to scroll. A pane drawn for the first time has no scroll to keep yet.
   const first = rows.dataset.cursor === undefined;
   rows.dataset.cursor = String(m.cursor);
-  if (m.recenter || first) toHighlight(m.id, m.recenter !== "highlight");
+  if (at) putBack(rows, at);
+  else if (m.recenter || first) toHighlight(m.id, m.recenter !== "highlight");
+  const t = m.recenter === "link" && cursorLine(rows);
+  if (t) (t.matches(".row") ? rowsOf(t) : [t]).forEach(flash);
   goThread(m.id);
   paintLines(m.id);
 }
@@ -145,11 +177,11 @@ export function onPane(m) {
 // A page's frame: an HTML file pane's iframe, or a browser pane's view.
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
-// Scrolls the pane to its highlight; a page's frame scrolls itself. A `jump` (a frame's
-// `recenter: "line"`, from `Panel::show_cursor`, or the pane's first frame) centers the cursor's
-// line, also the line inside a markdown block, only when that line is off screen. A page gets the
-// jump in `page`'s `jump`, and `again` with the frame that brings the jump, or when its pane grows
-// after a jump.
+// Scrolls the pane to its highlight; a page's frame scrolls itself. A `jump` (a frame's other
+// `recenter`, from `Panel::show_cursor`, or the pane's first frame) centers the cursor's line, also
+// the line inside a markdown block, only when that line is off screen. A page gets the jump in
+// `page`'s `jump`, and `again` with the frame that brings the jump, or when its pane grows after a
+// jump.
 export function toHighlight(id, jump) {
   // Page input gets no `acted` reply (`web.rs`), so `send`, not `act`.
   if (pane(id)?.kind === "browser") return send({ act: "browser_reveal", pane: id });
@@ -157,7 +189,7 @@ export function toHighlight(id, jump) {
   // A too-small pane hides its rows and page, which can't scroll; the `.narrow` observer scrolls again.
   if (!el || (el.hlLater = tooSmall(el) && { jump })) return;
   const f = frameOf(id);
-  if (f) return f.contentWindow?.postMessage({ ...f.state, [jump ? "again" : "scroll"]: true }, "*");
+  if (f) return f.contentWindow?.postMessage({ ...f.state, ...(jump ? { again: true, jump } : { scroll: true }) }, "*");
   const rows = el.querySelector(".rows");
   if (!rows) return;
   if (jump) {
@@ -197,15 +229,17 @@ export function onPage(m) {
     if (f.getAttribute("src")?.split("?")[0] === m.page.split("?")[0]) reloaded(m.id);
     f.src = m.page;
     f.at = null;
+    // The page flashed the link's line: it doesn't again after a reload.
+    if (f.state?.jump === "link") f.state.jump = "line";
   }
   // Target "*": the frame's origin is opaque, and line numbers aren't secret.
   const threads = m.threads.map(t => ({ line: t.line, n: t.notes.length, who: pinWho(t) }));
   // A new frame loads after later frames came, so the jump stays until the cursor moves.
-  const jump = m.jump || (!!f.state?.jump && f.state.line === m.line);
+  const jump = m.jump || (f.state?.line === m.line && f.state.jump);
   f.state = { cursor: m.cursor, line: m.line, focus: m.focus, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
-  f.contentWindow?.postMessage({ ...f.state, again: m.jump }, "*");
+  f.contentWindow?.postMessage({ ...f.state, again: !!m.jump }, "*");
   // A too-small pane hides its page, which can't scroll; the `.narrow` observer scrolls again.
-  if (m.jump && tooSmall(el)) el.hlLater = { jump: true };
+  if (m.jump && tooSmall(el)) el.hlLater = { jump: m.jump };
   // The diff view's rows, if the page was in it.
   for (const u of units(rows)) u.remove();
   rows.dataset.cursor = "";

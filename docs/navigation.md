@@ -134,7 +134,7 @@ To show a command again from the keyboard, press `Tab` in the History until a bl
 - When the browser pane of an `open`, `highlight` or `comment` row moved to another page of the same site, Laura uses that browser pane: Laura focuses the pane, and highlights the element again for a `highlight` or `comment` row.
 - A `highlight` row highlights the lines or the element again.
 - A `diff` row that turned the diff view on turns the diff view on again.
-- A `comment` row moves the cursor to the comment's line, or highlights the comment's element in a browser pane. Laura adds no comment.
+- A `comment` row flashes the comment's line in green, or highlights the comment's element in a browser pane. When the line is off screen, Laura puts the line in the middle of the pane. Laura adds no comment.
 - A `focus` row focuses the pane again.
 
 A `ready`, `close`, `say` or `review` row, the `open` row of `laura tail`, a `highlight` row that cleared the highlight, a `diff` row that turned the diff view off and a `focus` row on the shell show nothing again.
@@ -150,7 +150,7 @@ When Laura can't show a command again, Laura changes nothing and shows one of th
 - `⚠ Pane #<n> is an editor pane, which shows no highlight or diff.` when an editor pane shows the file of a `highlight` row of lines or a `diff` row.
 - `⚠ To start Laura's browser again, press Ctrl+R in a browser pane.` when Laura's browser exited.
 
-To open a file that the agent names in the chat, click the file's path in the shell, such as `src/profile.ts:41`. Laura opens the file in a pane, or focuses the pane that shows the file, and puts the cursor on line 41, in the middle of the pane. When line 41 is already on screen, Laura moves only the cursor. In an editor pane, Laura puts the cursor of the file view on line 41. The pane takes the focus, so Laura closes the drawer.
+To open a file that the agent names in the chat, click the file's path in the shell, such as `src/profile.ts:41`. Laura opens the file in a pane, or focuses the pane that shows the file, puts line 41 in the middle of the pane, and flashes the line in green. When line 41 is already on screen, Laura only flashes the line. In an editor pane, Laura shows line 41 in the file view. The pane takes the focus, so Laura closes the drawer.
 
 - Laura underlines a path when you point at it. A path needs a `/` or a `\` and an extension, such as `src/profile.ts`, `src\profile.ts`, `./notes.md` or `app/[slug]/page.tsx`.
 - Laura reads a relative path from the folder Laura started in.
@@ -225,7 +225,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `r` | **–** | Collapses or expands the outlined thread, or every thread when Laura outlines no thread. Laura brings the outlined thread into view when you expand it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
-| `d` | Diff | Shows or hides the inline diff view against git `HEAD`. When the cursor's line is then off screen, Laura puts the line in the middle of the pane. |
+| `d` | Diff | Shows or hides the inline diff view against git `HEAD`. Laura keeps the lines that you see in place. |
 | `h` | **×** on the highlight chip | Clears the agent's highlight. |
 | `p` | Pause \| Resume | Pauses or resumes a tail pane, or a file pane that the agent opened with `--follow`. |
 | `x` | Close | Closes the pane. |
@@ -340,7 +340,7 @@ Laura shows a markdown file as rendered markdown.
 - In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks.
 - Scroll a wide table or code block sideways with the mouse or trackpad.
 - Press `d` to see the changes as source lines.
-- Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane. Laura opens an `http` or `https` link in a new browser tab.
+- Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane and flashes the heading in green. Laura opens an `http` or `https` link in a new browser tab.
 - Laura shows an image that the file references by relative path, such as `![Flow](img/flow.png)`, when the image is below the folder Laura started in, outside hidden folders. For an image by an absolute path or a remote URL, Laura shows only the alt text.
 
 When a link's file or heading doesn't exist, or the link names a folder, Laura shows `⚠ The link target <link> does not exist.`, `⚠ The file <file> has no heading #<heading>.` or `⚠ The link target <link> is a folder.`

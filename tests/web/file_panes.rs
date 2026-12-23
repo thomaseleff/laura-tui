@@ -33,7 +33,7 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
     let frame = pane_frame(&mut rig, &mut ws, 1);
     assert_eq!(
         (frame["cursor"].clone(), frame["recenter"].clone()),
-        (json!(299), json!("line")),
+        (json!(299), json!("link")),
         "{frame}"
     );
     rig.act(
@@ -65,7 +65,7 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
             |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["recenter"] != false),
         )
         .json();
-    assert_eq!(rows["recenter"], "line", "{rows}");
+    assert_eq!(rows["recenter"], "link", "{rows}");
     Ok(())
 }
 
@@ -81,7 +81,7 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
     );
     assert_eq!(acted["ok"], true, "{acted}");
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["line"] == 250);
-    assert_eq!(frame["jump"], true, "{frame}");
+    assert_eq!(frame["jump"], "link", "{frame}");
     assert_eq!(frame["cursor"], Value::Null, "no outline: {frame}");
     // A click on the page moves the cursor, not the view.
     rig.act(

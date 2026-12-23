@@ -14,6 +14,7 @@ use std::time::SystemTime;
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::browser::page_of;
@@ -36,13 +37,19 @@ pub enum Error {
     NothingToHighlight,
 }
 
-/// What the next frame scrolls to, once.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the next frame scrolls to, once. The TUI has a cursor for each kind but `Highlight`, so there
+/// they are one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub(crate) enum Recenter {
     /// A fresh highlight: its lines go to the middle.
     Highlight,
     /// The cursor's line goes to the middle when it is off screen.
     Line,
+    /// `Line` for a link, which the web app also flashes: the line has no outline.
+    Link,
+    /// The diff view turned on or off: the web app keeps the lines that the user sees in place.
+    View,
 }
 
 /// An opened file rendered beside the PTY. State logic lives here, off the render loop, so tests can build one directly.
@@ -361,7 +368,9 @@ impl Panel {
         let cursor = at(self.cursor).filter(|_| self.outlined(commenting));
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         // browser.js centers a new highlight itself.
-        let jump = self.take_recenter() == Some(Recenter::Line);
+        let jump = self
+            .take_recenter()
+            .is_some_and(|r| r != Recenter::Highlight);
         json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight, "jump": jump})
     }
 
@@ -399,7 +408,7 @@ impl Panel {
         if !on {
             if self.diff_view {
                 self.diff_view = false;
-                self.show_cursor();
+                self.show_view();
             }
             return Ok(());
         }
@@ -411,7 +420,7 @@ impl Panel {
         }
         if !self.diff_view {
             self.diff_view = true;
-            self.show_cursor();
+            self.show_view();
         }
         Ok(())
     }
@@ -550,18 +559,25 @@ impl Panel {
         self.cursor = self.source_line_to_row(line);
     }
 
-    /// `set_cursor_line` for a jump (a shell link, a heading link): the next frame centers the
-    /// line once, if it's off screen.
+    /// `set_cursor_line` for a jump (a shell link, a heading link, a History row): the next frame
+    /// centers the line once, if it's off screen, and flashes it in the web app.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
-        self.recenter.set(Some(Recenter::Line));
+        self.recenter.set(Some(Recenter::Link));
     }
 
-    /// The next frame centers the cursor's line once, if it's off screen. A fresh highlight's own
-    /// recenter wins.
+    /// The next frame centers the cursor's line once, if it's off screen. A fresh highlight's or a
+    /// link's own recenter wins.
     pub(crate) fn show_cursor(&self) {
-        if self.recenter.get().is_none() {
+        if matches!(self.recenter.get(), None | Some(Recenter::View)) {
             self.recenter.set(Some(Recenter::Line));
+        }
+    }
+
+    /// The next frame keeps the lines in view, unless it has another place to show.
+    fn show_view(&self) {
+        if self.recenter.get().is_none() {
+            self.recenter.set(Some(Recenter::View));
         }
     }
 

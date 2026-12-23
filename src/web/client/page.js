@@ -133,6 +133,9 @@
       const r = anchor.getBoundingClientRect();
       if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) anchor.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
       else anchor.scrollIntoView({ block: "nearest" });
+      // A link's element has no outline, so it flashes once, as a file pane's line (`.flash` in style.css).
+      const green = { background: "#d6f2e1", easing: "ease-out" };
+      if (e.data.jump === "link") anchor.animate([green, { ...green, offset: .3 }, {}], 2600);
     }
     last = e.data.line;
     // `scroll`: a click on the pane header's highlight chip.

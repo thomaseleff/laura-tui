@@ -213,6 +213,11 @@ pub(super) fn send_browsers(v: &mut View, tab: &Tab) {
     }
 }
 
+/// A scroll request as the browser reads it: its name, or `false`.
+fn recenter_json(r: Option<Recenter>) -> Value {
+    r.map_or(json!(false), |r| json!(r))
+}
+
 /// Send each file-rendered pane's rows that changed since the view last saw them: `rows`, with the
 /// new row count, unless the row count changes and more than half the rows change, else the whole
 /// `pane`. A page sends `page` when its frame changes. `reloaded`
@@ -241,7 +246,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         {
             let highlight = panel.highlight_lines();
             // A `Highlight` needs no flag: the page centers a new highlight itself.
-            let jump = panel.take_recenter() == Some(Recenter::Line);
+            let jump = recenter_json(panel.take_recenter().filter(|r| *r != Recenter::Highlight));
             // `cursor` stays without the focus, so the page keeps its scroll when the focus comes back (#243).
             let line = panel.cursor_line();
             let msg = json!({"t": "page", "id": id, "page": page,
@@ -303,12 +308,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             // ponytail: a gutter-width change (99 to 100 lines) re-pads every row; morph once instead.
             (old.len() == rows.len() || d.len() <= rows.len() / 2).then_some(d)
         });
-        // The browser centers the highlight, or the cursor's line inside its block.
-        let recenter = match recenter {
-            None => json!(false),
-            Some(Recenter::Highlight) => json!("highlight"),
-            Some(Recenter::Line) => json!("line"),
-        };
+        let recenter = recenter_json(recenter);
         let mut msg = match (v.panes.get(&id), diff) {
             (Some((old, old_cursor, _, old_threads)), Some(diff)) => {
                 // The length check too, or a trim alone never reaches the browser.
