@@ -142,6 +142,10 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
                     .unwrap_or(&p.path)
                     .to_string();
             }
+            // A tail pane goes by the title `laura tail` sent, which its spool's name only echoes.
+            if let Some(title) = p.tail_title.as_ref() {
+                return title.clone();
+            }
             Path::new(&p.path)
                 .file_name()
                 .map_or_else(|| p.path.clone(), |n| n.to_string_lossy().into_owned())

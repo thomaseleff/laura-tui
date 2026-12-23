@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use crate::browser;
 use crate::journal::{Event, is_runtime_temp, now_ms};
+use crate::platform;
 use crate::protocol::{PTY_PANE, PaneId, Response};
 
 use super::{Error, Tab};
@@ -59,7 +60,7 @@ impl Row {
             }),
             Entry::Say { html, .. } => json!({"kind": "say", "at": at, "html": html}),
             Entry::Review { path, comments } => json!({
-                "kind": "review", "at": at, "path": file_name(path), "comments": comments,
+                "kind": "review", "at": at, "path": name(path), "comments": comments,
             }),
             Entry::Reply { body } => json!({"kind": "reply", "at": at, "body": body}),
         }
@@ -244,7 +245,7 @@ impl Tab {
         let pane = self
             .showing(&path, PTY_PANE)
             .or_else(|| pane_of(&event).filter(|&p| self.same_site(&path, p)))
-            .ok_or_else(|| Error::Text(NOT_OPEN.replace("{name}", &file_name(&path))))?;
+            .ok_or_else(|| Error::Text(NOT_OPEN.replace("{name}", &name(&path))))?;
         let lines_or_diff = matches!(
             event,
             Event::Highlight { selector: None, .. } | Event::Diff { .. }
@@ -377,7 +378,7 @@ fn verb(event: &Event) -> &'static str {
 /// What the command acted on: the file's name, with its lines, its element, or the state it set.
 fn target(event: &Event, path: Option<&str>) -> String {
     let name = match (path, pane_of(event)) {
-        (Some(p), _) => file_name(p),
+        (Some(p), _) => name(p),
         (None, Some(n)) => format!("pane #{n}"),
         (None, None) => String::new(),
     };
@@ -406,6 +407,19 @@ fn lines(start: Option<u32>, end: Option<u32>) -> String {
     } else {
         format!("L{s}")
     }
+}
+
+/// What a row calls the file its command acted on: a `laura tail`'s title where Laura can prove the
+/// path is its own spool, so a tail's rows read its title, else the file's name. A row has no `tail`
+/// mark, so it proves the spool by its place: a tail whose client spooled outside the runtime dir
+/// keeps its filename here while its pane reads the title (#396).
+fn name(path: &str) -> String {
+    if is_runtime_temp(path)
+        && let Some(title) = platform::spool_title(path)
+    {
+        return title;
+    }
+    file_name(path)
 }
 
 /// A file's name, or a URL as it is.

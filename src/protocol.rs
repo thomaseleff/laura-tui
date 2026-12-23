@@ -76,6 +76,11 @@ pub enum Message {
         /// Opened by `laura tail`: the pane can pause and shows the log icon.
         #[serde(default)]
         tail: bool,
+        /// The tail's title, which the pane's header and border show in place of the spool's name.
+        /// Only `laura tail` sets it: a client that marks an ordinary file a tail shows that file's
+        /// name, since a path's shape cannot prove Laura wrote the file it names.
+        #[serde(default)]
+        tail_title: Option<String>,
         /// Report the would-be layout without committing.
         #[serde(default)]
         dry_run: bool,

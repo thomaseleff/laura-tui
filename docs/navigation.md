@@ -121,7 +121,7 @@ To flip the drawer, press `Ctrl+.`, or click **History** or **Shell** in the dra
 The History lists what the agent did through Laura in its session, one row for each event, with its time:
 
 - `ready`, with the session label, when the agent starts the session. The History keeps the rows of the commands that the agent ran before its first `ready`. When the agent then starts another session with `laura ready --session`, or the user clears the agent's context, Laura starts an empty History.
-- One row for each `laura` command that the agent ran: `open`, `close`, `focus`, `highlight`, `diff` and `comment`, with the file and its lines or its element. `laura open --highlight` gives an `open` row and a `highlight` row. A command that returned an error, `laura layout` and `laura feedback` give no row.
+- One row for each `laura` command that the agent ran: `open`, `close`, `focus`, `highlight`, `diff` and `comment`, with the file and its lines or its element. `laura open --highlight` gives an `open` row and a `highlight` row. A command that returned an error, `laura layout` and `laura feedback` give no row. A row of a `laura tail` pane names the tail by its title, such as `build`, and so do the `comment` rows and the `review` rows on that pane; a tail with no title shows `tail`. A row shows the spool's name where the tail spooled outside Laura's runtime dir, and its pane still shows the title.
 - `say`, with each text that the agent sends with [`laura say`](cli.md#commands). Laura shows the text as markdown. Click a file path in the text, such as `src/profile.ts:41`, to open the file, as in the shell. Click a link to a file, such as `[the CLI](docs/cli.md#commands)`, to open the file at the link's heading. Laura reads the link's path from the folder Laura started in.
 - `review`, with the file and its count of threads, for each inline review that you submit.
 - `reply`, with your text, for each reply that you submit in the shell button's Reply field.
@@ -276,7 +276,7 @@ To delete your comment, press `c` on its line, clear the text, and press `Enter`
 
 ## Pane header
 
-The pane header shows the pane's id, the file's name and, when the file has changes, the lines added and removed, such as `+3 −1`. A dot before the name is the unseen marker: the pane changed while you worked in another pane.
+The pane header shows the pane's id, the file's name and, when the file has changes, the lines added and removed, such as `+3 −1`. A dot before the name is the unseen marker: the pane changed while you worked in another pane. A tail pane's header shows the tail's title, which the agent gave with `laura tail --title`, rather than the name of the file the output is spooled to.
 
 | Chip | What it means |
 |---|---|

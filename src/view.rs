@@ -30,11 +30,16 @@ pub const WARN: Color = Color::Rgb(235, 203, 139);
 /// gutter itself marks which rows the spotlight is on — regardless of the row's content.
 const HL_NUMBER: Color = Color::Rgb(216, 222, 233);
 
-/// A file pane's border title: `#id path`, its lines added and removed vs HEAD, `● unsaved` while
-/// an editor pane's Neovim has unsaved edits, then ` · editor`/` · file` on an editor pane,
-/// ` · paused` and the thread count.
+/// A pane's border title: `#id` and its name — a tail pane's `--title`, else a file pane's
+/// path — its lines added and removed vs HEAD, `● unsaved` while an editor pane's Neovim has
+/// unsaved edits, then ` · editor`/` · file` on an editor pane, ` · paused` and the thread
+/// count.
 pub fn pane_title(id: PaneId, panel: &Panel, editor: Option<&Nvim>) -> Line<'static> {
-    let mut spans = vec![Span::raw(format!("#{id} {}", display_path(&panel.path)))];
+    let shown = panel
+        .tail_title
+        .clone()
+        .unwrap_or_else(|| display_path(&panel.path));
+    let mut spans = vec![Span::raw(format!("#{id} {shown}"))];
     let (added, removed) = panel.diff_stat;
     if added > 0 {
         spans.push(Span::styled(
