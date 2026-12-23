@@ -11,7 +11,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 | Keystroke | What Laura does |
 |---|---|
-| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a workspace: see [Switch workspaces](#switch-workspaces). |
+| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). While the shell is a pane, Laura moves the focus to the shell, and back to the pane that you used last. |
 | `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
@@ -23,6 +23,16 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 - Click a pane to focus it, and click a line in a file pane to move the cursor to it.
 - Drag to select text. Laura copies the selection when you release the button, without the line-number gutter.
 - Each row of the pane selector shows the pane's state, such as **New**, **Frozen**, **Unsaved** or `N unsubmitted`.
+
+### Open a file from the pane selector
+
+The pane selector finds a file in the folder that Laura started in, also a file that no pane shows. To open the file:
+
+1. Press `Ctrl+P`.
+2. Type part of the file's path, such as `navig` for `docs/navigation.md`. Laura lists the panes first, then the files under **Files**.
+3. Select the file with `↑` and `↓`, and press `Enter`. Laura opens the file in a new pane, as `laura open` does.
+
+In a git repository, Laura lists the files that git tracks or would add, without the files that `.gitignore` names. When git lists no file, for example in a folder that the repository's `.gitignore` names, Laura lists the files as in another folder. In another folder, Laura lists every file, without the hidden files and folders, whose names start with `.`. Laura lists only the files on disk: no folder, and no file that you deleted. Laura lists no file until you type, and lists no file that a pane shows already: the pane's row finds it. The pane selector shows at most 50 files: type more of the path to find another file.
 
 The browser keeps some keystrokes, so Laura never receives them. On Windows and Linux, the browser keeps `Ctrl+W`, `Ctrl+T`, `Ctrl+N` and `Ctrl+Tab`. On macOS, the browser keeps only `Ctrl+Tab`.
 
@@ -54,27 +64,29 @@ When the agent says something with `laura say` while the shell has the focus, La
 
 Over the start canvas, the drawer shows at least 18 rows of the shell, so the agent's start screen fits, and at most 54% of the workspace. When you set a height, Laura uses your height. After the first pane opens, the drawer goes back to your height, or to 54%. When you change the drawer's height over the start canvas, the start canvas stays where it is, and the drawer covers more or less of it. Laura makes the project at a glance as tall as the room above the drawer at its least height. The drawer covers the lower part of the cards until you drag the drawer's grip down. On a narrow window, Laura stacks the cards, and you scroll the start canvas to see all of them. When you show the shell as a pane, Laura stacks the cards beside the shell, as tall as the shell. The README gets half of that height, and the other two cards share the rest.
 
-The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button also shows the agent's latest `laura say`, until you write to the shell. After you write to the shell, the shell button shows only the shell's name until the agent's next say.
+The shell button in the middle of the bottom line shows the shell's name. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button also shows the agent's latest `laura say`, until you send a message to the agent: press `Enter` in the shell, submit an inline review, or reply to the say. When you type or paste into the shell, or press `Alt+Enter` for a new line, the shell button keeps the say. After you send a message, the shell button shows only the shell's name until the agent's next say. A new session of the agent, such as after a context clear, also ends the say.
 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
-- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, and no say shows, the shell button reads `<agent> Working…`.
+- While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button reads `<agent> Working…`, also beside a say. Laura darkens the letters of `Working…` one after another, with a short pause after each wave. With reduced motion set in your system, the letters stay still.
 - While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
-- While a permission prompt or a question waits and the shell button shows a say, the say stays. The top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell.
+- While a permission prompt or a question waits and the shell button shows a say, the say stays, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell. An `Enter` that answers the prompt keeps the say.
 - While the agent waits at its prompt, the dot rests.
 - After you answer a prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints.
 
 Without the hooks, the dot pulses while the shell prints, and the shell button never reads `Working…`.
 
+While the shell button shows a say and the shell waits for you, the top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber. The shell waits when a permission prompt or a question waits, as the hooks tell Laura. When the hooks don't tell Laura the agent's turn, for example without the hooks, the shell waits when it rings the bell or sends a notification. With the hooks, a bell at the end of the agent's turn doesn't change the say's card.
+
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 
 - To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and opens the drawer on the shell, or shows the shell while the shell is a pane, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
-- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
+- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat, keeps the focus on the pane, and leaves the drawer closed. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. With the hooks, the Reply field names `Ctrl+Enter` **Quiet send**. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
 - To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
 - In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
 - When you click anywhere but the say's card, or type outside the Reply field, Laura folds the say to one line, cut with `…`. A folded say has no Reply field.
 - To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the say's card, type, or press `Esc`. While the drawer is minimized and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the drawer. Laura doesn't send that `Esc` to the shell.
-- Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last wrote to the shell, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
+- Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last sent a message, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
 
 To open the drawer, do one of these:
 
@@ -100,7 +112,7 @@ When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell do
 
 The drawer shows the History or the shell. The drawer shows the shell until you flip it, and keeps the view that you left it on. A say or a wait doesn't flip the drawer.
 
-While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you write to the shell, the drawer keeps the view that you left it on again. While the shell is a pane, Laura shows the shell, not the History, when you go to the shell with ``Ctrl+` ``, the shell button, `Ctrl+.` or `Enter` in the Reply field.
+While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you send a message to the agent, the drawer keeps the view that you left it on again. While the shell is a pane, Laura shows the shell, not the History, when you go to the shell with ``Ctrl+` ``, the shell button, `Ctrl+.` or `Enter` in the Reply field.
 
 When you show the shell as a pane, the pane keeps the view that you left it on.
 
@@ -108,7 +120,7 @@ To flip the drawer, press `Ctrl+.`, or click **History** or **Shell** in the dra
 
 The History lists what the agent did through Laura in its session, one row for each event, with its time:
 
-- `ready`, with the session label, when the agent starts the session. The History keeps the rows of the commands that the agent ran before its first `ready`. When the agent then starts another session with `laura ready --session`, Laura starts an empty History.
+- `ready`, with the session label, when the agent starts the session. The History keeps the rows of the commands that the agent ran before its first `ready`. When the agent then starts another session with `laura ready --session`, or the user clears the agent's context, Laura starts an empty History.
 - One row for each `laura` command that the agent ran: `open`, `close`, `focus`, `highlight`, `diff` and `comment`, with the file and its lines or its element. `laura open --highlight` gives an `open` row and a `highlight` row. A command that returned an error, `laura layout` and `laura feedback` give no row.
 - `say`, with each text that the agent sends with [`laura say`](cli.md#commands). Laura shows the text as markdown. Click a file path in the text, such as `src/profile.ts:41`, to open the file, as in the shell. Click a link to a file, such as `[the CLI](docs/cli.md#commands)`, to open the file at the link's heading. Laura reads the link's path from the folder Laura started in.
 - `review`, with the file and its count of threads, for each inline review that you submit.
@@ -188,7 +200,7 @@ While another workspace waits for you, the workspace switcher shows an amber dot
 - To close the list, press `Esc` or click outside the list.
 - While a comment box is open, the browser asks before it leaves the workspace, so you do not lose the comment.
 
-The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes** and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
+The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
 
 What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
@@ -199,6 +211,8 @@ What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
 While the Laura server runs, select the Laura logo at the left of the top bar to open the Laura server's page. `Ctrl`+click, `Cmd`+click and a middle click open the page in a new browser tab.
 
+When the Laura server's page shows the workspace, the top bar shows no Laura logo, and the workspace switcher shows the session label and the folder with no ▾, no list and no amber dot. The page's [rail and side nav](workspace.md#open-a-running-workspace) show the other workspaces and their waits, and a click on a row in the side nav shows that workspace. Press `Tab` to reach the buttons of the rail and the side nav. Press `Esc` to hide the side nav that **Workspaces** showed over the page. The browser tab shows the session label of the workspace, and the amber dot on its icon while the agent waits. From the keyboard, press `Ctrl+P` to find another workspace: `Enter` shows that workspace on the Laura server's page, and **New workspace…** shows the page's list, with the focus in **Folder**. `Ctrl+Enter` still opens the workspace in a new browser tab. See [Open a running workspace](workspace.md#open-a-running-workspace).
+
 ## In a focused pane
 
 | Keystroke | Button | What Laura does |
@@ -208,7 +222,7 @@ While the Laura server runs, select the Laura logo at the left of the top bar to
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
-| `Shift+S` | **Submit review** | Opens the review body, then submits the inline review into the chat. |
+| `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
 | `d` | Diff | Shows or hides the inline diff view against git `HEAD`. |
 | `h` | **×** on the highlight chip | Clears the agent's highlight. |
@@ -254,7 +268,7 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 | Keystroke | What Laura does |
 |---|---|
 | `Enter` | Adds the comment, saves the edit, or submits the review body. After Laura submits the inline review, Laura focuses the shell and opens the drawer. |
-| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. In the review body, submits the inline review. Laura keeps the focus on the pane, so you keep looking at the pane while the agent reads the inline review. Without the `laura` plugin's hooks, Laura focuses the shell and opens the drawer, as for `Enter`. |
+| `Ctrl+Enter` | In the web app, adds the comment and submits its thread at once, as an inline review with that one thread. The pane keeps its other threads. In the review body, submits the inline review. Laura keeps the focus on the pane, so you keep looking at the pane while the agent reads the inline review. The comment box and the review body name `Ctrl+Enter` **quiet submit** left of their buttons. Without the `laura` plugin's hooks, Laura focuses the shell and opens the drawer, as for `Enter`: the comment box names `Ctrl+Enter` **submit now**, and the review body doesn't name `Ctrl+Enter`. |
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 

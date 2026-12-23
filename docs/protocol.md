@@ -460,7 +460,7 @@ Mark the workspace as hosting an agent, which enables commenting and submitting 
 
 `journal` is the path to the session's journal. `experimental` lists the experimental features enabled in the workspace (`editor`: editor panes; see the [CLI reference](cli.md#experimental-features)), and is empty when none are enabled. `web_app` is `true` when the user uses the web app, and `false` in the TUI. `browser_url` is the shell's `LAURA_BROWSER_URL`, where the agent's browser tools connect to Laura's browser (see [Work on a page with the agent](workspace.md#work-on-a-page-with-the-agent)). `browser_url` is set only when the web app runs and Laura found Chrome or Edge, and is `null` otherwise. `layout` is the same report that [`layout`](#layout) returns. `layout` is `null` when the running Laura is older than the `laura` CLI and doesn't send the field.
 
-A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal.
+A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal. After a context clear, Laura starts the new chat's session itself (see [`hook`](#hook)). The new chat's `ready` with that `session` keeps the journal and the History, as for any `ready` with the same `session`.
 
 ### `say`
 
@@ -512,6 +512,10 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dd>The hook's <code>hook_event_name</code>, such as <code>PermissionRequest</code>.</dd>
 <dt><code>session</code> · string | null · <em>default: <code>null</code></em></dt>
 <dd>The hook's <code>session_id</code>.</dd>
+<dt><code>source</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>The hook's <code>source</code>: for <code>SessionStart</code>, why Claude Code started the session, such as <code>clear</code>.</dd>
+<dt><code>reason</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>The hook's <code>reason</code>: for <code>SessionEnd</code>, why the session ended, such as <code>clear</code>.</dd>
 <dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
 <dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
 </dl>
@@ -529,7 +533,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 }
 </pre>
 
-<strong>Response</strong> · <code>ok</code>
+<strong>Response</strong> · <code>ok</code>, or <code>ready</code> (as for <a href="#ready"><code>ready</code></a>) when Laura starts the new chat's session after a context clear
 <pre>
 {
   "type": "ok"
@@ -540,7 +544,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 </tr>
 </table>
 
-Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only when `session` matches the `session` of the latest [`ready`](#ready), so a `claude` that the agent runs in the shell doesn't change the turn. Laura journals no event for a `hook`.
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn. Laura journals no event for a `hook`.
 
 | `event` | The agent's turn |
 |---|---|
@@ -548,6 +552,7 @@ Laura keeps the agent's turn from the hooks, and uses the turn only for what the
 | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `ElicitationResult` | works |
 | `Stop` | waits at its prompt |
 | `SessionEnd` | Laura can't tell: the agent CLI ended |
+| `SessionStart` with `source` `clear` | Laura can't tell until the next hook: Laura starts the new chat's session |
 
 While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
 
@@ -559,6 +564,16 @@ Laura ignores any other `event`. No hook comes after the user answers a prompt w
 - `Enter`, a digit or `Ctrl+C` at a prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
 
 A `ready` with a new `session` also makes the turn unknown until the next hook.
+
+After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. While the agent's chat runs, Laura then starts the new chat's session:
+
+- Laura does what a `ready` with the new `session`, the old chat's agent name and the workspace's session label does: Laura starts a new journal and an empty History with its `ready` row, and the turn is unknown until the next hook.
+- Laura takes the hooks of the new chat, and ignores the hooks of the old chat.
+- Laura answers with `ready` for the new chat, and `laura hook` prints a paragraph that tells the new chat that it runs in Laura, then the JSON that `laura ready` prints for the new chat.
+- The old chat's `SessionEnd` can come before or after the new chat's `SessionStart`. Before it, `SessionEnd` makes the turn unknown until the next hook. After it, Laura ignores the old chat's `SessionEnd`.
+- A `SessionStart` with another `source`, such as `startup`, `resume` or `compact`, changes nothing.
+
+After the agent's `SessionEnd` with another `reason`, such as when the agent CLI exits, a clear in another chat changes nothing. Laura starts a session on a clear again after the next hook from the agent's chat, such as when the user resumes the agent's chat, or after the next `ready`.
 
 ### `update`
 

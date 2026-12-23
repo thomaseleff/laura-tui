@@ -3,20 +3,52 @@
 
 import { $, draft, layout, on, ui } from "./state.js";
 import { followFocus } from "./panes.js";
-import { paintHint } from "./bottom.js";
+import { paintHint, visit } from "./bottom.js";
 import { paintSelector } from "./selector.js";
 import { connect, server, spaces, strings } from "./main.js";
 
 // Set by a switch to another workspace, which skips the leave question.
 export let leaving = false;
 
+// In a frame on the Laura server's page, which adds `framed` to the URL: the page's rail and side
+// nav show the other workspaces and their waits, so the top bar has no logo, no menu and no dot.
+export const framed = new URLSearchParams(location.search).has("framed");
+
+// The Laura server's page, the one origin a frame posts to and trusts: `frame-ancestors`
+// (`serve::origins`) lets only that page frame the web app. `server` is always the 127.0.0.1 URL.
+// shortcut: a browser without ancestorOrigins (Firefox before 148) posts to 127.0.0.1 only; upgrade if a user frames at localhost there.
+const pageOrigin = () => location.ancestorOrigins?.[0] ?? new URL(server).origin;
+
+// Whether the user sees this workspace: in a frame, the Laura server's page tells, and a frame that
+// the page builds is the shown one.
+export let shown = true;
+
+addEventListener("message", e => {
+  if (e.source !== parent || !server || e.origin !== pageOrigin()) return;
+  if (typeof e.data?.shown !== "boolean" || e.data.shown === shown) return;
+  shown = e.data.shown;
+  if (!shown) return;
+  // Back to a kept frame: the view back from the tab that took it (#359), or a visit, as for a
+  // browser tab that shows again. Only a change to shown: a frame that stays shown leaves the
+  // view to the other tab. **Use this tab** shows when a newer view, in another tab, took this
+  // workspace.
+  if (!$("overlay").hidden && !$("continue").hidden) useThisTab();
+  else {
+    visit();
+    // A hidden frame lost its inner focus, so the page's focus on the iframe reaches nothing (#369).
+    followFocus(true);
+  }
+});
+
 // Load another workspace, or the Laura server's page, in this tab; `tab` opens a new tab. The
 // workspace that the user leaves keeps running. The browser asks before it leaves only while a
 // comment box is open, so the comment is not lost. `<base target="_blank">` would open a new tab.
+// In a frame, the Laura server's page shows the workspace, or its list for its own URL.
 export function go(url, tab) {
   // The user leaves for another workspace.
   if (ui.press) ui.press.acted = true;
   if (tab) return window.open(url, "_blank");
+  if (framed && server) return parent.postMessage({ open: url }, pageOrigin());
   leaving = !draft();
   location.assign(url);
 }
@@ -42,11 +74,13 @@ fetch(plainIcon).then(r => r.text()).then(svg => {
 }).catch(() => {});  // without the badged icon, the tab keeps the plain icon
 
 // The browser tab: the session label, or the folder name before the agent sets one, and the
-// badged icon while the agent waits for the user.
+// badged icon while the agent waits for the user. In a frame, the Laura server's page owns the
+// browser tab, and shows these for the workspace that it shows.
 export function paintTitle() {
   document.title = `Laura · ${$("wlabel").textContent}`;
-  const href = layout?.waiting && waitIcon || plainIcon;
+  const href = layout?.status === "waiting" && waitIcon || plainIcon;
   if (icon.href !== href) icon.href = href;  // the same href again makes the browser fetch the icon again
+  if (framed && server) parent.postMessage({ title: document.title, icon: href }, pageOrigin());
 }
 
 // The workspace switcher: the session label and the folder, or the folder name in grey before the
@@ -57,9 +91,9 @@ export function paintSwitcher() {
   paintTitle();
   $("wlabel").classList.toggle("fallback", !title);
   $("wroot").textContent = title ? root : "";
-  const menu = spaces.length > 1 || !!server;
+  const menu = !framed && (spaces.length > 1 || !!server);
   $("caret").hidden = $("wsw").disabled = !menu;
-  $("wwait").hidden = !spaces.some(w => !w.current && w.waiting);
+  $("wwait").hidden = framed || !spaces.some(w => !w.current && w.status === "waiting");
   if (menu) $("wsw").dataset.tip = "Switch workspace";
   else delete $("wsw").dataset.tip;
   // With a Laura server, the brand opens its page; with no `href`, the brand is plain text.
@@ -74,8 +108,10 @@ export function paintSwitcher() {
   }
   if (!menu) closeMenu();
   else if (!$("menu").hidden) paintMenu();
-  if (on("selector")) paintSelector();
+  if (on("selector")) paintSelector(true);
 }
+
+$("brand").hidden = framed;
 
 // A middle click opens a new tab through the `href`.
 $("brand").onclick = e => {
@@ -96,7 +132,7 @@ function paintMenu() {
   const rows = spaces.map(w => {
     const mi = div(`mi${w.current ? " cur" : ""}${w.url === on ? " on" : ""}`);
     mi.setAttribute("role", "menuitem");
-    const wait = w.waiting && !w.current;
+    const wait = w.status === "waiting" && !w.current;
     mi.innerHTML = `<span class="wdot${wait ? " w" : ""}"></span><div class="mt"><div class="wl"></div><div class="p"></div></div>`
       + (wait ? '<span class="wait">Waiting for you</span>' : "")
       + (w.current ? '<span class="chk" aria-label="This workspace">✓</span>' : '<button class="nt" aria-label="Open in a new tab" data-tip="Open in a new tab">↗</button>');
@@ -164,9 +200,11 @@ export function showOverlay(text, button) {
   document.activeElement?.blur();
 }
 
-$("continue").addEventListener("click", () => {
+function useThisTab() {
   $("overlay").hidden = true;
   connect();
-});
+}
+
+$("continue").addEventListener("click", useThisTab);
 
 $("showws").addEventListener("click", () => go(server));

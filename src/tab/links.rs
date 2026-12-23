@@ -90,7 +90,13 @@ impl Tab {
         let msg = serde_json::from_value(json!({"type": "open", "path": file, "diff": diff}))
             .expect("a path-only open always parses");
         match self.open(msg, self.area) {
-            Ok(Response::Opened { pane, .. }) => Ok(pane),
+            Ok(Response::Opened { pane, .. }) => {
+                // The user's open: a close of the overlay in the same turn sees the new focus (`seen_if_shell`).
+                if let Some(id) = self.pending_focus.take() {
+                    self.focus = id;
+                }
+                Ok(pane)
+            }
             Ok(Response::Error { message }) => Err(message),
             // The user clicked a link and set no --ratio: the agent's split text doesn't help.
             Err(Error::SplitTooSmall) => Err(NO_ROOM.into()),

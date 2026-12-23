@@ -1,6 +1,7 @@
 //! The Laura server (#94): `laura --serve` lists the running workspaces at one fixed address and
-//! starts new ones. The Laura server owns no workspace and forwards no frames: each workspace
-//! keeps its own port and token, and the Laura server's page links to it.
+//! starts new ones. The Laura server owns no workspace and forwards none of a workspace's
+//! traffic: each workspace keeps its own port and token. The Laura server's page shows each
+//! workspace in a frame beside the rail, and `GET /events` pushes the list to the page.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -57,6 +58,19 @@ pub(crate) fn running() -> Option<String> {
     server_version(port).map(|_| url(port, &token))
 }
 
+/// The Laura server's origins, space-separated, when a Laura server runs: the one list of pages
+/// besides a workspace's own that may frame the workspace, at each of `http::PAGE_HOSTS`. The
+/// framed web app trusts its parent because only these pages can frame it. Read at each load, so a
+/// workspace that started before the Laura server can be framed too.
+pub(crate) fn origins() -> Option<String> {
+    let (port, _) = state()?;
+    server_version(port).map(|_| {
+        http::PAGE_HOSTS
+            .map(|h| format!("http://{h}:{port}"))
+            .join(" ")
+    })
+}
+
 /// The version of the Laura server on `port`, or `None` when no Laura server answers there: each
 /// response of one has the version.
 /// shortcut: a program that copies the header passes, sign the answer if this matters.
@@ -65,7 +79,8 @@ fn server_version(port: u16) -> Option<String> {
     let mut s = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), wait).ok()?;
     let _ = s.set_read_timeout(Some(wait));
     let _ = s.set_write_timeout(Some(wait));
-    s.write_all(b"GET /serve.js HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    // A workspace's web app on the port keeps a connection open unless the request asks to close.
+    s.write_all(b"GET /serve.js HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
         .ok()?;
     // A timeout keeps the bytes read so far.
     let mut head = vec![];
@@ -200,7 +215,7 @@ fn serve(port: u16, open: bool) -> Result<()> {
 
 /// Serve each connection on `listener` until the Laura server stops.
 fn accept(listener: &std::net::TcpListener, server: &std::sync::Arc<Server>) {
-    for stream in listener.incoming().filter_map(crate::log::accepted) {
+    for stream in listener.incoming().filter_map(crate::log::accepted_http) {
         let server = server.clone();
         // A thread per connection: a socket that sends nothing can't block the rest.
         crate::log::spawn("serve-http", move || {
@@ -232,19 +247,18 @@ fn quit(port: u16, token: &str) -> Result<()> {
     Ok(())
 }
 
-/// One response. Every response carries the version, and none carries
+/// One response with the policy `csp`. Every response carries the version, and none carries
 /// `Access-Control-Allow-Origin`: no other site's page reads a response.
-fn reply(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8], extra: &str) -> Result<()> {
+fn reply(stream: &mut TcpStream, status: &str, mime: &str, body: &[u8], csp: &str) -> Result<()> {
     tracing::debug!(status, bytes = body.len(), "reply");
     write!(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
          X-Laura-Version: {VERSION}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: {}\r\n\
-         Content-Security-Policy: {}\r\n{extra}Connection: close\r\n\r\n",
+         Content-Security-Policy: {csp}\r\nConnection: close\r\n\r\n",
         body.len(),
         http::REFERRER_POLICY,
-        http::CSP,
     )?;
     stream.write_all(body)?;
     Ok(())
@@ -256,7 +270,7 @@ fn text(stream: &mut TcpStream, status: &str, body: &str) -> Result<()> {
         status,
         "text/plain; charset=utf-8",
         body.as_bytes(),
-        "",
+        &http::CSP,
     )
 }
 
@@ -266,7 +280,7 @@ fn json_reply(stream: &mut TcpStream, v: &Value) -> Result<()> {
         "200 OK",
         "application/json",
         v.to_string().as_bytes(),
-        "",
+        &http::CSP,
     )
 }
 
@@ -308,9 +322,14 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
     let page = "text/html; charset=utf-8";
     let path = req.path.as_str();
     match (req.method.as_str(), path) {
-        // The page holds no workspace: it asks `/workspaces`, and shows how to start Laura on 401.
-        ("GET", "/") => reply(&mut stream, "200 OK", page, PAGE, ""),
-        ("GET", "/serve.js") => reply(&mut stream, "200 OK", "text/javascript", SCRIPT, ""),
+        // The page holds no workspace: it asks `/workspaces` and listens to `/events`, and shows how
+        // to start Laura on 401.
+        // The page shows a workspace in a frame: any workspace's port.
+        ("GET", "/") => {
+            let csp = http::csp("http://127.0.0.1:*", "'none'");
+            reply(&mut stream, "200 OK", page, PAGE, &csp)
+        }
+        ("GET", "/serve.js") => reply(&mut stream, "200 OK", "text/javascript", SCRIPT, &http::CSP),
         (
             "GET",
             "/style.css"
@@ -319,10 +338,11 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
             | "/fonts/Inter.woff2"
             | "/fonts/JetBrainsMono.woff2",
         ) => asset(&mut stream, path),
+        ("GET", "/events") => events(stream, &req, s),
         ("GET" | "POST", "/workspaces" | "/dirs" | "/new" | "/quit") if !authed => {
             text(&mut stream, "401 Unauthorized", "")
         }
-        ("GET", "/workspaces") => workspaces(&mut stream),
+        ("GET", "/workspaces") => json_reply(&mut stream, &listed()),
         ("GET", "/dirs") => list_dirs(&mut stream, &req),
         // A second check: only the Laura server's own page starts or stops a process.
         ("POST", "/new" | "/quit") if !http::our_origin(header(&req.head, "Origin"), s.port) => {
@@ -362,19 +382,59 @@ fn read_req(stream: &mut TcpStream) -> Result<Option<Req>> {
 /// One of the web app's files that the Laura server's page shares.
 fn asset(stream: &mut TcpStream, path: &str) -> Result<()> {
     match web::ASSETS.iter().find(|(p, ..)| *p == path) {
-        Some((_, mime, body)) => reply(stream, "200 OK", mime, body, ""),
+        Some((_, mime, body)) => reply(stream, "200 OK", mime, body, &http::CSP),
         None => text(stream, "404 Not Found", ""),
     }
 }
 
 /// The running workspaces, each with its folder as the page shows it.
-fn workspaces(stream: &mut TcpStream) -> Result<()> {
+fn listed() -> Value {
     let mut list = live();
     for w in &mut list {
         let shown = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
         w["path"] = std::mem::replace(&mut w["root"], shown.into());
     }
-    json_reply(stream, &Value::Array(list))
+    Value::Array(list)
+}
+
+/// How often `/events` reads the records, as `WebServer::watch` does.
+const EVENTS_TICK: Duration = Duration::from_secs(2);
+
+/// The list, pushed to the page each time it changes (server-sent events), until the page goes.
+/// `EventSource` sends no header, so the key comes in the query, as a workspace's view takes it.
+fn events(mut stream: TcpStream, req: &Req, s: &Server) -> Result<()> {
+    let key = req.param("t").and_then(http::pct_decode);
+    if !key.is_some_and(|k| http::same(k.as_bytes(), s.token.as_bytes())) {
+        return text(&mut stream, "401 Unauthorized", "");
+    }
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+         X-Laura-Version: {VERSION}\r\nCache-Control: no-store\r\n\
+         X-Content-Type-Options: nosniff\r\nReferrer-Policy: {}\r\n\
+         Content-Security-Policy: {}\r\n\r\n",
+        http::REFERRER_POLICY,
+        *http::CSP,
+    )?;
+    tracing::debug!("the page's events opened");
+    let mut last = String::new();
+    loop {
+        let list = listed().to_string();
+        // A comment line when nothing changed: the write after a page closes fails, so the thread
+        // ends within two ticks.
+        let sent = if list == last {
+            stream.write_all(b":\n\n")
+        } else {
+            tracing::trace!(bytes = list.len(), "sent the list");
+            write!(stream, "data: {list}\n\n")
+        };
+        if let Err(e) = sent {
+            tracing::debug!(error = %e, "the page's events closed");
+            return Ok(());
+        }
+        last = list;
+        std::thread::sleep(EVENTS_TICK);
+    }
 }
 
 /// The folders below the typed `path`, for the page's folder field.
@@ -624,13 +684,17 @@ pub fn live() -> Vec<Value> {
     }
     for path in records {
         // A record that a workspace is writing right now doesn't parse yet: skip it this time.
-        let Some(v) = std::fs::read(&path)
+        let Some(mut v) = std::fs::read(&path)
             .ok()
             .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         else {
             continue;
         };
         if v["url"].as_str().and_then(url_port).is_some_and(answers) {
+            // A record from an older Laura has `waiting` in place of `status`.
+            if v["status"].is_null() && v["waiting"] == true {
+                v["status"] = "waiting".into();
+            }
             out.push(v);
         } else {
             let _ = std::fs::remove_file(&path);

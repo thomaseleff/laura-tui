@@ -1,8 +1,8 @@
 //! Laura's log (#313): with `LAURA_LOG` set, Laura writes its events at each socket and process
 //! boundary to `laura-<pid>.log`, in `LAURA_LOG_DIR` or else in Laura's folder's `logs`. Laura
 //! never writes the log to stderr, so the TUI's screen and the CLI's output stay as they are. With
-//! no `LAURA_LOG`, Laura logs nothing and creates no folder. `docs/cli.md#logs` says what each
-//! level holds.
+//! no `LAURA_LOG`, Laura logs nothing and creates no folder. `laura hook` writes its file only when
+//! `LAURA_LOG` names `laura::hook`. `docs/cli.md#logs` says what each level holds.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -19,12 +19,16 @@ pub(crate) fn dir() -> Option<PathBuf> {
     Some(dir.map_or_else(|| crate::platform::data_dir().join("logs"), PathBuf::from))
 }
 
-/// Start Laura's log, when `LAURA_LOG` is set. A log that Laura can't start prints one line on
-/// stderr, and Laura goes on.
-pub fn init() {
+/// Start Laura's log, when `LAURA_LOG` is set and, with `only`, names that target. A log that
+/// Laura can't start prints one line on stderr, and Laura goes on.
+pub fn init(only: Option<&str>) {
     let Some(dir) = dir() else {
         return;
     };
+    // Before `filter`, so a process that stays quiet prints no line for a bad filter either.
+    if only.is_some_and(|t| !names(&std::env::var("LAURA_LOG").unwrap_or_default(), t)) {
+        return;
+    }
     if let Err(e) = start(&dir) {
         eprintln!("laura: no log in {}: {e:#}", dir.display());
     }
@@ -42,13 +46,26 @@ where
         .expect("the OS starts a thread, as std::thread::spawn expects")
 }
 
-/// A listener's accepted connection; each accept leaves an event, named by the listener's thread
-/// (`main` for the Laura server, its process's only listener), and an accept error leaves one and
-/// `None`.
+/// The tab socket's accepted connection; each accept leaves an event, named by the listener's
+/// thread, and an accept error leaves one and `None`. The tab socket's reader can wait on a client
+/// with no limit, so its accept is at `debug`.
 pub(crate) fn accepted<S>(r: std::io::Result<S>) -> Option<S> {
     r.inspect(|_| tracing::debug!("accepted a connection"))
-        .inspect_err(|e| tracing::warn!(error = %e, "accept failed"))
+        .inspect_err(accept_failed)
         .ok()
+}
+
+/// An HTTP listener's accepted connection, as `accepted` (`main` for the Laura server, its
+/// process's only listener) but at `trace`: `http::peek_head` writes the connection's `debug` line
+/// within 5 s, so a port check (`http::answers`) writes none.
+pub(crate) fn accepted_http<S>(r: std::io::Result<S>) -> Option<S> {
+    r.inspect(|_| tracing::trace!("accepted a connection"))
+        .inspect_err(accept_failed)
+        .ok()
+}
+
+fn accept_failed(e: &std::io::Error) {
+    tracing::warn!(error = %e, "accept failed");
 }
 
 /// How long Laura keeps its log files, so the log folder doesn't grow without a limit.
@@ -92,6 +109,25 @@ fn filter(value: &str) -> Result<EnvFilter> {
         }
     }
     Ok(EnvFilter::try_new(value)?)
+}
+
+/// Whether `value` turns on `target`: the last directive whose target is `target` exactly decides,
+/// as in `EnvFilter`, and its level is one that `tracing` reads and isn't off (`off`, `OFF`, `0`).
+/// A directive with a span (`[…]`) doesn't count, as `target` has events outside any span. A bare
+/// target reads as on, as `EnvFilter` takes it at every level.
+fn names(value: &str, target: &str) -> bool {
+    use tracing::level_filters::LevelFilter;
+    value
+        .split(',')
+        .map(str::trim)
+        .filter(|d| !d.contains('['))
+        .rfind(|d| d.split('=').next() == Some(target))
+        .is_some_and(|d| {
+            let level = d.rsplit_once('=').map_or("", |(_, l)| l);
+            level
+                .parse::<LevelFilter>()
+                .is_ok_and(|l| l != LevelFilter::OFF)
+        })
 }
 
 fn start(dir: &Path) -> Result<()> {

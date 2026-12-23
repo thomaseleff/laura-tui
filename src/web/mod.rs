@@ -22,20 +22,23 @@ use tungstenite::handshake::server::{ErrorResponse, Request, Response};
 use tungstenite::http::{HeaderValue, StatusCode};
 
 use crate::http::{
-    CSP, IDLE, REFERRER_POLICY, foreign_subresource, idle, listen, nonce, nothing_yet, our_origin,
-    pct_decode, pct_encode, peek_head, poll, respond, same, send_queue,
+    CSP, Connection, IDLE, REFERRER_POLICY, connection, foreign_subresource, idle, listen,
+    next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
+    respond_framed, same, send_queue,
 };
 use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
-use crate::serve::{live, record_path, workspaces_dir};
+use crate::serve::{live, origins, record_path, workspaces_dir};
 use crate::tab::Error;
 use crate::{Panel, Rect, Tab, UserAction, view};
 
+mod folder;
 mod frames;
 mod glance;
 mod html;
+use folder::FolderFiles;
 use frames::{Canvas, layout_json, send_browsers, send_history, send_panes};
 use glance::Glance;
 use html::tag_lines;
@@ -253,6 +256,8 @@ struct View {
     framed: HashSet<PaneId>,
     /// The last `glance` frame.
     glance: Option<String>,
+    /// The last `files` frame, while the pane selector is open.
+    files: Option<Arc<str>>,
     /// The History's count (`Tab::history`) at the last `history` frame, and the rows the view holds.
     history: Option<(u64, usize)>,
     focus: PaneId,
@@ -274,6 +279,7 @@ impl View {
             browsers: HashMap::new(),
             framed: HashSet::new(),
             glance: None,
+            files: None,
             history: None,
             focus,
             area: Rect::default(),
@@ -350,6 +356,8 @@ pub struct WebServer {
     canvas: StartCanvas,
     /// The file route of Laura's folder, which the README on the canvas loads its images from.
     root_base: String,
+    /// The files in `root` that the pane selector lists.
+    folder: FolderFiles,
 }
 
 impl WebServer {
@@ -373,7 +381,7 @@ impl WebServer {
         let (join, conns) = channel();
         let shared = files.clone();
         crate::log::spawn("http-accept", move || {
-            for stream in listener.incoming().filter_map(crate::log::accepted) {
+            for stream in listener.incoming().filter_map(crate::log::accepted_http) {
                 let (join, token, files) = (join.clone(), token.clone(), shared.clone());
                 // A thread per connection: a socket that sends nothing can't block the rest.
                 crate::log::spawn("http", move || {
@@ -404,6 +412,7 @@ impl WebServer {
                 .map(drawer_pct),
             canvas: StartCanvas::default(),
             root_base,
+            folder: FolderFiles::default(),
         })
     }
 
@@ -414,7 +423,12 @@ impl WebServer {
 
     /// Write this workspace's record, which the Laura server and the other workspaces list. The
     /// record holds the token, so only the user can read it.
-    pub fn register(&self, title: Option<&str>, waiting: bool, program: &str) -> Result<()> {
+    pub fn register(
+        &self,
+        title: Option<&str>,
+        status: crate::tab::Status,
+        program: &str,
+    ) -> Result<()> {
         let dir = workspaces_dir();
         let mut b = std::fs::DirBuilder::new();
         b.recursive(true);
@@ -422,8 +436,10 @@ impl WebServer {
         std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
         b.create(&dir)?;
         let root = crate::platform::strip_verbatim(self.root.clone());
+        // shortcut: `waiting` is for a Laura 0.23 workspace or server that still runs; drop it in a later release.
+        let waiting = status == crate::tab::Status::Waiting;
         let record = json!({"url": self.url, "root": root.to_string_lossy(), "pid": std::process::id(),
-                            "title": title, "waiting": waiting, "program": program,
+                            "title": title, "status": status, "waiting": waiting, "program": program,
                             "started": self.started, "visited": self.visited});
         write_private(
             &record_path(std::process::id()),
@@ -446,7 +462,7 @@ impl WebServer {
                     .map(|w| {
                         let root = shown_root(Path::new(w["root"].as_str().unwrap_or("")));
                         json!({"url": w["url"], "title": w["title"], "root": root,
-                               "program": w["program"], "waiting": w["waiting"],
+                               "program": w["program"], "status": w["status"],
                                "current": w["url"] == url.as_str()})
                     })
                     .collect();
@@ -511,14 +527,17 @@ impl WebServer {
             return true;
         };
         let turn = self.read_inbound(&mut v, tab);
+        // The view goes, so `send_frames` does not run `FolderFiles::pick` again to stop the walk.
         if turn.closed {
             tab.end_modes();
+            self.folder.close();
             return !turn.quit;
         }
         self.send_frames(&mut v, tab, changed || turn.acted);
         if let Some(why) = v.ended {
             tracing::debug!(%why, "Laura dropped the view");
             tab.end_modes();
+            self.folder.close();
         } else {
             self.view = Some(v);
         }
@@ -706,6 +725,7 @@ impl WebServer {
         let canvas = self.canvas.pick(tab, &self.root, &self.root_base);
         // Before `layout`, so the canvas shows with its cards once Laura has read them.
         send_canvas(v, canvas, self.canvas.frame());
+        send_files(v, self.folder.pick(tab, &self.root));
         // Before `layout`, so the drawer that turns to the History shows its rows.
         send_history(v, tab);
         let drawer = drawer_frame(self.drawer, canvas);
@@ -992,6 +1012,19 @@ fn send_canvas(v: &mut View, canvas: Option<Canvas>, glance: Option<&String>) {
     }
 }
 
+/// The folder's `files` frame, once each time the pane selector opens: the view forgets its frame
+/// while the selector is closed.
+fn send_files(v: &mut View, files: Option<&Arc<str>>) {
+    match files {
+        Some(f) if !v.files.as_ref().is_some_and(|s| Arc::ptr_eq(s, f)) => {
+            v.send(Outbound::Text(f.to_string()));
+            v.files = Some(f.clone());
+        }
+        Some(_) => {}
+        None => v.files = None,
+    }
+}
+
 /// A drawer height from the user or the file, within 20–85%.
 fn drawer_pct(p: f64) -> u8 {
     p.clamp(20.0, 85.0).round() as u8
@@ -1128,7 +1161,8 @@ fn framed(id: PaneId, bytes: Vec<u8>) -> Vec<u8> {
     out
 }
 
-/// One connection: a static file, a file beside a pane, or the websocket view.
+/// One connection: static files and files beside a pane, one request after another while the
+/// client keeps the connection open, or the websocket view.
 fn serve(
     mut stream: TcpStream,
     token: &str,
@@ -1136,31 +1170,56 @@ fn serve(
     join: &Sender<Conn>,
     files: &Files,
 ) -> Result<()> {
-    let Some(mut buf) = peek_head(&mut stream)? else {
-        return Ok(());
-    };
-    let text = String::from_utf8_lossy(&buf).into_owned();
-    let target = text.split(' ').nth(1).unwrap_or("/");
-    let path = target.split('?').next().unwrap_or("/").to_string();
-    if path == "/ws" {
-        return view_conn(stream, token, port, join);
+    let mut head = peek_head(&mut stream)?;
+    while let Some(mut buf) = head {
+        let text = String::from_utf8_lossy(&buf).into_owned();
+        let target = text.split(' ').nth(1).unwrap_or("/");
+        let path = target.split('?').next().unwrap_or("/").to_string();
+        if path == "/ws" {
+            return view_conn(stream, token, port, join);
+        }
+        // A response is several writes: under Nagle, a kept connection waits for the client's delayed ACK.
+        stream.set_nodelay(true)?;
+        stream.read_exact(&mut buf)?;
+        let conn = connection(&text);
+        answer(&mut stream, &text, &path, files, conn)?;
+        if conn == Connection::Close {
+            return Ok(());
+        }
+        head = next_head(&mut stream)?;
     }
-    stream.read_exact(&mut buf)?;
+    Ok(())
+}
+
+/// Route one request, whose head `serve` has read, and write its response.
+fn answer(
+    stream: &mut TcpStream,
+    head: &str,
+    path: &str,
+    files: &Files,
+    conn: Connection,
+) -> Result<()> {
     // No token, so a page or image URL can't leak it.
     if let Some(rest) = path.strip_prefix("/f/") {
         return match file(rest, files) {
-            Some((mime, body, page_root)) => respond_file(&mut stream, mime, &body, page_root),
-            None => respond(&mut stream, "404 Not Found", None),
+            Some((mime, body, page_root)) => respond_file(stream, mime, &body, page_root, conn),
+            None => respond_as(stream, "404 Not Found", None, conn),
         };
     }
     // A page's `/style.css` is the page's, not the workspace's: a subresource from another site (a
     // page's opaque origin) gets none of these.
-    if foreign_subresource(&text) {
-        return respond(&mut stream, "404 Not Found", None);
+    if foreign_subresource(head) {
+        return respond_as(stream, "404 Not Found", None, conn);
     }
     match ASSETS.iter().find(|(p, ..)| *p == path) {
-        Some((_, mime, body)) => respond(&mut stream, "200 OK", Some((mime, body))),
-        None => respond(&mut stream, "404 Not Found", None),
+        // Only the Laura server's page may frame the web app.
+        Some(("/", mime, body)) => {
+            let ancestors = origins().unwrap_or_else(|| "'none'".into());
+            let csp = crate::http::csp("'self'", &ancestors);
+            respond_framed(stream, "200 OK", Some((mime, body)), conn, &csp)
+        }
+        Some((_, mime, body)) => respond_as(stream, "200 OK", Some((mime, body)), conn),
+        None => respond_as(stream, "404 Not Found", None, conn),
     }
 }
 
@@ -1205,20 +1264,36 @@ fn file(rest: &str, files: &Files) -> Option<(&'static str, Vec<u8>, bool)> {
 
 /// A file from the file route. `sandbox`: an SVG opened on its own can't run script, and a page's
 /// scripts and forms run in an opaque origin, away from the workspace. That origin needs CORS to
-/// load a page's module scripts and fonts.
-fn respond_file(stream: &mut TcpStream, mime: &str, body: &[u8], page_root: bool) -> Result<()> {
+/// load a page's module scripts and fonts. The web app frames a page, and in the Laura server's page
+/// the page's top frame is the Laura server's.
+fn respond_file(
+    stream: &mut TcpStream,
+    mime: &str,
+    body: &[u8],
+    page_root: bool,
+    conn: Connection,
+) -> Result<()> {
     let policy = if page_root {
-        "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'\r\n\
-         Access-Control-Allow-Origin: *"
+        // Only the page itself is a frame: its other files skip the probe for the Laura server.
+        let server = if mime.starts_with("text/html") {
+            origins().map(|o| format!(" {o}")).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        format!(
+            "Content-Security-Policy: sandbox allow-scripts allow-forms; frame-ancestors 'self'{server}\r\n\
+             Access-Control-Allow-Origin: *"
+        )
     } else {
-        "Content-Security-Policy: sandbox"
+        "Content-Security-Policy: sandbox".into()
     };
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\n\
          X-Content-Type-Options: nosniff\r\n{policy}\r\n\
-         Referrer-Policy: {REFERRER_POLICY}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
-        body.len()
+         Referrer-Policy: {REFERRER_POLICY}\r\nCache-Control: no-store\r\nConnection: {}\r\n\r\n",
+        body.len(),
+        conn.as_str()
     )?;
     stream.write_all(body)?;
     Ok(())
@@ -1249,7 +1324,7 @@ fn check_view(
     };
     let headers = [
         ("referrer-policy", REFERRER_POLICY),
-        ("content-security-policy", CSP),
+        ("content-security-policy", CSP.as_str()),
     ];
     match status {
         Some(code) => {

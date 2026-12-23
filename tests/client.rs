@@ -12,7 +12,7 @@ mod common;
 #[allow(dead_code)] // each test crate uses part of the rig
 mod rig;
 
-use anyhow::Result;
+use common::Result;
 use laura::tab::Mode;
 use serde_json::{Value, json};
 
@@ -99,6 +99,30 @@ fn the_web_app_loads_and_paints() -> Result<()> {
     Ok(())
 }
 
+/// Laura keeps each connection of a page load open, so Chrome loads the page's files on a few
+/// connections: on Windows each closed connection holds a port in `TIME_WAIT` for 2 minutes, and a
+/// host with no free port fails a file of the page with `ERR_NO_BUFFER_SPACE` (#296). The test
+/// reads Laura's `Connection` header, not Chrome's count: a fresh Chrome drops its connections
+/// once when it sets up its certificate verifier ("Socket generation out of date"), and then
+/// opens new ones.
+#[test]
+fn laura_keeps_the_page_s_connections_open() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let net = c.network();
+    assert!(
+        net["connections"]
+            .as_object()
+            .is_some_and(|c| !c.is_empty())
+            && net["closed"] == json!([]),
+        "{net}"
+    );
+    Ok(())
+}
+
 /// A failed test prints what went wrong on the page's network, as Chrome reports it (#317): the
 /// last failure of #296 stopped at the load of `main.js`, which the page can't explain.
 #[test]
@@ -172,16 +196,24 @@ fn a_failed_request_shows_chromes_error() -> Result<()> {
 /// open in pane 1.
 fn changed_open(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
-    let path = dir.path().join("c.txt");
-    std::fs::write(&path, "keep\nold\nlast\ngone\n")?;
+    let path = committed(dir.path(), "c.txt", "keep\nold\nlast\ngone\n")?;
+    std::fs::write(&path, "keep\nnew\nlast\n")?;
+    assert_eq!(r.drive(&["open", &path.to_string_lossy()]), "1");
+    Ok(dir)
+}
+
+/// `name` in a new git repository in `dir`, committed as `before`.
+fn committed(dir: &std::path::Path, name: &str, before: &str) -> Result<std::path::PathBuf> {
+    let path = dir.join(name);
+    std::fs::write(&path, before)?;
     for args in [
         &["init", "-q"][..],
-        &["add", "c.txt"],
+        &["add", name],
         &["commit", "-q", "-m", "init"],
     ] {
         let out = std::process::Command::new("git")
             .arg("-C")
-            .arg(dir.path())
+            .arg(dir)
             .args([
                 "-c",
                 "user.email=t@t",
@@ -194,9 +226,7 @@ fn changed_open(r: &mut Rig) -> Result<tempfile::TempDir> {
             .output()?;
         assert!(out.status.success(), "git {args:?} failed");
     }
-    std::fs::write(&path, "keep\nnew\nlast\n")?;
-    assert_eq!(r.drive(&["open", &path.to_string_lossy()]), "1");
-    Ok(dir)
+    Ok(path)
 }
 
 /// Pane 1 holds a file, and the pane selector focused pane 1.
@@ -724,6 +754,87 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
     Ok(())
 }
 
+/// #327: a markdown pane's text starts past a margin that grows with the pane, and a line's length
+/// has a cap. Past the cap, the text has equal space on both sides. The thread's card and each
+/// removed-lines row start and end with the text, and the cursor and the highlight still cover the
+/// gutter and the text.
+#[test]
+fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let words = "A paragraph long enough to wrap in a wide pane. ".repeat(12);
+    // Removed since the commit: a paragraph above line 5's block, and one at the end of the file.
+    let a = committed(
+        dir.path(),
+        "a.md",
+        &format!("# A\n\n{words}\n\ngone\n\n{words}\n\ngone\n"),
+    )?;
+    std::fs::write(&a, format!("# A\n\n{words}\n\n{words}\n"))?;
+    assert_eq!(r.drive(&["open", &a.to_string_lossy()]), "1");
+    r.drive(&["ready"]);
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    r.drive(&["highlight", "5", "--pane", "1"]);
+    // The text's left edge past the gutter, and the card's, the bands' and the removed-lines rows'
+    // edges against the text's.
+    let measure = "(() => { \
+        const blk = document.querySelector('#p1 .blk[data-line=\"3\"]'), md = blk.querySelector('.md'); \
+        const s = getComputedStyle(md), m = md.getBoundingClientRect(); \
+        const g = blk.querySelector('.g').getBoundingClientRect(); \
+        const left = m.left + parseFloat(s.paddingLeft), right = m.right - parseFloat(s.paddingRight); \
+        const card = document.querySelector('#p1 .inl .card').getBoundingClientRect(); \
+        const covers = sel => (b => b.left <= g.left + 1 && b.right >= right - 1) \
+            (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
+        return { gap: left - g.right, rest: blk.getBoundingClientRect().right - right, width: right - left, \
+            card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
+            cur: covers('.cur'), hl: covers('.hl'), \
+            gaps: [...document.querySelectorAll('#p1 .row.gap > span:last-child')] \
+                .map(e => e.getBoundingClientRect()) \
+                .map(b => Math.abs(b.left - left) <= 1 && b.right <= right + 1) }; })()";
+    let at_size = |r: &mut Rig, what: &str| {
+        c.until(
+            r,
+            what,
+            "(p => p?.x + p?.w === +document.documentElement.style.getPropertyValue('--cols') \
+               && !acts.length && document.querySelector('#p1 .inl .card') \
+               && document.querySelector('#p1 .blk.cur') && document.querySelector('#p1 .blk.hl') \
+             )(layout.panes.find(p => p.id === 1))",
+        );
+        c.eval(measure).expect("the text column's measures")
+    };
+    c.resize(1600, 900);
+    let wide = at_size(&mut r, "the card, the cursor and the highlight, at 1600 px");
+    c.resize(600, 900);
+    let narrow = at_size(&mut r, "the card, the cursor and the highlight, at 600 px");
+    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    assert!(
+        num(&wide, "gap") > num(&narrow, "gap") + 4.0,
+        "the margin grows: {wide} {narrow}"
+    );
+    assert!(num(&wide, "width") <= 830.5, "a line has a cap: {wide}");
+    assert!(
+        (num(&wide, "gap") - num(&wide, "rest")).abs() <= 1.0,
+        "past the cap, equal space on both sides: {wide}"
+    );
+    for m in [&wide, &narrow] {
+        assert_eq!(
+            (&m["card"], &m["cur"], &m["hl"], &m["gaps"]),
+            (
+                &json!(true),
+                &json!(true),
+                &json!(true),
+                &json!([true, true])
+            ),
+            "the card and the removed-lines rows start and end with the text, the bands cover it: {m}"
+        );
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// A click on the shell button while it shows a say opens the drawer on the shell, where the user
 /// answers, though the drawer last showed the History.
 #[test]
@@ -1169,7 +1280,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
@@ -1178,7 +1289,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
         &mut r,
         "the comment's box",
         "document.activeElement?.matches('.draft textarea') \
-         && document.querySelector('.draft .fhint')?.textContent.includes('Ctrl+Enter')",
+         && document.querySelector('.draft .fhint')?.textContent === 'Ctrl+Enter submit now'",
     );
     c.type_text("Fix this now");
     c.press(CTRL_ENTER);
@@ -1196,6 +1307,211 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
         "document.querySelector('#p0 .history .te.review')?.textContent.includes('1 thread')",
     );
     assert_eq!(r.tab.panels[&1].thread_count(), 0);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The box `root` (the comment box `.draft`, or the review body `.pop.review`) shows `verb`, with its
+/// `Ctrl+Enter` hint and its buttons inside the card, and the hint clear of the buttons. On
+/// `one_row`, the hint and the buttons share one row, with a bar in the middle between them;
+/// otherwise the hint sits under the buttons, with no bar.
+#[track_caller]
+fn box_row_fits(c: &Client, r: &mut Rig, root: &str, verb: &str, one_row: bool) {
+    c.until(
+        r,
+        &format!("the {verb} box"),
+        &format!(
+            "document.activeElement?.matches('{root} textarea') \
+             && document.querySelector('{root} .btn.pri')?.textContent.startsWith('{verb}')"
+        ),
+    );
+    let fit = c.eval(&format!(
+        "(() => {{ const d = document.querySelector('{root}'), \
+           card = d.closest('.card, .pop').getBoundingClientRect(), \
+           h = d.querySelector('.fhint').getBoundingClientRect(), \
+           sep = d.querySelector('.fa .sep'), p = sep.getBoundingClientRect(), \
+           clear = b => h.right <= b.left || b.right <= h.left || h.bottom <= b.top || b.bottom <= h.top, \
+           inside = e => e.left >= card.left && e.right <= card.right, \
+           btns = [...d.querySelectorAll('.fa .btn')].map(b => b.getBoundingClientRect()), \
+           mid = (h.top + h.bottom) / 2, \
+           row = btns.every(b => b.top <= mid && mid <= b.bottom) && sep.checkVisibility() \
+             && h.right <= p.left && p.right <= btns[0].left \
+             && Math.abs((p.left - h.right) - (btns[0].left - p.right)) <= 1, \
+           under = btns.every(b => b.bottom <= h.top) && !sep.checkVisibility(); \
+         return inside(h) && btns.every(inside) && btns.every(clear) && ({one_row} ? row : under); }})()"
+    ));
+    assert_eq!(
+        fit,
+        Ok(json!(true)),
+        "the {verb} box's row fits (one row: {one_row})"
+    );
+}
+
+/// The panes' layout reaches the page's `--cols`.
+const AT_COLS: &str = "Math.max(...layout.panes.map(p => p.x + p.w)) \
+                       === +document.documentElement.style.getPropertyValue('--cols')";
+
+/// #352, #375: on an HTML page the comment box shows its `Ctrl+Enter` hint, a bar and its buttons on
+/// one row, for a comment, a reply and an edit. In a narrow pane, the hint goes under the buttons,
+/// with no bar. A thread card with no box keeps its 290 px width.
+#[test]
+fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let page = dir.path().join("page.html");
+    std::fs::write(&page, "<p>one</p>\n")?;
+    assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
+    c.until(
+        &mut r,
+        "the page loaded, at the page's size",
+        &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
+    );
+    c.focus(&mut r, 1);
+
+    c.press(C);
+    box_row_fits(&c, &mut r, ".draft", "Comment", true);
+    assert_eq!(
+        c.eval("document.querySelector('.draft .fhint').textContent"),
+        Ok(json!("Ctrl+Enter submit now"))
+    );
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+
+    // The page's least width holds one pane at about 380 px, so a second pane halves it.
+    let other = dir.path().join("other.txt");
+    std::fs::write(&other, "two\n")?;
+    r.drive(&["open", "--no-focus", &other.to_string_lossy()]);
+    c.resize(520, 800);
+    c.until(
+        &mut r,
+        "the narrow layout",
+        &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
+    );
+    c.press(C);
+    box_row_fits(&c, &mut r, ".draft", "Comment", false);
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", "!layout.draft && !acts.length");
+    c.resize(1280, 800);
+    c.until(&mut r, "the wide layout", AT_COLS);
+
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.press(C);
+    box_row_fits(&c, &mut r, ".draft", "Reply", true);
+    c.type_text("Mine");
+    c.press(ENTER);
+    c.until(&mut r, "the reply", "!layout.draft && !acts.length");
+
+    c.press(C);
+    box_row_fits(&c, &mut r, ".draft", "Save", true);
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "the thread card, with no box",
+        "!layout.draft && !acts.length && !!document.querySelector('#p1 .rows .card.on') \
+         && !document.querySelector('#p1 .fa')",
+    );
+    assert_eq!(
+        c.eval("document.querySelector('#p1 .rows').getBoundingClientRect().width <= 290"),
+        Ok(json!(true)),
+        "a thread card with no box keeps its width"
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #405: once a hook tells the agent's turn, the review body shows `Ctrl+Enter quiet submit`, a bar
+/// and its buttons on one row, and in a narrow pane the hint goes under the buttons. Without the
+/// hooks, `Ctrl+Enter` does what `Enter` does, so the review body doesn't name it, and keeps the
+/// popover's 360px.
+#[test]
+fn the_review_body_names_ctrl_enter_left_of_its_buttons() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = file_focused(&mut r, &c)?;
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.press(SHIFT_S);
+    c.until(
+        &mut r,
+        "the review body with no Ctrl+Enter, at the page's size",
+        &format!(
+            "{AT_COLS} && document.activeElement?.matches('.pop.review textarea') \
+             && document.querySelector('.pop.review .btn.pri').checkVisibility() \
+             && !document.querySelector('.pop.review .fhint').checkVisibility() \
+             && !document.querySelector('.pop.review .sep').checkVisibility() \
+             && document.querySelector('.pop.review').offsetWidth === 360"
+        ),
+    );
+    c.press(ESCAPE);
+    c.until(&mut r, "no review body", "!layout.draft && !acts.length");
+
+    let session = format!("client-review-hint-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.until(&mut r, "the turn", "layout.stay && layout.focus === 1");
+    c.press(SHIFT_S);
+    box_row_fits(&c, &mut r, ".pop.review", "Submit review", true);
+    assert_eq!(
+        c.eval("document.querySelector('.pop.review').offsetWidth"),
+        Ok(json!(466))
+    );
+    c.press(ESCAPE);
+    c.until(&mut r, "no review body", "!layout.draft && !acts.length");
+
+    let other = dir.path().join("other.txt");
+    std::fs::write(&other, "two\n")?;
+    r.drive(&["open", "--no-focus", &other.to_string_lossy()]);
+    c.resize(520, 800);
+    c.until(
+        &mut r,
+        "the narrow layout",
+        &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
+    );
+    c.press(SHIFT_S);
+    box_row_fits(&c, &mut r, ".pop.review", "Submit review", false);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #405: **Submit review** names `Shift+S` in a wide pane's header; a narrower header drops the
+/// keystroke with the word `review`, and keeps **Submit**.
+#[test]
+fn submit_review_names_shift_s() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "Submit review Shift+S in the header",
+        "(() => { const el = document.getElementById('p1'), b = el.querySelector('.head .submit'), \
+             k = b.querySelector('kbd'), bb = b.getBoundingClientRect(), kb = k?.getBoundingClientRect(); \
+           return el.dataset.fit === '0' && b.innerText.replace(/\\s+/g, ' ').trim() === 'Submit review Shift+S' \
+             && k.checkVisibility() && bb.left <= kb.left && kb.right <= bb.right; })()",
+    );
+    c.resize(480, 800);
+    c.until(
+        &mut r,
+        "Submit, with no Shift+S, in a narrower header",
+        &format!(
+            "{AT_COLS} && document.getElementById('p1').dataset.fit === '1' \
+             && document.querySelector('#p1 .head .submit').checkVisibility() \
+             && document.querySelector('#p1 .head .submit').innerText.trim() === 'Submit' \
+             && !document.querySelector('#p1 .head .submit kbd').checkVisibility()"
+        ),
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -1218,6 +1534,76 @@ fn ctrl_p_opens_the_pane_selector() -> Result<()> {
         &mut r,
         "the pane selector closes",
         "document.getElementById('popup').hidden",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #353: the pane selector finds a file in Laura's folder by part of its name, and `Enter` opens
+/// it in a new pane.
+#[test]
+fn the_pane_selector_opens_a_file_from_the_folder() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.press(CTRL_P);
+    c.until(
+        &mut r,
+        "the pane selector, with the focus",
+        "!document.getElementById('popup').hidden && document.activeElement?.id === 'pq'",
+    );
+    c.type_text("rust-toolchain");
+    c.until(
+        &mut r,
+        "the file's row, selected",
+        "document.querySelector('#prows .prow.on')?.dataset.path === 'rust-toolchain.toml'",
+    );
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the file in a focused pane, and the pane selector closed",
+        "document.getElementById('popup').hidden && !acts.length
+         && layout.panes.some(p => p.id === layout.focus && p.path === 'rust-toolchain.toml')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #353: a `files` frame that adds a row above the selected file leaves that file selected, so
+/// `Enter` opens the file the user saw selected.
+#[test]
+fn a_late_files_frame_keeps_the_selected_file() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    c.press(CTRL_P);
+    c.until(
+        &mut r,
+        "the pane selector, with the focus",
+        "!document.getElementById('popup').hidden && document.activeElement?.id === 'pq'",
+    );
+    c.type_text("rust-toolchain");
+    c.until(
+        &mut r,
+        "the file's row, selected",
+        "document.querySelector('#prows .prow.on')?.dataset.path === 'rust-toolchain.toml'",
+    );
+    // A `files` frame, replayed, with a new file before the selected one.
+    let js = "(() => {
+        ws.onmessage({ data: JSON.stringify({ t: 'files', files: ['a/rust-toolchain-x.md', 'rust-toolchain.toml'] }) });
+        return document.querySelector('#prows .prow.on')?.dataset.path;
+    })()";
+    assert_eq!(c.eval(js), Ok(json!("rust-toolchain.toml")));
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the file in a focused pane, and the pane selector closed",
+        "document.getElementById('popup').hidden && !acts.length
+         && layout.panes.some(p => p.id === layout.focus && p.path === 'rust-toolchain.toml')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -1422,6 +1808,43 @@ fn a_click_in_the_history_keeps_the_wait() -> Result<()> {
         "layout.drawer_view === 'shell' && !acts.length",
     );
     assert!(r.tab.waiting(), "the wait");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #354: in a frame on the Laura server's page, the page shows the other workspaces, so the top bar
+/// shows the session label without the Laura logo and the workspace switcher's menu.
+#[test]
+fn a_framed_web_app_shows_the_session_label_without_the_switcher() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let url = format!("{}&framed=1", r.web.url());
+    let c = Client::launch(&path, &url, || {
+        r.pump();
+    });
+    c.until(
+        &mut r,
+        "the layout",
+        "layout !== null && document.getElementById('p0') !== null",
+    );
+    // A Laura server and a second workspace that waits: the menu, the logo and the amber dot would
+    // show, but the Laura server's rail and side nav show the waits.
+    let js = "(() => {
+        const list = [
+            { url: location.href, title: 'my task', root: '/home/u/proj', program: 'sh', current: true },
+            { url: 'http://127.0.0.1:1/?t=x', root: '/home/u/other', program: 'sh', status: 'waiting' },
+        ];
+        ws.onmessage({ data: JSON.stringify({ t: 'workspaces', list, server: 'http://127.0.0.1:2/?t=y' }) });
+        const $ = id => document.getElementById(id);
+        const shown = id => $(id).checkVisibility();
+        return [shown('brand'), shown('caret'), shown('wwait'), $('wsw').disabled, $('wlabel').textContent];
+    })()";
+    assert_eq!(
+        c.eval(js),
+        Ok(json!([false, false, false, true, "my task"]))
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -1661,7 +2084,8 @@ fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
          && document.querySelector('#sbtn .said').textContent.includes('second say') \
          && !!document.activeElement.closest('#p0 .term')",
     );
-    // A write to the shell ends `said`: while `said` holds, no byte reached the shell.
+    // A byte to the shell opens the drawer: while the drawer stays minimized, no `Esc` reached the
+    // shell.
     c.press(ESCAPE);
     c.until(
         &mut r,
@@ -1773,7 +2197,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
@@ -1823,6 +2247,8 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         "the field's focus",
         "document.activeElement?.id === 'reply'",
     );
+    // On Windows the shell is cmd.exe, which runs each line: `echo` keeps cmd's "is not
+    // recognized" line out of the count, and `echo done` gives the marker line.
     c.type_text("echo once-reply");
     c.press(ENTER);
     c.press(ENTER);
@@ -1840,7 +2266,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         &mut r,
         "the shell's next line",
         &format!(
-            "{SHELL_LINES}.some(l => l.trim() === 'done') \
+            "{SHELL_LINES}.some(l => l.trim().endsWith('echo done')) \
              && {SHELL_LINES}.filter(l => l.includes('echo once-reply')).length"
         ),
     );
@@ -1910,162 +2336,6 @@ fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
             "layout.drawer_open && {SHELL_LINES}.some(l => l.trim() === 'back') \
              && !{SHELL_LINES}.some(l => l.includes('never mind'))"
         ),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #214: after a submitted inline review, the canvas shows the project at a glance, and its
-/// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
-/// folder is the crate, which has a README.
-#[test]
-fn a_click_on_the_glance_opens_the_file() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    // The shared home (`isolate_home`): before the rig, which picks the canvas at its first turn.
-    let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-    std::fs::create_dir_all(&sessions)?;
-    let review = json!({"type": "review", "ts": 1, "pane": 1, "path": "x"});
-    std::fs::write(sessions.join("client-glance.ndjson"), format!("{review}\n"))?;
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let at = c.until(
-        &mut r,
-        "the README card's button",
-        "layout?.canvas === 'glance' && (() => { \
-           const b = document.querySelector('#canvas .glance [data-path=\"README.md\"]')?.getBoundingClientRect(); \
-           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
-    );
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "README.md in a focused file pane",
-        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'README.md')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// The glance at 1280×870, with a session in the crate, the rig's folder, for the sessions card. The
-/// home is the shared one, as in `a_click_on_the_glance_opens_the_file`.
-fn open_glance(r: &mut Rig, path: &std::path::Path) -> Result<Client> {
-    let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-    std::fs::create_dir_all(&sessions)?;
-    let root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
-    // As Laura names its folder: without Windows' `\\?\`.
-    let root = root.to_string_lossy();
-    let root = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
-    let ready = json!({"type": "ready", "ts": 1, "root": root, "title": "Glance fit"});
-    let review = json!({"type": "review", "ts": 2, "pane": 1, "path": root.join("README.md")});
-    std::fs::write(
-        sessions.join("client-glance-fit.ndjson"),
-        format!("{ready}\n{review}\n"),
-    )?;
-    let c = Client::open(r, path);
-    c.resize(1280, 870);
-    c.until(
-        r,
-        "the glance's sessions card",
-        "layout?.canvas === 'glance' && document.querySelector('#canvas .glance .sess')",
-    );
-    for _ in 0..10 {
-        r.pump();
-    }
-    Ok(c)
-}
-
-/// #258: the glance shows README, Latest (or Changes) and Recently in this folder side by side, as
-/// tall as the room above the drawer at its least height. The drawer covers the cards' lower part;
-/// the user drags the drawer to its least height and sees each card in full, while the canvas holds
-/// still. The crate's README is long, so the README card scrolls inside itself.
-#[test]
-fn the_glance_shows_in_full_over_the_least_drawer() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    let measure = "(() => { const c = document.getElementById('canvas'), \
-           cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
-         return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
-           bottom: Math.max(...cards.map(g => box(g).bottom)), drawer: box(document.getElementById('p0')).top, \
-           scrolls: c.scrollHeight > c.clientHeight + 1, \
-           spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
-           short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
-    let before = c.eval(measure).map_err(anyhow::Error::msg)?;
-    let rects = before["rects"].as_array().cloned().unwrap_or_default();
-    let at = |i: usize, k: usize| rects[i][k].as_f64().unwrap_or(f64::NAN);
-    assert_eq!(rects.len(), 3, "three cards: {before}");
-    assert!(
-        (0..3).all(|i| (at(i, 1) - at(0, 1)).abs() <= 1.0)
-            && at(0, 0) < at(1, 0)
-            && at(1, 0) < at(2, 0),
-        "three cards side by side: {before}"
-    );
-    assert!(
-        at(0, 2) > at(1, 2) && at(0, 2) > at(2, 2),
-        "the README card is the widest: {before}"
-    );
-    assert_eq!(before["scrolls"], json!(false), "{before}");
-    assert_eq!(before["spill"], json!(0), "{before}");
-    assert_eq!(before["short"], json!([]), "{before}");
-    let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
-    assert!(
-        num(&before, "drawer") < num(&before, "bottom"),
-        "the drawer covers the cards: {before}"
-    );
-    // As in `a_drawer_step_holds_while_the_web_app_reconnects`: no socket, so the steps change the
-    // drawer and save no height to the shared home.
-    c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
-        .map_err(anyhow::Error::msg)?;
-    for _ in 0..10 {
-        c.press(CTRL_SHIFT_DOWN);
-    }
-    // A turn of the shell's `ResizeObserver`.
-    let after = c
-        .eval(&format!(
-            "new Promise(r => setTimeout(() => r({measure}), 100))"
-        ))
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(after["rects"], before["rects"], "the canvas holds still");
-    assert!(
-        num(&after, "bottom") <= num(&after, "drawer") + 1.0,
-        "the whole glance shows: {after}"
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #251: the canvas that comes back shows three skeleton cards, marked busy for a screen reader,
-/// also after a glance with one card, until Laura's glance replaces them.
-#[test]
-fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    // Laura's frames, replayed: a glance with one card, the canvas hidden, then the glance again.
-    let js = "(() => {
-        const g = document.querySelector('#canvas .glance'), frame = m => ws.onmessage({ data: JSON.stringify(m) });
-        const state = () => [g.querySelectorAll('.gcard.skel').length, g.classList.contains('one'), g.getAttribute('aria-busy')];
-        const glance = { t: 'glance', readme: { name: 'README.md', html: '<p>Hi</p>' }, project: null, sessions: [] };
-        frame(glance);
-        const one = state();
-        frame({ ...layout, t: 'layout', canvas: null });
-        const hidden = state();
-        frame({ ...layout, t: 'layout', canvas: 'glance' });
-        frame(glance);
-        return [one, hidden, state()];
-    })()";
-    assert_eq!(
-        c.eval(js),
-        Ok(json!([
-            [0, true, null],
-            [3, false, "true"],
-            [0, true, null]
-        ]))
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2216,49 +2486,6 @@ fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()
          && !document.getElementById('reply').checkVisibility() \
          && !document.querySelector('#sayc .long')",
     );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
-/// README card takes half of the height, and the two lists share the rest.
-#[test]
-fn the_glance_stacks_beside_the_docked_shell() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = open_glance(&mut r, &path)?;
-    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(
-        &mut r,
-        "the canvas beside the docked shell",
-        "document.getElementById('canvas').classList.contains('docked')",
-    );
-    for _ in 0..10 {
-        r.pump();
-    }
-    let fit = c.eval(
-        "(() => { const c = document.getElementById('canvas'), box = e => e.getBoundingClientRect(), \
-             cards = [...c.querySelectorAll('.gcard')].map(box), p0 = document.getElementById('p0'), \
-             shell = box(p0), inset = parseFloat(getComputedStyle(p0, '::before').top); \
-           return { stacked: cards.every((g, i) => !i || (Math.abs(g.left - cards[0].left) <= 1 && g.top >= cards[i - 1].bottom)), \
-             top: cards[0].top - shell.top - inset, bottom: cards[2].bottom - shell.bottom + inset, \
-             readme: cards[0].height / (cards[2].bottom - cards[0].top), lists: cards[1].height - cards[2].height, \
-             scrolls: c.scrollHeight > c.clientHeight + 1, cards: cards.length }; })()",
-    );
-    let fit = fit.map_err(anyhow::Error::msg)?;
-    let num = |k: &str| fit[k].as_f64().unwrap_or(f64::NAN);
-    assert_eq!(fit["cards"], json!(3), "{fit}");
-    assert_eq!(fit["stacked"], json!(true), "{fit}");
-    assert!(
-        num("top").abs() <= 1.0 && num("bottom").abs() <= 1.0,
-        "in line with the shell's card: {fit}"
-    );
-    assert!(num("readme") >= 0.49, "the README card takes half: {fit}");
-    assert!(num("lists").abs() <= 1.0, "the lists share the rest: {fit}");
-    assert_eq!(fit["scrolls"], json!(false), "{fit}");
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -2644,7 +2871,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let mut r = bare()?;
+    let mut r = Rig::cat("cat")?;
     let session = format!("client-stay-{}", std::process::id());
     r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
@@ -2675,21 +2902,22 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         &mut r,
         "the field's focus and hint",
         "document.activeElement?.id === 'reply' \
-         && document.getElementById('hint').textContent.includes('Ctrl+Entersend')",
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet send') \
+         && document.querySelector('#sayc .stay').textContent.startsWith('Ctrl+Enter Quiet send')",
     );
     let one = c.until(
         &mut r,
         "the field's height",
         "document.getElementById('reply').offsetHeight",
     );
-    c.type_text("echo stay-one");
+    c.type_text("stay-one");
     c.press(SHIFT_ENTER);
-    c.type_text("echo stay-two");
+    c.type_text("stay-two");
     c.until(
         &mut r,
         "two lines in a taller field",
         &format!(
-            "document.getElementById('reply').value === 'echo stay-one\\necho stay-two' \
+            "document.getElementById('reply').value === 'stay-one\\nstay-two' \
              && document.getElementById('reply').offsetHeight > {one}"
         ),
     );
@@ -2713,8 +2941,10 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     c.press(C);
     c.until(
         &mut r,
-        "the comment's box",
-        "document.activeElement?.matches('.draft textarea')",
+        "the comment's box, with quiet submit",
+        "document.activeElement?.matches('.draft textarea') \
+         && document.querySelector('.draft .fhint').textContent === 'Ctrl+Enter quiet submit' \
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet submit')",
     );
     c.type_text("Stay thread");
     c.press(CTRL_ENTER);
@@ -2745,7 +2975,10 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         &mut r,
         "the review body, with Ctrl+Enter",
         "document.activeElement?.matches('.pop.review textarea') \
-         && document.getElementById('hint').textContent.includes('submit and show the shell')",
+         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet submit') \
+         && document.getElementById('hint').textContent.includes('submit and show the shell') \
+         && document.querySelector('.pop.review .fhint').checkVisibility() \
+         && document.querySelector('.pop.review .fhint').textContent === 'Ctrl+Enter quiet submit'",
     );
     c.type_text("Stay body");
     c.press(CTRL_ENTER);
@@ -2761,10 +2994,12 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// In a narrow window, the Reply field's keystrokes move under the field, so the field keeps the
-/// width to type in.
+/// #375: the Reply field's text takes the field's full width, also in a narrow window, and the
+/// field's keystrokes sit under the field's border, as in the comment box. A field of wrapped
+/// lines grows with them, with no scrollbar. In a narrow window the two hints stack, each whole, with
+/// no bar; in a wide window they share one line, with a bar between `Ctrl+Enter` and `Enter`.
 #[test]
-fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
+fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -2777,14 +3012,57 @@ fn the_reply_field_keeps_its_width_in_a_narrow_window() -> Result<()> {
     assert!(r.hook(&json.to_string()).status.success());
     c.resize(400, 800);
     r.drive(&["say", "Run the tests?"]);
+    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
+    let field = xy(c.until(
+        &mut r,
+        "the Reply field, with Ctrl+Enter, at the page's size",
+        &format!(
+            "layout.stay && layout.said && !acts.length && {AT_COLS} \
+             && document.querySelector('#sayc .stay').checkVisibility() \
+             && document.querySelector('#sayc .stay').textContent === 'Ctrl+Enter Quiet sendEnter Send and show the shell' \
+             && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
+        ),
+    ));
+    c.click(field.0, field.1);
     c.until(
         &mut r,
-        "a Reply field wider than 100px, with its keystrokes inside the field's row",
-        "layout.stay && layout.said \
-         && document.querySelector('#sayc .stay').checkVisibility() \
-         && document.getElementById('reply').getBoundingClientRect().width > 100 \
-         && document.querySelector('#sayc .reply .keys').getBoundingClientRect().right \
-            <= document.querySelector('#sayc .reply').getBoundingClientRect().right",
+        "the field's focus",
+        "document.activeElement?.id === 'reply'",
+    );
+    let long = "Yes, run the whole suite, then the client tests again under load";
+    c.type_text(long);
+    c.until(
+        &mut r,
+        "the long reply on the field's width, with no scrollbar, and the two hints under its border, one under the other",
+        &format!(
+            "document.getElementById('reply').value === '{long}' \
+             && (() => {{ const f = document.querySelector('#sayc .reply'), s = getComputedStyle(f), \
+                  inner = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), \
+                  b = f.getBoundingClientRect(), ta = document.getElementById('reply'), t = ta.getBoundingClientRect(), \
+                  k = f.querySelector('.keys').getBoundingClientRect(), \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  hs = [...f.querySelectorAll('.stay > span')].map(e => e.getBoundingClientRect()); \
+                return t.width >= 0.9 * inner && k.top >= t.bottom \
+                  && parseFloat(getComputedStyle(ta).borderBottomWidth) > 0 && s.borderBottomStyle === 'none' \
+                  && ta.scrollHeight <= ta.clientHeight \
+                  && b.left <= k.left && k.right <= b.right && k.bottom <= b.bottom \
+                  && !f.querySelector('.stay .sep').checkVisibility() && k1.bottom <= k2.top \
+                  && hs.every(h => h.height < 24 && h.right <= k.right); }})()"
+        ),
+    );
+    c.resize(1280, 800);
+    c.until(
+        &mut r,
+        "the two hints on one line, with the bar between them",
+        &format!(
+            "{AT_COLS} && (() => {{ const f = document.querySelector('#sayc .reply'), \
+                  p = f.querySelector('.stay .sep').getBoundingClientRect(), \
+                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
+                  mid = k => (k.top + k.bottom) / 2; \
+                return f.querySelector('.stay .sep').checkVisibility() \
+                  && k2.top < mid(k1) && mid(k1) < k2.bottom && k1.top < mid(k2) && mid(k2) < k1.bottom \
+                  && k1.right <= p.left && p.right <= k2.left; }})()"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2882,6 +3160,17 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
         "Working…",
         &format!("layout.turn === 'working' && {WORKING}"),
     );
+    // A say during the turn shows beside `Working…`, which stays in the name's row.
+    r.drive(&["say", "Still on it"]);
+    c.until(
+        &mut r,
+        "Working… beside the say",
+        &format!(
+            "{WORKING} && document.querySelector('#sbtn .who .wk').checkVisibility() \
+             && document.getElementById('sbtn').innerText.includes('Still on it') \
+             && document.getElementById('sbtn').getAttribute('aria-label').includes('Working · Still on it')"
+        ),
+    );
 
     // `Esc` in the shell ends the turn: no hook comes after it.
     c.focus(&mut r, 0);
@@ -2915,4 +3204,331 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
          && !document.querySelector('#sayc .reply').checkVisibility()",
     );
     Ok(())
+}
+
+/// `Working…` waves through its 10 letters, starts again at each turn, and stays still for a user
+/// who asks for reduced motion.
+#[test]
+fn working_waves_through_its_letters() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-wave-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let hook = |r: &mut Rig, event: &str| {
+        let json = json!({"hook_event_name": event, "session_id": session});
+        assert!(r.hook(&json.to_string()).status.success());
+    };
+    const WAVES: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
+         && [...document.querySelectorAll('#sbtn .wk i')].every(i => i.getAnimations() \
+              .some(a => a.animationName === 'wkwave' && a.playState === 'running'))";
+
+    hook(&mut r, "UserPromptSubmit");
+    c.until(&mut r, "the wave", WAVES);
+    assert_eq!(
+        c.eval("[...document.querySelectorAll('#sbtn .wk i')].map(i => i.textContent + i.style.getPropertyValue('--i')).join(' ')"),
+        Ok(json!("W0 o1 r2 k3 i4 n5 g6 .7 .8 .9"))
+    );
+
+    hook(&mut r, "Stop");
+    c.until(
+        &mut r,
+        "no Working… after the turn",
+        "layout.turn === 'idle' && !document.querySelector('#sbtn .wk').checkVisibility()",
+    );
+    hook(&mut r, "UserPromptSubmit");
+    c.until(&mut r, "the wave at the next turn", WAVES);
+
+    c.call(
+        "Emulation.setEmulatedMedia",
+        json!({"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]}),
+    );
+    c.until(
+        &mut r,
+        "Working… with no wave",
+        "document.querySelector('#sbtn .wk').checkVisibility() \
+         && [...document.querySelectorAll('#sbtn .wk i')].every(i => !i.getAnimations().length)",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #295: without hooks, a bell after a say tops the say's card with the amber `Waiting for you` and
+/// `Go to the shell`, and the card keeps its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_say_shows_waiting_on_the_says_card() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    r.drive(&["say", "Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card with its Reply field",
+        "document.getElementById('sbtn').classList.contains('long') \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.querySelector('#sbtn .wt').checkVisibility()",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the card's Waiting for you, with its Reply field",
+        "layout.waiting && layout.turn === 'unknown' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && document.querySelector('#sbtn .wt').checkVisibility() \
+         && document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you · ')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #295: with the hooks, a bell after `Stop` only marks the end of the turn, so the say's card stays
+/// plain, with its Reply field.
+#[cfg(unix)]
+#[test]
+fn a_bell_after_a_turn_with_hooks_keeps_the_says_card_plain() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let session = format!("client-stop-bell-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let json = json!({"hook_event_name": "Stop", "session_id": session});
+    assert!(r.hook(&json.to_string()).status.success());
+    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
+    r.drive(&["say", "Done. Run the tests?"]);
+    c.until(
+        &mut r,
+        "the say's card",
+        "document.getElementById('sbtn').classList.contains('long')",
+    );
+    r.tab.pty.write(b"printf '\\007'\r")?;
+    c.until(
+        &mut r,
+        "the plain card with its Reply field",
+        "layout.waiting && layout.turn === 'idle' \
+         && document.getElementById('sbtn').classList.contains('long') \
+         && !document.querySelector('#sbtn .wt').checkVisibility() \
+         && !document.querySelector('#sbtn .gt').checkVisibility() \
+         && document.getElementById('reply').checkVisibility() \
+         && !document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you')",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+mod os {
+    //! The glance tests, which write Laura's sessions folder and match the folder's path, without
+    //! Windows' `\\?\`: a pull request runs them on macOS and Windows too (#397).
+
+    use super::*;
+
+    /// #214: after a submitted inline review, the canvas shows the project at a glance, and its
+    /// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
+    /// folder is the crate, which has a README.
+    #[test]
+    fn a_click_on_the_glance_opens_the_file() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        // The shared home (`isolate_home`): before the rig, which picks the canvas at its first turn.
+        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
+        std::fs::create_dir_all(&sessions)?;
+        let review = json!({"type": "review", "ts": 1, "pane": 1, "path": "x"});
+        std::fs::write(sessions.join("client-glance.ndjson"), format!("{review}\n"))?;
+        let mut r = bare()?;
+        let c = Client::open(&mut r, &path);
+        let at = c.until(
+        &mut r,
+        "the README card's button",
+        "layout?.canvas === 'glance' && (() => { \
+           const b = document.querySelector('#canvas .glance [data-path=\"README.md\"]')?.getBoundingClientRect(); \
+           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
+    );
+        c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+        c.until(
+        &mut r,
+        "README.md in a focused file pane",
+        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'README.md')",
+    );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// The glance at 1280×870, with a session in the crate, the rig's folder, for the sessions card. The
+    /// home is the shared one, as in `a_click_on_the_glance_opens_the_file`.
+    fn open_glance(r: &mut Rig, path: &std::path::Path) -> Result<Client> {
+        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
+        std::fs::create_dir_all(&sessions)?;
+        let root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
+        // As Laura names its folder: without Windows' `\\?\`.
+        let root = root.to_string_lossy();
+        let root = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
+        let ready = json!({"type": "ready", "ts": 1, "root": root, "title": "Glance fit"});
+        let review = json!({"type": "review", "ts": 2, "pane": 1, "path": root.join("README.md")});
+        std::fs::write(
+            sessions.join("client-glance-fit.ndjson"),
+            format!("{ready}\n{review}\n"),
+        )?;
+        let c = Client::open(r, path);
+        c.resize(1280, 870);
+        c.until(
+            r,
+            "the glance's sessions card",
+            "layout?.canvas === 'glance' && document.querySelector('#canvas .glance .sess')",
+        );
+        for _ in 0..10 {
+            r.pump();
+        }
+        Ok(c)
+    }
+
+    /// #258: the glance shows README, Latest (or Changes) and Recently in this folder side by side, as
+    /// tall as the room above the drawer at its least height. The drawer covers the cards' lower part;
+    /// the user drags the drawer to its least height and sees each card in full, while the canvas holds
+    /// still. The crate's README is long, so the README card scrolls inside itself.
+    #[test]
+    fn the_glance_shows_in_full_over_the_least_drawer() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        let measure = "(() => { const c = document.getElementById('canvas'), \
+           cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
+         return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
+           bottom: Math.max(...cards.map(g => box(g).bottom)), drawer: box(document.getElementById('p0')).top, \
+           scrolls: c.scrollHeight > c.clientHeight + 1, \
+           spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
+           short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
+        let before = c.eval(measure).map_err(anyhow::Error::msg)?;
+        let rects = before["rects"].as_array().cloned().unwrap_or_default();
+        let at = |i: usize, k: usize| rects[i][k].as_f64().unwrap_or(f64::NAN);
+        assert_eq!(rects.len(), 3, "three cards: {before}");
+        assert!(
+            (0..3).all(|i| (at(i, 1) - at(0, 1)).abs() <= 1.0)
+                && at(0, 0) < at(1, 0)
+                && at(1, 0) < at(2, 0),
+            "three cards side by side: {before}"
+        );
+        assert!(
+            at(0, 2) > at(1, 2) && at(0, 2) > at(2, 2),
+            "the README card is the widest: {before}"
+        );
+        assert_eq!(before["scrolls"], json!(false), "{before}");
+        assert_eq!(before["spill"], json!(0), "{before}");
+        assert_eq!(before["short"], json!([]), "{before}");
+        let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+        assert!(
+            num(&before, "drawer") < num(&before, "bottom"),
+            "the drawer covers the cards: {before}"
+        );
+        // As in `a_drawer_step_holds_while_the_web_app_reconnects`: no socket, so the steps change the
+        // drawer and save no height to the shared home.
+        c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
+            .map_err(anyhow::Error::msg)?;
+        for _ in 0..10 {
+            c.press(CTRL_SHIFT_DOWN);
+        }
+        // A turn of the shell's `ResizeObserver`.
+        let after = c
+            .eval(&format!(
+                "new Promise(r => setTimeout(() => r({measure}), 100))"
+            ))
+            .map_err(anyhow::Error::msg)?;
+        assert_eq!(after["rects"], before["rects"], "the canvas holds still");
+        assert!(
+            num(&after, "bottom") <= num(&after, "drawer") + 1.0,
+            "the whole glance shows: {after}"
+        );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// #251: the canvas that comes back shows three skeleton cards, marked busy for a screen reader,
+    /// also after a glance with one card, until Laura's glance replaces them.
+    #[test]
+    fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        // Laura's frames, replayed: a glance with one card, the canvas hidden, then the glance again.
+        let js = "(() => {
+        const g = document.querySelector('#canvas .glance'), frame = m => ws.onmessage({ data: JSON.stringify(m) });
+        const state = () => [g.querySelectorAll('.gcard.skel').length, g.classList.contains('one'), g.getAttribute('aria-busy')];
+        const glance = { t: 'glance', readme: { name: 'README.md', html: '<p>Hi</p>' }, project: null, sessions: [] };
+        frame(glance);
+        const one = state();
+        frame({ ...layout, t: 'layout', canvas: null });
+        const hidden = state();
+        frame({ ...layout, t: 'layout', canvas: 'glance' });
+        frame(glance);
+        return [one, hidden, state()];
+    })()";
+        assert_eq!(
+            c.eval(js),
+            Ok(json!([
+                [0, true, null],
+                [3, false, "true"],
+                [0, true, null]
+            ]))
+        );
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
+
+    /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
+    /// README card takes half of the height, and the two lists share the rest.
+    #[test]
+    fn the_glance_stacks_beside_the_docked_shell() -> Result<()> {
+        let Some((path, _one)) = chrome() else {
+            return Ok(());
+        };
+        let mut r = bare()?;
+        let c = open_glance(&mut r, &path)?;
+        c.eval("document.querySelector('#p0 [data-act=dock]').click()")
+            .map_err(anyhow::Error::msg)?;
+        c.until(
+            &mut r,
+            "the canvas beside the docked shell",
+            "document.getElementById('canvas').classList.contains('docked')",
+        );
+        for _ in 0..10 {
+            r.pump();
+        }
+        let fit = c.eval(
+        "(() => { const c = document.getElementById('canvas'), box = e => e.getBoundingClientRect(), \
+             cards = [...c.querySelectorAll('.gcard')].map(box), p0 = document.getElementById('p0'), \
+             shell = box(p0), inset = parseFloat(getComputedStyle(p0, '::before').top); \
+           return { stacked: cards.every((g, i) => !i || (Math.abs(g.left - cards[0].left) <= 1 && g.top >= cards[i - 1].bottom)), \
+             top: cards[0].top - shell.top - inset, bottom: cards[2].bottom - shell.bottom + inset, \
+             readme: cards[0].height / (cards[2].bottom - cards[0].top), lists: cards[1].height - cards[2].height, \
+             scrolls: c.scrollHeight > c.clientHeight + 1, cards: cards.length }; })()",
+    );
+        let fit = fit.map_err(anyhow::Error::msg)?;
+        let num = |k: &str| fit[k].as_f64().unwrap_or(f64::NAN);
+        assert_eq!(fit["cards"], json!(3), "{fit}");
+        assert_eq!(fit["stacked"], json!(true), "{fit}");
+        assert!(
+            num("top").abs() <= 1.0 && num("bottom").abs() <= 1.0,
+            "in line with the shell's card: {fit}"
+        );
+        assert!(num("readme") >= 0.49, "the README card takes half: {fit}");
+        assert!(num("lists").abs() <= 1.0, "the lists share the rest: {fit}");
+        assert_eq!(fit["scrolls"], json!(false), "{fit}");
+        assert_eq!(c.errors(), json!([]));
+        Ok(())
+    }
 }

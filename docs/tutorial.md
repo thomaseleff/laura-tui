@@ -55,4 +55,4 @@ Laura submits your inline review into the chat, with the review body and each th
 
 ## Next
 
-Run `/laura:demo` to have your agent show you the rest: laying out panes, reviewing a plan and its code, tailing a running API, showing a page, switching workspaces, and recording feedback. For every keystroke and click, see [Navigating the workspace](navigation.md).
+Run `/laura:demo` to have your agent walk you through a small hello-world tutorial: you review a plan and its code with your agent, view the running app in a browser pane with its log in a tail pane, and move between workspaces. For every keystroke and click, see [Navigating the workspace](navigation.md).

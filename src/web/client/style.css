@@ -69,6 +69,7 @@ body { line-height: 1.5; }
 #top .l, #top .r { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #top .r { grid-column: 3; justify-content: flex-end; }
 .brand { display: flex; }
+.brand[hidden] { display: none; }
 .logo { width: 17px; height: 17px; flex: none; }
 /* The brand is the logo. With a Laura server, the logo links to the Laura server's page and dims
    on hover; without one it is a plain image. */
@@ -596,6 +597,8 @@ kbd {
   top: var(--fy, 0px); left: var(--fx, 0px); right: auto; bottom: auto; z-index: 2;
   width: min(290px, calc(100% - 2 * var(--cw) - 16px)); max-height: calc(100% - 3 * var(--ch) - 16px);
 }
+/* The comment box's row (`.fa`) needs more room than a thread alone. */
+:is(.pane:has(> iframe), .pane.browser) .rows:has(.fa) { width: min(470px, calc(100% - 2 * var(--cw) - 16px)); }
 :is(.pane:has(> iframe), .pane.browser) .inl { width: auto; margin: 0; }
 :is(.pane:has(> iframe), .pane.browser) .inl .card { margin: 0; box-shadow: var(--shadow); }
 /* A page's header has the comment-mode tool in place of the comment tool. */
@@ -620,13 +623,30 @@ kbd {
 /* A list's items are blocks of their own, closer together. */
 .blk:has(> .md > :is(ul, ol)):has(+ .blk > .md > :is(ul, ol)) { padding-bottom: 0; }
 .blk:has(> .md > :is(ul, ol)) + .blk:has(> .md > :is(ul, ol)) { padding-top: 4px; }
+/* A markdown pane's text column (#327): a cap on a line's length, as on GitHub, and a left margin
+   that grows with the pane, from one cell to six. Past the cap, the column sits in the middle of
+   the space beside the gutter (`--gx`), with equal space on both sides. The threads start at the
+   same column. */
+.rows:has(> .blk) {
+  --mw: 830px;
+  --mx: max(
+    clamp(var(--cw), calc(var(--cw) * (var(--w) - 2) / 25), calc(6 * var(--cw))),
+    calc((var(--cw) * (var(--w) - 2) - var(--gx, 0px) - var(--mw)) / 2)
+  );
+}
+/* A removed-lines row in a markdown pane: its label starts and stops with the text column, as
+   `.inl` does. `vertical-align: top` keeps the row one line high. */
+.rows:has(> .blk) > .row.gap > span:last-child {
+  display: inline-block; vertical-align: top; overflow: hidden; margin-left: var(--mx);
+  max-width: min(var(--mw), calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px) - var(--mx)));
+}
 .blk .g {
   white-space: pre; flex: none; line-height: var(--ch);
   letter-spacing: calc(var(--cw) - var(--pw));
 }
 .blk .md {
   flex: 1; min-width: 0; white-space: normal; letter-spacing: normal;
-  font: 16px/1.5 var(--sans); padding-right: calc(2 * var(--cw));
+  font: 16px/1.5 var(--sans); padding: 0 calc(2 * var(--cw)) 0 var(--mx); max-width: var(--mw);
   overflow-wrap: anywhere;
 }
 /* Hover and a thread's tint under a changed line's tint, the cursor and the highlight. */
@@ -701,9 +721,12 @@ kbd {
   padding: 10px 12px; font: 13px/1.5 var(--sans); background: #fff; border: 1px solid var(--line);
   border-radius: 10px; box-shadow: 0 1px 2px rgb(16 24 40 / .04);
 }
-/* A thread's card spans the text column: past the gutter (`--gx`, set in `paintThreads`) to the
-   markdown's right padding. */
-.inl { margin-left: var(--gx, 0px); width: calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px)); }
+/* A thread's card spans the text column: past the gutter (`--gx`, set in `paintThreads`) and a
+   markdown pane's margin (`--mx`), to the right padding or the cap on a line's length (`--mw`). */
+.inl {
+  margin-left: calc(var(--gx, 0px) + var(--mx, 0px));
+  width: min(var(--mw, 100%), calc(var(--cw) * (var(--w) - 4) - var(--gx, 0px) - var(--mx, 0px)));
+}
 .inl .card { margin: 6px 0 14px; }
 .card.on { border-color: var(--acc-line); box-shadow: var(--shadow); }
 .card.new { animation: enter .4s ease-out; }
@@ -731,11 +754,28 @@ kbd {
 .card textarea:focus, .pop textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 .pop textarea:read-only { color: var(--mute); background: #f8f8fa; }
 .btn.pri:disabled { opacity: .6; cursor: default; }
-.fa { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; }
+.fa { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 8px; container-type: inline-size; }
 .fa .btn { padding: 3px 9px; font-size: 12.5px; display: inline-flex; gap: 6px; align-items: center; }
-/* The comment box names `Ctrl+Enter`, left of its buttons. */
-.fa .fhint { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
-.fa .btn.pri kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
+/* The buttons wrap as one group; on a card too narrow for both, the main button goes under Cancel. */
+.fa .fbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+/* The comment box names `Ctrl+Enter` before its buttons, on one row with a bar between; in a card
+   too narrow for the row, the hint goes under the buttons, with no bar. 412px: the Comment row's
+   width with `quiet submit` in Inter, which Laura serves, so the width is the same on each OS. The
+   page's card (470px) holds the row also for an edit, which sits past the note's avatar. */
+/* `:not([hidden])`: the review body hides its hint, and so its bar, without the hooks (`paintReviewPop`). */
+.fa .fhint[hidden] + .sep { display: none; }
+.fa .fhint:not([hidden]) { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--mute); }
+.fa .sep { margin: 0 auto; }
+@container (width < 412px) {
+  .fa .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
+  .fa .sep { display: none; }
+}
+/* 440px: the review body's row, with **Submit review**; the popover holds it, with its padding. */
+@container (width < 440px) {
+  .pop.review .fhint { order: 2; flex-basis: 100%; justify-content: flex-end; }
+  .pop.review .sep { display: none; }
+}
+.fa .btn.pri kbd, .banner .btn.pri kbd, .head .submit kbd { background: transparent; color: #dfe2ff; border-color: rgb(255 255 255 / .35); }
 .pop {
   position: absolute; top: calc(3 * var(--ch)); right: 8px; z-index: 30; width: 360px; max-width: calc(100% - 16px);
   box-sizing: border-box; padding: 12px; font-size: 13px; background: #fff; border: 1px solid var(--line);
@@ -751,6 +791,8 @@ kbd {
 .pop .card { margin: 2px 0 8px; }
 .pop .card .ch .chip { flex: none; white-space: nowrap; }
 .pf { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line2); font-size: 12px; color: var(--mute); }
+/* Only for the hint's row: without the hooks, the review body keeps `.pop`'s width. */
+.pop.review:has(.fhint:not([hidden])) { width: 466px; }
 .pop.more { width: 260px; max-width: none; padding: 6px; }
 .pop button.mrow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 9px 10px; border-radius: 7px; text-align: left; }
 .pop .mrow:hover { background: #f4f5f8; }
@@ -786,12 +828,11 @@ kbd {
 .sbtn .say { color: var(--warn); }
 .sbtn .who { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
 .sbtn .go { display: inline-flex; align-items: center; gap: 6px; }
-/* While the agent works and nothing else shows: its dots flash one after another. */
+/* While the agent works: a wave runs through the letters' color, 110ms from one letter to the next,
+   then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
 .sbtn .wk { color: var(--mute); }
-.sbtn .wk i { font-style: normal; animation: wkdot 1.2s infinite; }
-.sbtn .wk i:nth-child(2) { animation-delay: .2s; }
-.sbtn .wk i:nth-child(3) { animation-delay: .4s; }
-@keyframes wkdot { 0%, 60%, 100% { opacity: .2; } 30% { opacity: 1; } }
+.sbtn .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
+@keyframes wkwave { 0%, 36%, 100% { color: var(--mute); } 18% { color: var(--fg); } }
 /* With the drawer closed, the agent's latest say. A short one stays on the bottom line. */
 .sbtn .said { max-width: min(46vw, 620px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .sbtn .said > * { margin: 0; font: inherit; }
@@ -812,10 +853,11 @@ kbd {
 .sbtn:not(.long) .gt { display: none; }
 .sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
 /* The say's card: the shell button alone on the bottom line, a frame around it while a long say
-   shows. A wrapper, not the button, so the card can hold more than a button may. */
+   shows. A wrapper, not the button, so the card can hold more than a button may. 252px: the
+   narrowest card whose Reply row holds `Enter Send and show the shell` whole. */
 .sayc { display: contents; }
 .sayc:has(> .sbtn.long) {
-  display: flex; flex-direction: column; align-self: end; width: min(56vw, 640px); margin-bottom: 2px; box-sizing: border-box;
+  display: flex; flex-direction: column; align-self: end; width: min(max(56vw, 252px), 640px); margin-bottom: 2px; box-sizing: border-box;
   background: #fff; border: 1px solid var(--acc-line); border-radius: 14px; box-shadow: var(--shadow);
 }
 /* A long say grows upward from the bottom line as a card: the name and the keystroke on top, the
@@ -833,20 +875,26 @@ kbd {
   display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
 }
 .sbtn.long .said > * { display: block; }
-/* The open say's Reply field, under the say. */
-.sayc .reply {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 10px 12px 28px; padding: 4px 6px 4px 10px;
-  border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: text;
-}
+/* The open say's Reply field, under the say, and its keystrokes under the field's border, as the
+   comment box's row: on one line with a bar, or one under the other in a narrow card. */
+.sayc .reply { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; }
 .sayc .reply[hidden] { display: none; }
-.sayc .reply:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines. */
+/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines (plus padding and border). */
 .sayc .reply textarea {
-  flex: 1 1 12em; min-width: 0; max-height: 12em; padding: 0; border: 0; outline: none; resize: none; overflow: auto;
-  font: 13px/1.5 var(--sans); color: var(--fg); background: none;
+  flex: none; box-sizing: border-box; min-width: 0; max-height: calc(12em + 12px); padding: 5px 10px;
+  border: 1px solid var(--line); border-radius: 8px; outline: none; resize: none; overflow: auto;
+  font: 13px/1.5 var(--sans); color: var(--fg); background: #fff;
 }
-/* In a narrow card, the keystrokes move under the field, so the field keeps its width. */
-.sayc .reply .keys { color: var(--mute); font-size: 12px; }
+.sayc .reply textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+.sayc .reply .keys { color: var(--mute); font-size: 12px; container-type: inline-size; }
+/* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
+.sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }
+.sayc .reply .stay > span { white-space: nowrap; }
+/* 344px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
+@container (width < 344px) {
+  .sayc .reply .stay:not([hidden]) { flex-direction: column; align-items: flex-start; }
+  .sayc .reply .stay .sep { display: none; }
+}
 .sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
 /* Read by a screen reader only: each new say. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -856,7 +904,8 @@ kbd {
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
 #hint > * { flex: none; }
-#hint .sep { width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
+/* A bar between two keystroke hints side by side: the hint line, the Reply field, the comment box. */
+.sep { display: inline-block; flex: none; vertical-align: middle; width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
 #hint .off { display: flex; align-items: center; gap: 6px; opacity: .45; }
 /* A dimmed keystroke's reason, above the bottom line, in the look of `[data-tip]`. */
 .htip {
@@ -943,9 +992,55 @@ body.ended #ws { opacity: .4; }
 /* Beside **Use this tab**, **Show the workspaces** is the second choice. */
 #continue:not([hidden]) ~ #showws { color: var(--fg); background: #fff; border-color: var(--line); }
 
-/* The Laura server's page (`serve.html`). The page scrolls, and the top bar is in the flow. */
-body.sv { height: auto; min-height: 100%; overflow: auto; display: flex; flex-direction: column; }
-.sv #top { position: static; flex: none; }
+/* The Laura server's page (`serve.html`). The page scrolls. `--appx` is where the page and the
+   workspace's frame start: after the rail, and after the side nav while it is pinned. */
+body.sv {
+  --railw: 52px; --navw: 252px; --appx: var(--railw);
+  height: auto; min-height: 100%; overflow: auto; display: flex; flex-direction: column; box-sizing: border-box;
+}
+body.sv.pinned { --appx: calc(var(--railw) + var(--navw)); }
+body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
+#rail {
+  position: fixed; z-index: 30; top: 0; bottom: 0; left: 0; width: var(--railw); box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0 10px;
+  background: #fbfbfc; border-right: 1px solid var(--line);
+}
+#rail[hidden] { display: none; }
+.rl {
+  position: relative; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 9px;
+  background: none; color: var(--mute); cursor: pointer;
+}
+.rl:hover { background: #eef0f4; color: var(--fg); }
+.rl.on { background: var(--acc-soft); color: var(--acc); }
+.rl.brand { margin-bottom: 8px; }
+.rl.brand img { width: 20px; height: 20px; }
+.rl .ic { width: 18px; height: 18px; }
+/* A workspace waits while the side nav is condensed: a dot on the Workspaces tab. */
+.rl .wd { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); border: 2px solid #fbfbfc; }
+#rail .grow { flex: 1; }
+/* Condensed, the side nav shows only while it floats over the page. */
+#navp {
+  position: fixed; z-index: 29; top: 0; bottom: 0; left: var(--railw); width: var(--navw); box-sizing: border-box;
+  display: none; flex-direction: column; padding: 12px 10px; background: #fbfbfc; border-right: 1px solid var(--line); overflow: auto;
+}
+:is(.sv.pinned, .sv.float) #navp:not([hidden]) { display: flex; }
+.sv.float #navp { box-shadow: 12px 0 40px rgb(16 24 40 / .12); }
+.nh { display: flex; align-items: baseline; gap: 8px; padding: 2px 8px 10px; font-weight: 600; }
+.nh .mute { font: 500 12px var(--sans); }
+/* `minmax(0, 1fr)`: an `auto` track takes the label's whole width, so the label never ends in "…". */
+.nl { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.nr {
+  width: 100%; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 16px; border: 0; border-radius: 8px;
+  background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;
+}
+.nr:hover { background: #eef0f4; }
+.nr.cur { background: var(--acc-soft); }
+.nr .t { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nr .t.none { font-weight: 400; color: var(--mute); }
+.nr .wdot.wk { background: var(--acc); animation: pulse 1.2s infinite; }
+@media (prefers-reduced-motion: reduce) { .nr .wdot.wk { animation: none; } }
+.ng + .ng { margin-top: 10px; }
+.ng .gh { padding: 4px 8px; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
 .sv main { max-width: 760px; width: 100%; box-sizing: border-box; margin: 14px auto 30px; padding: 0 20px; flex: 1; }
 .sv h1 { font-size: 20px; margin: 0 0 14px; }
 .sv h2 { font-size: 14px; margin: 26px 0 10px; }
@@ -1012,6 +1107,12 @@ body.sv { height: auto; min-height: 100%; overflow: auto; display: flex; flex-di
   max-width: 760px; width: 100%; box-sizing: border-box; margin: 0 auto 18px; padding: 0 20px;
 }
 .sv-footline[hidden] { display: none; }
+/* A workspace on the page, over the list. A hidden frame keeps its layout, so its shell keeps its
+   size: `visibility`, not `display`. */
+#stage { position: fixed; inset: 0 0 0 var(--appx); z-index: 10; background: var(--bg); }
+#stage[hidden] { display: block; visibility: hidden; }
+#stage iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+#stage iframe.off { visibility: hidden; }
 .sv-gate { max-width: 500px; box-sizing: border-box; margin: 70px auto; padding: 26px 28px; }
 .sv-gate h1 { font-size: 18px; }
 .sv-gate ol { padding-left: 18px; }

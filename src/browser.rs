@@ -190,12 +190,12 @@ pub struct Browser {
 
 impl Browser {
     /// Start `path` headless on a fresh profile with CDP on a port the OS picks, and connect to
-    /// it on another thread, with Chrome's `disabled` features off beside Laura's own. The receiver
-    /// gets Laura's browser, or why it didn't start.
-    pub fn launch(path: &Path, disabled: &[&str]) -> Start {
+    /// it on another thread, with Chrome's `disabled` features off beside Laura's own and `args`
+    /// after Laura's flags. The receiver gets Laura's browser, or why it didn't start.
+    pub fn launch(path: &Path, disabled: &[&str], args: &[String]) -> Start {
         let (tx, rx) = channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        match Browser::spawn(path, disabled) {
+        match Browser::spawn(path, disabled, args) {
             Ok(proc) => {
                 let (path, cancel) = (path.to_path_buf(), cancel.clone());
                 crate::log::spawn("browser-start", move || {
@@ -216,10 +216,10 @@ impl Browser {
     }
 
     /// Start `path`'s process on a fresh profile.
-    fn spawn(path: &Path, disabled: &[&str]) -> Result<Proc> {
+    fn spawn(path: &Path, disabled: &[&str], args: &[String]) -> Result<Proc> {
         let logs = crate::log::dir();
         let (profile, log, stderr) = new_profile(logs.as_deref())?;
-        let mut cmd = chrome_command(path, disabled, &profile, stderr, logs.is_some());
+        let mut cmd = chrome_command(path, disabled, args, &profile, stderr, logs.is_some());
         #[cfg(unix)]
         let mut watcher = match watcher(&profile) {
             Ok(w) => w,
@@ -496,11 +496,12 @@ fn kept_log(dir: &Path) -> Option<(PathBuf, std::fs::File)> {
 }
 
 /// Chrome's command line: headless on `profile`, CDP on a port the OS picks, with Chrome's
-/// `disabled` features off beside Laura's own, and its output to `stderr`. With `logging`, Chrome
-/// writes its own warnings and errors there too.
+/// `disabled` features off beside Laura's own, `args` after Laura's flags, and its output to
+/// `stderr`. With `logging`, Chrome writes its own warnings and errors there too.
 fn chrome_command(
     path: &Path,
     disabled: &[&str],
+    args: &[String],
     profile: &Path,
     stderr: std::fs::File,
     logging: bool,
@@ -544,6 +545,7 @@ fn chrome_command(
         // which can hold a secret, such as the web app's token in the client tests.
         cmd.args(["--enable-logging=stderr", "--v=0", "--log-level=1"]);
     }
+    cmd.args(args);
     // Chrome leads its own process group, which its helpers join, so the watcher can end them all.
     #[cfg(unix)]
     cmd.process_group(0);

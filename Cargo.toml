@@ -1,6 +1,6 @@
 [package]
 name = "laura-tui"
-version = "0.22.1"
+version = "0.23.2"
 edition = "2024"
 description = "Laura is a pair-programming operating system that runs as an app in your browser or your terminal, for you and your coding agent."
 license = "MIT"

@@ -2,7 +2,9 @@
 //! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
 //! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
-//! agent's exit forget the turn; a hook from another session changes nothing.
+//! agent's exit forget the turn; an `Enter` at a prompt keeps the say, and a new session ends it; a
+//! hook from another session changes nothing; a context clear starts the new chat's session, but not
+//! after the agent's chat exits.
 
 use laura::tab::held_notice;
 
@@ -17,13 +19,26 @@ fn hook(rig: &mut Rig, event: &str, session: &str) {
 /// `laura hook` with `event` from `session`, about the call in `fields` (`bash`, `question`).
 #[track_caller]
 fn hook_on(rig: &mut Rig, event: &str, session: &str, fields: Value) {
+    let out = hook_out(rig, event, session, fields);
+    assert!(out.is_empty(), "laura hook printed {out:?}");
+}
+
+/// `laura hook` with `event` from `session` and the hook's other `fields`; it exits 0. Its stdout.
+#[track_caller]
+fn hook_out(rig: &mut Rig, event: &str, session: &str, fields: Value) -> String {
     let mut json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
     json.as_object_mut()
         .expect("a JSON object")
         .extend(fields.as_object().expect("a JSON object").clone());
     let out = rig.hook(&json.to_string());
     assert!(out.status.success(), "laura hook {event} failed");
-    assert!(out.stdout.is_empty(), "laura hook printed {:?}", out.stdout);
+    String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+/// The `SessionStart` hook of the chat `session`, which Claude Code starts on `source`.
+#[track_caller]
+fn session_start(rig: &mut Rig, session: &str, source: &str) -> String {
+    hook_out(rig, "SessionStart", session, json!({"source": source}))
 }
 
 /// The fields of a hook about the agent's Bash call that runs `command`.
@@ -39,7 +54,11 @@ fn question(server: &str, id: &str) -> Value {
 /// A workspace whose agent `claude` ran `ready --session <session>`, with a file pane (`1`) that
 /// holds the user's comment on line 2.
 fn commented(name: &str) -> Result<(Rig, Ws, String, tempfile::TempDir)> {
-    let mut rig = Rig::new()?;
+    commented_on(Rig::new()?, name)
+}
+
+/// `commented`, on `rig`.
+fn commented_on(mut rig: Rig, name: &str) -> Result<(Rig, Ws, String, tempfile::TempDir)> {
     let mut ws = rig.connect();
     let name = session(name);
     rig.drive(&["ready", "--session", &name, "--agent", "claude"]);
@@ -153,6 +172,57 @@ fn the_answered_question_ends_the_prompt() -> Result<()> {
     Ok(())
 }
 
+/// An `Enter` at a permission prompt answers the prompt, not the say, so the shell button keeps the
+/// say; the next `Enter`, at the agent's prompt, sends a message and ends the say (#383).
+#[test]
+fn an_enter_at_a_prompt_keeps_the_say() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-enter-say")?;
+    rig.drive(&["say", "Run the tests?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
+        l["turn"] == "unknown"
+    });
+    assert_eq!(answered["said"], true, "{answered}");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
+    Ok(())
+}
+
+/// A plan's "Yes, clear context" keeps the say at the prompt, but the new session's History holds
+/// no say, so the new session ends the say (#383).
+#[test]
+fn a_plan_approval_with_a_clear_ends_the_say() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-clear-say")?;
+    rig.drive(&["say", "Approve the plan?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
+        l["turn"] == "unknown"
+    });
+    assert_eq!(answered["said"], true, "{answered}");
+    hook_on(&mut rig, "SessionEnd", &name, json!({"reason": "clear"}));
+    session_start(&mut rig, &session("turn-clear-say-next"), "clear");
+    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
+    Ok(())
+}
+
+/// A `ready` from another session starts a new History, which holds no say (#383).
+#[test]
+fn a_ready_from_another_session_ends_the_say() -> Result<()> {
+    let (mut rig, mut ws, _name, _dir) = commented("turn-ready-say")?;
+    rig.drive(&["say", "Go?"]);
+    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
+    let next = session("turn-ready-say-next");
+    rig.drive(&["ready", "--session", &next, "--agent", "claude"]);
+    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
+    Ok(())
+}
+
 #[test]
 fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-keys")?;
@@ -183,6 +253,38 @@ fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
+    Ok(())
+}
+
+/// #404: the layout frame's `status`, which each list of workspaces shows, follows the turn; a
+/// prompt waits until the user answers it, not when the user moves to the shell; a bell waits too.
+#[test]
+fn the_status_follows_the_wait_and_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-status")?;
+    layout_when(&mut rig, &mut ws, "idle", |l| l["status"] == "idle");
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "waiting", |l| l["status"] == "waiting");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
+    assert_eq!(
+        l["status"], "waiting",
+        "a move to the shell ended the wait: {l}"
+    );
+    // `Enter` answers the prompt; Laura can't tell the turn until the next hook.
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "answered", |l| l["status"] == "idle");
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
+    hook(&mut rig, "Stop", &name);
+    layout_when(&mut rig, &mut ws, "idle", |l| l["status"] == "idle");
+    #[cfg(unix)]
+    {
+        rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+        rig.tab.pty.write(b"printf '\\007'\r")?;
+        layout_when(&mut rig, &mut ws, "the bell", |l| l["status"] == "waiting");
+    }
     Ok(())
 }
 
@@ -240,7 +342,7 @@ fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
 
 #[test]
 fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
-    let (mut rig, mut ws, name, _dir) = commented("turn-stay")?;
+    let (mut rig, mut ws, name, _dir) = commented_on(Rig::cat("cat")?, "turn-stay")?;
     let stay = |a: Value| {
         let mut a = a;
         a["after"] = json!("stay");
@@ -250,7 +352,7 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     layout_when(&mut rig, &mut ws, "no stay", |l| l["stay"] == false);
     let acted = rig.act(
         &mut ws,
-        stay(json!({"act": "reply", "text": "echo unknown-reply"})),
+        stay(json!({"act": "reply", "text": "unknown-reply"})),
     );
     assert_eq!(acted["ok"], true, "{acted}");
     assert_eq!(rig.tab.focus, 0, "the reply moved the focus to the shell");
@@ -261,10 +363,7 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     layout_when(&mut rig, &mut ws, "stay", |l| l["stay"] == true);
     rig.drive(&["say", "Go?"]);
     layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    let acted = rig.act(
-        &mut ws,
-        stay(json!({"act": "reply", "text": "echo stay-reply"})),
-    );
+    let acted = rig.act(&mut ws, stay(json!({"act": "reply", "text": "stay-reply"})));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("stay-reply");
     layout_when(
@@ -294,6 +393,119 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
         &mut ws,
         "the pane's focus, the drawer closed",
         |l| l["focus"] == 1 && l["drawer_open"] == false,
+    );
+    Ok(())
+}
+
+/// After `/clear`, Claude Code goes on in a new session: its `SessionStart` starts that session as
+/// `ready` does, and tells the new chat where it runs. Laura takes the new chat's hooks and no
+/// longer the old one's, and the new chat's own `ready` keeps the turn.
+#[test]
+fn a_clear_starts_the_new_chats_session() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-clear")?;
+    let next = session("turn-clear-next");
+    let out = session_start(&mut rig, &next, "clear");
+    assert!(
+        out.starts_with("This chat runs in a Laura workspace."),
+        "{out}"
+    );
+    let json: Value =
+        serde_json::from_str(&out[out.find('{').expect("the JSON that laura ready prints")..])?;
+    let journal = json["journal"].as_str().unwrap_or_default();
+    assert!(journal.contains(&next), "the new chat's journal: {json}");
+
+    hook(&mut rig, "PermissionRequest", &next);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    rig.drive(&["ready", "--session", &next]);
+    // A focus move sends a frame after the `ready`, so it shows the `ready`'s effect.
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
+    assert_eq!(
+        l["turn"], "asking",
+        "the new chat's ready kept the turn: {l}"
+    );
+
+    hook(&mut rig, "Stop", &name);
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["text"], held_notice("claude"), "{acted}");
+    Ok(())
+}
+
+/// A `claude` that a tool starts in the shell sends its own `SessionStart`: only a clear moves the
+/// hooks.
+#[test]
+fn a_startup_from_another_session_keeps_the_agents_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-startup")?;
+    let out = session_start(&mut rig, "other", "startup");
+    assert!(out.is_empty(), "laura hook printed {out:?}");
+    hook(&mut rig, "PermissionRequest", "other");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    Ok(())
+}
+
+/// A plan's "Yes, clear context": the user's `Enter` at the prompt, the old session's end, then
+/// the new session's start and its first tool call.
+#[test]
+fn a_plan_approval_with_a_clear_keeps_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-plan")?;
+    hook(&mut rig, "PermissionRequest", &name);
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "unknown", |l| l["turn"] == "unknown");
+    hook_on(&mut rig, "SessionEnd", &name, json!({"reason": "clear"}));
+    let next = session("turn-plan-next");
+    session_start(&mut rig, &next, "clear");
+    hook(&mut rig, "PostToolUse", &next);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    Ok(())
+}
+
+/// The old session's `SessionEnd` may come after the new session's start: Laura no longer takes the
+/// old session's hooks.
+#[test]
+fn a_late_session_end_of_the_old_session_keeps_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-late-end")?;
+    let next = session("turn-late-end-next");
+    session_start(&mut rig, &next, "clear");
+    hook(&mut rig, "UserPromptSubmit", &next);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    hook_on(&mut rig, "SessionEnd", &name, json!({"reason": "clear"}));
+    // The hook's answer comes after Laura took it, so the next frame shows its effect.
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    let l = layout_when(&mut rig, &mut ws, "the shell's focus", |l| l["focus"] == 0);
+    assert_eq!(l["turn"], "working", "{l}");
+    Ok(())
+}
+
+/// After the agent's chat exits, a `claude` that the user starts in the shell and clears doesn't
+/// take the hooks; a resume of the agent's chat takes them again, and its clear moves them.
+#[test]
+fn an_exit_keeps_the_hooks_from_a_clear_in_another_chat() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-exit")?;
+    hook_on(
+        &mut rig,
+        "SessionEnd",
+        &name,
+        json!({"reason": "prompt_input_exit"}),
+    );
+    let out = session_start(&mut rig, "other", "clear");
+    assert!(out.is_empty(), "laura hook printed {out:?}");
+    hook(&mut rig, "PermissionRequest", "other");
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
+    rig.shell_shows("[laura review · pane #1 · ");
+
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    let out = session_start(&mut rig, &session("turn-exit-next"), "clear");
+    assert!(
+        out.starts_with("This chat runs in a Laura workspace."),
+        "{out}"
     );
     Ok(())
 }

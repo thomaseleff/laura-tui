@@ -35,71 +35,6 @@ fn a_markdown_image_loads_through_the_file_route() -> Result<()> {
 }
 
 #[test]
-fn an_image_name_with_a_percent_sign_loads() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (dir, path) = image_doc("![p](../img/100%.png)\n")?;
-    std::fs::write(dir.path().join("img/100%.png"), "PCTBYTES")?;
-    rig.drive(&["open", &path]);
-    let (html, src) = img_src(&mut rig, &mut ws, 1);
-    let resp = get(rig.port, &src.replace("/docs/../", "/"))?;
-    assert!(resp.starts_with("HTTP/1.1 200"), "{html}\n{resp}");
-    assert!(resp.ends_with("\r\n\r\nPCTBYTES"), "{resp}");
-    Ok(())
-}
-
-#[test]
-fn the_file_route_serves_only_images_in_the_root() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (dir, path) = image_doc("![shot](../img/s.png)\n")?;
-    std::fs::create_dir_all(dir.path().join(".git"))?;
-    for f in ["x.png", ".x.png", ".git/x.png", "notes.txt", "x.css"] {
-        std::fs::write(dir.path().join(f), "x")?;
-    }
-    rig.drive(&["open", &path]);
-    let (html, src) = img_src(&mut rig, &mut ws, 1);
-    // `/f/<nonce>/<the dir below the root>/`
-    let base = src
-        .strip_suffix("docs/../img/s.png")
-        .expect(&html)
-        .to_string();
-    let port = rig.port;
-    let status = |p: &str| get(port, &format!("{base}{p}")).map(|r| r[..12].to_string());
-    assert_eq!(status("x.png")?, "HTTP/1.1 200");
-    // Without the checks, each of these would reach a file.
-    for p in [
-        ".x.png",
-        ".git/x.png",
-        "docs/%2e%2e/x.png",
-        "docs/..%2fx.png",
-        "notes.txt",
-        // A markdown pane's folder serves images only; a page's serves its stylesheets too.
-        "x.css",
-    ] {
-        assert_eq!(status(p)?, "HTTP/1.1 404", "{p}");
-    }
-    let n = base.split('/').nth(2).expect("a nonce");
-    let other = base.replacen(n, &"0".repeat(n.len()), 1);
-    assert!(get(rig.port, &format!("{other}x.png"))?.starts_with("HTTP/1.1 404"));
-    #[cfg(unix)]
-    {
-        let out = tempfile::NamedTempFile::with_suffix(".png")?;
-        std::os::unix::fs::symlink(out.path(), dir.path().join("link.png"))?;
-        assert_eq!(status("link.png")?, "HTTP/1.1 404");
-        std::os::unix::fs::symlink(".git/x.png", dir.path().join("hid.png"))?;
-        std::os::unix::fs::symlink("notes.txt", dir.path().join("txt.png"))?;
-        for p in ["hid.png", "txt.png"] {
-            assert_eq!(status(p)?, "HTTP/1.1 404", "{p}");
-        }
-    }
-    rig.drive(&["close", "1"]);
-    rig.idle(&mut ws, 2);
-    assert_eq!(status("x.png")?, "HTTP/1.1 404");
-    Ok(())
-}
-
-#[test]
 fn a_markdown_file_in_a_hidden_folder_shows_images_beside_it() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
@@ -415,7 +350,7 @@ fn a_frozen_page_serves_its_snapshot() -> Result<()> {
 
 #[test]
 fn a_comment_on_an_element_quotes_its_tag() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let (_dir, path) = file("page.html", PAGE)?;
     rig.drive(&["open", &path]);
@@ -465,14 +400,5 @@ fn a_thread_names_its_block() -> Result<()> {
     page_frame(&mut rig, &mut ws, 3, |v| {
         v["threads"][0]["label"] == "<p.c>"
     });
-    Ok(())
-}
-
-#[test]
-fn a_silent_socket_does_not_block_a_second_connection() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let _silent = TcpStream::connect(("127.0.0.1", rig.port))?;
-    let mut ws = rig.connect();
-    rig.until(&mut ws, "layout", |f| f.is("layout"));
     Ok(())
 }

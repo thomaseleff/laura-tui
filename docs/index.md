@@ -12,11 +12,8 @@ Your agent can open the file you're discussing, the plan you're following, the d
 > [!TIP]
 > **New:**
 >
-> - The web app starts with the shell in the drawer, over a start canvas that shows the first steps. After your first inline review, the start canvas shows the project at a glance: the README, the changes on your branch and your recent sessions in the folder. See [The drawer](navigation.md#the-drawer).
-> - Drag the line between two panes to resize them. Laura keeps your size until you double-click the line. See [Resize panes](navigation.md#resize-panes).
-> - Drag the drawer's grip, or press ``Ctrl+Shift+↑ ↓``, to set the drawer's height. Laura keeps the height for each workspace you start. See [The drawer](navigation.md#the-drawer).
-> - Laura tints the changed lines in each file pane, in place of the gutter marks. See [Changed lines](navigation.md#changed-lines).
-> - A collapsed thread shows as one row with its line, its authors and its number of comments. See [Threads and inline reviews](navigation.md#threads-and-inline-reviews).
+> - The Laura server's page shows each workspace beside a side nav, which lists the running workspaces by folder and marks each one that waits for you. Select **+** on the rail to start another workspace on the same page. See [The Laura server](workspace.md#the-laura-server).
+> - In the pane selector (`Ctrl+P`), type a file's name to find a file in the workspace's folder, then press `Enter` to open the file in a pane. See [Open a file from the pane selector](navigation.md#open-a-file-from-the-pane-selector).
 
 **Laura lets you:**
 

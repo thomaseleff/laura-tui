@@ -5,6 +5,7 @@
 
 use std::io::{ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::LazyLock;
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
@@ -16,12 +17,23 @@ pub(crate) const REFERRER_POLICY: &str = "no-referrer";
 /// `'unsafe-inline'` styles: pane rows carry inline `style`. Script only from Laura's own files,
 /// so an escaping bug in pane HTML can't run code that holds the shell's websocket. `data:`
 /// images: the tab icon with the wait's dot, which the page makes from `favicon.svg`.
-pub(crate) const CSP: &str = "default-src 'self'; img-src 'self' data:; \
-     style-src 'self' 'unsafe-inline'; frame-ancestors 'none'";
+/// `frame_src`: the pages that the response may frame. `frame_ancestors`: the pages that may frame
+/// the response.
+pub(crate) fn csp(frame_src: &str, frame_ancestors: &str) -> String {
+    format!(
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+         frame-src {frame_src}; frame-ancestors {frame_ancestors}"
+    )
+}
+
+/// The policy of a response that no page frames.
+pub(crate) static CSP: LazyLock<String> = LazyLock::new(|| csp("'self'", "'none'"));
 
 /// Browsers send every `localhost` cookie to every port, so headers easily pass 8 KB.
 const MAX_HEAD: usize = 64 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a kept connection waits for its next request (`next_head`).
+const KEEP_ALIVE: Duration = Duration::from_secs(60);
 
 /// A read or write on a polling socket that found nothing to do: no frame yet, or a full socket.
 /// A polling socket is non-blocking (`poll`), so both are `WouldBlock`. A signal ends a read with
@@ -120,9 +132,19 @@ pub(crate) fn listen(port: u16) -> Result<TcpListener> {
     })
 }
 
+/// The head that `answers` sends, so a listener tells the check from a real connection: a browser
+/// always sends `Host`, so no real request matches it.
+const CHECK: &[u8] = b"HEAD /laura-check HTTP/1.1\r\n\r\n";
+
 /// Whether a process listens on `127.0.0.1:port`.
 pub(crate) fn answers(port: u16) -> bool {
-    TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(200)).is_ok()
+    let to = Duration::from_millis(200);
+    let Ok(mut s) = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), to) else {
+        return false;
+    };
+    // The port answered whether or not the listener took the bytes.
+    let _ = s.write_all(CHECK);
+    true
 }
 
 /// `n` random bytes as hex.
@@ -169,11 +191,17 @@ pub(crate) fn same(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Peek a request's head, so tungstenite can still read it for a websocket: the head, or `None`
-/// when the client closes or stalls, or sends a head over `MAX_HEAD` (answered 431).
+/// when the client closes or stalls, sends a head over `MAX_HEAD` (answered 431), or is `answers`'s
+/// check.
 pub(crate) fn peek_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     let head = peek_head_bytes(stream)?;
-    if let Some(h) = &head {
-        tracing::debug!(request = %request_line(h), "request");
+    match &head {
+        Some(h) if h == CHECK => {
+            tracing::trace!("a port check");
+            return Ok(None);
+        }
+        Some(h) => tracing::debug!(request = %request_line(h), "request"),
+        None => {}
     }
     Ok(head)
 }
@@ -188,6 +216,36 @@ pub(crate) fn request_line(head: &[u8]) -> String {
     format!("{method} {path}")
 }
 
+/// The next request's head on a kept connection (see `peek_head`): `None` when the client closes
+/// the connection, or sends nothing for `KEEP_ALIVE`.
+pub(crate) fn next_head(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
+    stream.set_read_timeout(Some(KEEP_ALIVE))?;
+    match stream.peek(&mut [0]) {
+        Ok(0) => {
+            tracing::debug!("the client closed the connection");
+            return Ok(None);
+        }
+        Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            tracing::debug!("the connection idled for 60 s");
+            return Ok(None);
+        }
+        Err(e) if reset(&e) => {
+            tracing::debug!("the client reset the connection");
+            return Ok(None);
+        }
+        r => r?,
+    };
+    peek_head(stream)
+}
+
+/// The client ended the connection with a reset: a normal end, as a close.
+fn reset(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+    )
+}
+
 fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
     stream.set_read_timeout(Some(HEAD_TIMEOUT))?;
     let deadline = Instant::now() + HEAD_TIMEOUT;
@@ -197,6 +255,10 @@ fn peek_head_bytes(stream: &mut TcpStream) -> Result<Option<Vec<u8>>> {
             // The read timeout: no byte within `HEAD_TIMEOUT`.
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
                 tracing::debug!(bytes = 0, "no full head within 5 s");
+                return Ok(None);
+            }
+            Err(e) if reset(&e) => {
+                tracing::debug!("the client reset the connection");
                 return Ok(None);
             }
             r => r?,
@@ -236,18 +298,77 @@ pub(crate) fn foreign_subresource(head: &str) -> bool {
         && !header(head, "Sec-Fetch-Mode").is_some_and(|m| m.eq_ignore_ascii_case("navigate"))
 }
 
+/// The hosts a page of Laura's servers loads at; #163 adds its hosts here.
+pub(crate) const PAGE_HOSTS: [&str; 2] = ["127.0.0.1", "localhost"];
+
 /// Whether `origin` is the page that the server on `port` serves. Checked against our own address:
 /// under DNS rebinding, Host carries the attacker's domain.
 pub(crate) fn our_origin(origin: Option<&str>, port: u16) -> bool {
-    origin.is_some_and(|o| {
-        o == format!("http://127.0.0.1:{port}") || o == format!("http://localhost:{port}")
-    })
+    origin.is_some_and(|o| PAGE_HOSTS.iter().any(|h| o == format!("http://{h}:{port}")))
 }
 
+/// Whether a response leaves its connection open for the client's next request.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Connection {
+    Close,
+    KeepAlive,
+}
+
+impl Connection {
+    /// The `Connection` header's value.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Connection::Close => "close",
+            Connection::KeepAlive => "keep-alive",
+        }
+    }
+}
+
+/// `KeepAlive` only for an HTTP/1.1 `GET` with no body and no `Connection: close`. Laura reads no
+/// request body, so the body's bytes would read as the next head; Laura answers `HEAD` with a body,
+/// which the client would read as the next response.
+pub(crate) fn connection(head: &str) -> Connection {
+    let line = head.lines().next().unwrap_or_default();
+    let close = header(head, "Connection")
+        .is_some_and(|c| c.split(',').any(|t| t.trim().eq_ignore_ascii_case("close")));
+    let keep = line.starts_with("GET ")
+        && line.ends_with(" HTTP/1.1")
+        && header(head, "Content-Length").is_none()
+        && header(head, "Transfer-Encoding").is_none()
+        && !close;
+    if keep {
+        Connection::KeepAlive
+    } else {
+        Connection::Close
+    }
+}
+
+/// A response that closes the connection: the Laura server and the CDP proxy answer one request on
+/// each connection.
 pub(crate) fn respond(
     stream: &mut TcpStream,
     status: &str,
     body: Option<(&str, &[u8])>,
+) -> Result<()> {
+    respond_as(stream, status, body, Connection::Close)
+}
+
+pub(crate) fn respond_as(
+    stream: &mut TcpStream,
+    status: &str,
+    body: Option<(&str, &[u8])>,
+    conn: Connection,
+) -> Result<()> {
+    respond_framed(stream, status, body, conn, &CSP)
+}
+
+/// `respond_as` with the policy `csp`, for a page that another page may frame.
+pub(crate) fn respond_framed(
+    stream: &mut TcpStream,
+    status: &str,
+    body: Option<(&str, &[u8])>,
+    conn: Connection,
+    csp: &str,
 ) -> Result<()> {
     let (mime, body) = body.unwrap_or(("text/plain", b""));
     tracing::debug!(status, bytes = body.len(), "reply");
@@ -260,8 +381,9 @@ pub(crate) fn respond(
         stream,
         "HTTP/1.1 {status}\r\nContent-Type: {mime}{charset}\r\nContent-Length: {}\r\n\
          Cache-Control: no-store\r\nReferrer-Policy: {REFERRER_POLICY}\r\n\
-         Content-Security-Policy: {CSP}\r\nConnection: close\r\n\r\n",
-        body.len()
+         Content-Security-Policy: {csp}\r\nConnection: {}\r\n\r\n",
+        body.len(),
+        conn.as_str()
     )?;
     stream.write_all(body)?;
     Ok(())

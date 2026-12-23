@@ -160,7 +160,7 @@ enum Cmd {
     Layout,
     /// Mark this workspace as hosting an agent (enables inline review submission). Prints the journal path, the experimental features on, and the layout (JSON).
     Ready {
-        /// Name the journal session (default: `laura-<pid>-<n>`).
+        /// Name the journal session (default: `laura-<pid>-<nonce>-<n>`).
         #[arg(long)]
         session: Option<String>,
         /// Attribute journal events to this agent name, and name the shell after it.
@@ -237,7 +237,7 @@ fn line_or_selector(s: String) -> Result<(Option<u32>, Option<String>)> {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    laura::log::init();
+    laura::log::init(matches!(cli.command, Some(Cmd::Hook)).then_some(HOOK_LOG));
     match cli.command {
         Some(Cmd::Open {
             path,
@@ -444,14 +444,15 @@ fn web(program: Vec<String>, port: u16) -> Result<()> {
     } else {
         program.join(" ")
     };
-    let record = |web: &laura::web::WebServer, title: Option<&str>, waiting: bool| {
-        if let Err(e) = web.register(title, waiting, &shown) {
+    let record = |web: &laura::web::WebServer, title: Option<&str>, status| {
+        if let Err(e) = web.register(title, status, &shown) {
             eprintln!("couldn't write the workspace's record: {e}");
         }
     };
-    record(&web, None, false);
+    let idle = laura::tab::Status::Idle;
+    record(&web, None, idle);
     web.watch();
-    let (mut title, mut waiting, mut visited) = (None, false, web.visited());
+    let (mut title, mut status, mut visited) = (None, idle, web.visited());
     // The label goes to stderr, so stdout stays the URL alone for scripts.
     eprintln!("Open this URL in a web browser:");
     println!("{}", web.url());
@@ -474,9 +475,9 @@ fn web(program: Vec<String>, port: u16) -> Result<()> {
         if quit || tab.shell_done() {
             break;
         }
-        if tab.title != title || tab.waiting() != waiting || web.visited() != visited {
-            (title, waiting, visited) = (tab.title.clone(), tab.waiting(), web.visited());
-            record(&web, title.as_deref(), waiting);
+        if tab.title != title || tab.status() != status || web.visited() != visited {
+            (title, status, visited) = (tab.title.clone(), tab.status(), web.visited());
+            record(&web, title.as_deref(), status);
         }
         // Past `shell_done`, an exited shell means unsaved edits: tell a user with no browser open.
         if tab.pty.has_exited() && !told {
@@ -500,28 +501,51 @@ fn say_body(body: Option<String>) -> Result<String> {
     Ok(body.trim_end_matches(['\r', '\n']).to_string())
 }
 
+/// What `laura hook` prints when the workspace starts the chat's session after a context clear:
+/// Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
+const CLEARED: &str = "This chat runs in a Laura workspace. After the clear, Laura ran laura ready \
+for this chat: a new journal and History, and the laura plugin's hooks. Load the laura skill \
+before you use a laura command. This is what laura ready printed for this chat:";
+
+/// The target of `laura hook`'s events, which its log needs in `LAURA_LOG`: Claude Code runs
+/// `laura hook` at each tool use, and a log file for each would fill the folder (#337).
+const HOOK_LOG: &str = "laura::hook";
+
 /// `laura hook`: the hook's JSON on stdin, sent to the workspace. Prints nothing and exits 0
 /// outside a workspace and on any error: on `PermissionRequest`, Claude Code reads the output and
-/// the exit code as an answer to the prompt.
+/// the exit code as an answer to the prompt. Only a `ready` answer, to a context clear's
+/// `SessionStart`, prints: `CLEARED` and the JSON that `laura ready` prints for the new chat.
 fn hook() {
     let Ok(tab) = std::env::var("LAURA_TAB") else {
-        tracing::debug!("a hook outside a workspace");
+        tracing::debug!(target: HOOK_LOG, "a hook outside a workspace");
         return;
     };
-    if let Err(e) = hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
-        tracing::warn!(error = %e, "the hook didn't reach the workspace");
+    match hook_message().and_then(|msg| protocol::request(&tab, &msg)) {
+        Ok(r @ Response::Ready { .. }) => match ready_json(r) {
+            Ok(json) => println!("{CLEARED}\n{json}"),
+            Err(e) => {
+                tracing::warn!(target: HOOK_LOG, error = %e, "the hook's ready answer isn't JSON")
+            }
+        },
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(target: HOOK_LOG, error = %e, "the hook didn't reach the workspace")
+        }
     }
 }
 
-/// The hook's `hook_event_name`, `session_id` and call, from its JSON on stdin. The call hashes
-/// the tool's name and input, or the question's server and id: `PermissionRequest` has no
-/// `tool_use_id`, and each hook runs the same `laura`, so the hash of one call matches.
+/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on
+/// stdin. The call hashes the tool's name and input, or the question's server and id:
+/// `PermissionRequest` has no `tool_use_id`, and each hook runs the same `laura`, so the hash of
+/// one call matches.
 fn hook_message() -> Result<Message> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     #[derive(serde::Deserialize)]
     struct Hook {
         hook_event_name: String,
         session_id: Option<String>,
+        source: Option<String>,
+        reason: Option<String>,
         tool_name: Option<String>,
         tool_input: Option<serde_json::Value>,
         mcp_server_name: Option<String>,
@@ -539,6 +563,8 @@ fn hook_message() -> Result<Message> {
     Ok(Message::Hook {
         event: hook.hook_event_name,
         session: hook.session_id,
+        source: hook.source,
+        reason: hook.reason,
         call,
     })
 }
@@ -557,22 +583,7 @@ fn client_request(msg: Message) -> Result<()> {
             println!("{pane}");
         }
         Response::Report(report) => println!("{}", serde_json::to_string_pretty(&report)?),
-        Response::Ready {
-            journal,
-            experimental,
-            layout,
-            browser_url,
-            web_app,
-        } => println!(
-            "{}",
-            serde_json::to_string_pretty(&serde_json::json!({
-                "journal": journal,
-                "experimental": experimental,
-                "web_app": web_app,
-                "browser_url": browser_url,
-                "layout": layout,
-            }))?
-        ),
+        ready @ Response::Ready { .. } => println!("{}", ready_json(ready)?),
         Response::Warning { message } => eprintln!("{message}"),
         Response::Error { message } => {
             eprintln!("{message}");
@@ -580,6 +591,27 @@ fn client_request(msg: Message) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The JSON that `laura ready` prints, from the workspace's `ready` answer.
+fn ready_json(response: Response) -> Result<String> {
+    let Response::Ready {
+        journal,
+        experimental,
+        layout,
+        browser_url,
+        web_app,
+    } = response
+    else {
+        bail!("not a ready answer");
+    };
+    Ok(serde_json::to_string_pretty(&serde_json::json!({
+        "journal": journal,
+        "experimental": experimental,
+        "web_app": web_app,
+        "browser_url": browser_url,
+        "layout": layout,
+    }))?)
 }
 
 /// `FIELD=VALUE` → `(field, value)`.

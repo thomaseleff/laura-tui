@@ -165,6 +165,53 @@ fn each_command_gets_a_row() -> Result<()> {
     Ok(())
 }
 
+/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal and an
+/// empty History at once, with the session label, which the new chat's own `ready` keeps.
+#[test]
+fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let name = session("history-clear");
+    rig.drive(&["ready", "--session", &name, "--title", "Clear label"]);
+    let (_a, a) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &a, "--no-focus"]);
+    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
+
+    let next = session("history-clear-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    let out = rig.hook(&start.to_string());
+    assert!(out.status.success(), "laura hook SessionStart failed");
+    let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
+    assert_eq!(verbs(&h), ["ready"], "{h}");
+    assert_eq!(
+        h["rows"][0]["title"], "Clear label",
+        "the ready row keeps the label: {h}"
+    );
+    let readies = events(&next, "ready");
+    assert!(
+        readies.iter().any(|e| e["title"] == "Clear label"),
+        "the new journal's ready keeps the label: {readies:?}"
+    );
+    rig.drive(&["say", "A new chat"]);
+    assert!(
+        !events(&next, "say").is_empty(),
+        "the say is in the new chat's journal"
+    );
+    assert!(
+        events(&name, "say").is_empty(),
+        "the say is not in the old chat's journal"
+    );
+
+    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(journal.contains(&next), "the new chat's journal: {ready}");
+    // A re-`ready` adds no row, so a second say shows whether the History kept its rows.
+    rig.drive(&["say", "Still the new chat"]);
+    let h = history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 3);
+    assert_eq!(verbs(&h), ["ready", "say", "say"], "{h}");
+    Ok(())
+}
+
 /// The first `ready` goes first and keeps the rows of the commands that the agent ran before it:
 /// they belong to the same work.
 #[test]
@@ -376,7 +423,7 @@ fn a_comment_row_moves_the_cursor() -> Result<()> {
 }
 
 /// A wait keeps the drawer's view, leaves a drawer that a say minimized minimized (#293), adds no
-/// row, and journals whether a say came since the user last wrote to the shell.
+/// row, and journals whether a say came since the user last sent a message.
 #[cfg(unix)]
 #[test]
 fn a_wait_keeps_the_drawer_view() -> Result<()> {
@@ -431,20 +478,53 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
     Ok(())
 }
 
-/// The layout frame's `said` holds from a say until the user writes to the shell, and the next say
-/// sets it again: the shell button shows the say only while `said` holds.
+/// The layout frame's `said` holds from a say until the user sends a message, and the next say
+/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens the
+/// drawer and keeps the say (#383).
 #[test]
-fn said_holds_until_the_user_writes_to_the_shell() -> Result<()> {
+fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let l = layout_when(&mut rig, &mut ws, "layout", |_| true);
     assert_eq!(l["said"], false, "{l}");
     rig.drive(&["say", "hi"]);
-    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    layout_when(&mut rig, &mut ws, "said", |l| {
+        l["said"] == true && l["drawer_open"] == false
+    });
     type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "written", |l| l["said"] == false);
+    let typed = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    assert_eq!(typed["said"], true, "{typed}");
+    // `Alt+Enter` is the agent CLI's new line, not a send. The minimize after it brings a layout
+    // frame that Laura builds after the write.
+    type_in(&mut ws, 0, b"\x1b\r")?;
+    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
+    let newline = layout_when(&mut rig, &mut ws, "new line", |l| l["drawer_open"] == false);
+    assert_eq!(newline["said"], true, "{newline}");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
     rig.drive(&["say", "again"]);
     layout_when(&mut rig, &mut ws, "said again", |l| l["said"] == true);
+    Ok(())
+}
+
+/// A paste into the shell opens the drawer and keeps the say: the agent CLI sends nothing until the
+/// user presses `Enter` (#383).
+#[test]
+fn a_paste_keeps_the_say() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    rig.drive(&["say", "hi"]);
+    layout_when(&mut rig, &mut ws, "said", |l| {
+        l["said"] == true && l["drawer_open"] == false
+    });
+    let acted = rig.act(
+        &mut ws,
+        json!({"act": "paste", "pane": 0, "text": "a reply"}),
+    );
+    assert_eq!(acted["ok"], true, "{acted}");
+    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| l["drawer_open"] == true);
+    assert_eq!(pasted["said"], true, "{pasted}");
     Ok(())
 }
 
@@ -468,8 +548,8 @@ fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
     assert_eq!(min["focus"], 0, "{min}");
     assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
 
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "typed", |l| {
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "sent", |l| {
         l["drawer_open"] == true && l["said"] == false
     });
 
@@ -540,7 +620,7 @@ fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Re
     );
 
     to_history(&mut rig, &mut ws);
-    type_in(&mut ws, 0, b"x")?;
+    type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "answered", |l| l["said"] == false);
     rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
@@ -637,7 +717,7 @@ fn say(rig: &mut Rig, ws: &mut Ws, body: &str) -> u64 {
 /// The shell's screen after a reply `text` to the say `body`, in a new ready workspace; `at` gives
 /// the say's `at`, or another time.
 fn reply_to(body: &str, text: &str, at: impl Fn(u64) -> u64) -> Result<String> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["ready", "--session", &session("history-reply-quote")]);
     let said = say(&mut rig, &mut ws, body);
@@ -716,7 +796,7 @@ fn a_reply_quotes_its_say_in_short() -> Result<()> {
 /// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
 #[test]
 fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     let name = session("history-reply");
     rig.drive(&["ready", "--session", &name]);
@@ -744,26 +824,23 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.shell_shows("yes, run them");
     // A new view gets the whole History and the layout, in either order.
     let mut ws = rig.connect();
-    let frames = rig.idle(&mut ws, 10);
-    let last = |t: &str| {
-        frames
-            .iter()
-            .rev()
-            .find_map(|f| match f {
-                Frame::Json(v) if v["t"] == t => Some(v.clone()),
-                _ => None,
-            })
-            .unwrap_or_default()
-    };
-    let row = last("history")["rows"]
-        .as_array()
-        .and_then(|r| r.last())
-        .cloned();
-    assert_eq!(
-        row.map(|r| (r["kind"].clone(), r["body"].clone())),
-        Some((json!("reply"), json!("yes, run them")))
-    );
-    let l = last("layout");
+    let (row, layout) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None));
+    rig.until(&mut ws, "the reply's row and a layout", |f| {
+        if let Frame::Json(v) = f {
+            match v["t"].as_str() {
+                Some("history") => {
+                    let last = v["rows"].as_array().and_then(|r| r.last()).cloned();
+                    *row.borrow_mut() = last.filter(|r| r["kind"] == "reply");
+                }
+                Some("layout") => *layout.borrow_mut() = Some(v.clone()),
+                _ => {}
+            }
+        }
+        row.borrow().is_some() && layout.borrow().is_some()
+    });
+    let row = row.take().unwrap_or_default();
+    assert_eq!(row["body"], "yes, run them", "{row}");
+    let l = layout.take().unwrap_or_default();
     assert_eq!(l["focus"], 0, "{l}");
     assert_eq!(l["drawer_open"], true, "{l}");
     assert_eq!(l["drawer_view"], "shell", "{l}");
@@ -777,7 +854,7 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
 /// A reply before `laura ready` writes nothing, and its notice names the reply.
 #[test]
 fn a_reply_before_ready_names_the_reply() -> Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
     rig.drive(&["say", "Run the tests?"]);
     layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);

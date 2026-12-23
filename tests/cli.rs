@@ -8,8 +8,8 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
 use assert_cmd::Command;
+use common::Result;
 use laura::{Message, Rect, Response, Tab};
 
 /// `ready` journals into `target/tmp/.laura`, not the real `~/.laura`.
@@ -26,7 +26,7 @@ fn isolate_home() {
 fn spawn_tab() -> Result<Tab> {
     isolate_home();
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
-    Tab::spawn(cmd, 24, 80)
+    Ok(Tab::spawn(cmd, 24, 80)?)
 }
 
 fn area() -> Rect {
@@ -141,6 +141,23 @@ fn ready_marks_the_tab_and_returns_the_layout() -> Result<()> {
             .iter()
             .any(|p| p["id"].as_u64() == Some(1) && p["path"].as_str() == Some(path)),
         "{v}"
+    );
+    Ok(())
+}
+
+/// A reused PID can't repeat an old process's default session name: the name embeds the
+/// process nonce, as the socket name does.
+#[test]
+fn the_default_session_name_embeds_the_process_nonce() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["ready"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    let journal = std::path::PathBuf::from(v["journal"].as_str().unwrap());
+    let stem = journal.file_stem().unwrap().to_str().unwrap();
+    let seg = format!("-{:x}-", laura::tab::process_nonce());
+    assert!(
+        stem.contains(&seg),
+        "session {stem} must embed nonce segment {seg}"
     );
     Ok(())
 }
@@ -316,9 +333,7 @@ fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
     let log = logs.join(format!("laura-{}.log", child.0.id()));
     let start = Instant::now();
     while !std::fs::read_to_string(&log).is_ok_and(|s| {
-        s.contains("accepted a connection")
-            && s.contains("closed before its head")
-            && s.contains("no full head within 5 s")
+        s.contains("closed before its head") && s.contains("no full head within 5 s")
     }) {
         assert!(
             start.elapsed() < common::DEADLINE,
@@ -328,6 +343,122 @@ fn a_connection_with_no_head_leaves_a_debug_event() -> Result<()> {
         thread::sleep(Duration::from_millis(20));
     }
     let log = std::fs::read_to_string(&log)?;
+    assert!(!log.contains("the connection ended"), "{log}");
+    Ok(())
+}
+
+#[test]
+fn a_port_check_writes_no_debug_line() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    // The workspace's `watch` thread checks every workspace's port every 2 s, its own too.
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "trace".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| s.contains("a port check")) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no port check: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    // No view connects, so a `debug` line from a listener's thread would be the check's.
+    let log = std::fs::read_to_string(&log)?;
+    let debug = log.lines().find(|l| {
+        let w: Vec<_> = l.split_whitespace().take(3).collect();
+        w.get(1) == Some(&"DEBUG") && matches!(w.get(2), Some(&"http" | &"http-accept"))
+    });
+    assert!(debug.is_none(), "{log}");
+    Ok(())
+}
+
+#[test]
+fn a_tab_socket_connection_writes_its_accept_at_debug() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    // The tab socket's reader waits on a client with no limit, so the accept is the line that
+    // names a client that sends nothing.
+    let script = format!("{} ready", env!("CARGO_BIN_EXE_laura"));
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        Some(&script),
+    )?;
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| {
+        s.lines().any(|l| {
+            l.split_whitespace()
+                .skip(1)
+                .take(2)
+                .eq(["DEBUG", "tab-socket"])
+                && l.ends_with("accepted a connection")
+        })
+    }) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no accept: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+#[test]
+fn a_reset_on_a_kept_connection_leaves_a_debug_event() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        None,
+    )?;
+    let addr = child.1["http://".len()..]
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    let mut stream = std::net::TcpStream::connect(addr)?;
+    // A 404 has no body: its head's end is the last byte Laura writes.
+    write!(stream, "GET /missing HTTP/1.1\r\nHost: {addr}\r\n\r\n")?;
+    let mut buf = [0u8; 4096];
+    loop {
+        let n = stream.peek(&mut buf)?;
+        if buf[..n].ends_with(b"\r\n\r\n") {
+            break;
+        }
+        assert!(n > 0, "Laura closed the connection");
+    }
+    // Closes with the response unread, so the OS sends a reset, not a close.
+    drop(stream);
+    let log = logs.join(format!("laura-{}.log", child.0.id()));
+    let start = Instant::now();
+    while !std::fs::read_to_string(&log).is_ok_and(|s| {
+        s.contains("the client reset the connection") || s.contains("the connection ended")
+    }) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no event: {}",
+            std::fs::read_to_string(&log).unwrap_or_default()
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let log = std::fs::read_to_string(&log)?;
+    assert!(log.contains("the client reset the connection"), "{log}");
     assert!(!log.contains("the connection ended"), "{log}");
     Ok(())
 }
@@ -367,6 +498,62 @@ fn the_log_holds_no_say_text() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&path)?.permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "only the user can read the log");
+    }
+    Ok(())
+}
+
+/// Claude Code runs `laura hook` at each tool use, so the hook writes no file of its own unless
+/// `LAURA_LOG` names `laura::hook`, and prints nothing for a bad filter (#337).
+#[test]
+fn laura_hook_writes_no_log_file() -> Result<()> {
+    let tmp = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = tmp.path().join("logs");
+    for filter in [
+        "debug",
+        "laura::hook=off",
+        "laura::hook=0",
+        "laura::hook=debug,laura::hook=off",
+        "laura::hook[s]=debug",
+        "verbose",
+    ] {
+        Command::cargo_bin("laura")?
+            .arg("hook")
+            .env_remove("LAURA_TAB")
+            .env("LAURA_LOG", filter)
+            .env("LAURA_LOG_DIR", &logs)
+            .write_stdin("{}")
+            .assert()
+            .success()
+            .stdout("")
+            .stderr("");
+    }
+    assert!(!logs.exists(), "{logs:?}");
+    Ok(())
+}
+
+#[test]
+fn laura_hook_logs_when_the_filter_names_it() -> Result<()> {
+    // The hook's events are in no span, so a span directive after the target's doesn't count.
+    for filter in ["laura::hook=debug", "laura::hook=debug,laura::hook[s]=off"] {
+        let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+        Command::cargo_bin("laura")?
+            .arg("hook")
+            .env_remove("LAURA_TAB")
+            .env("LAURA_LOG", filter)
+            .env("LAURA_LOG_DIR", logs.path())
+            .write_stdin("{}")
+            .assert()
+            .success()
+            .stdout("");
+        let files = std::fs::read_dir(logs.path())?.collect::<std::io::Result<Vec<_>>>()?;
+        assert_eq!(files.len(), 1, "{filter}: {files:?}");
+        let log = std::fs::read_to_string(files[0].path())?;
+        // `start` opens the file before any event, so the line, not the file, shows the target.
+        assert!(
+            log.lines()
+                .any(|l| l.contains("laura::hook") && l.contains("a hook outside a workspace")),
+            "{filter}: {log}"
+        );
     }
     Ok(())
 }

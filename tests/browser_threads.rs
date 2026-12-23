@@ -12,7 +12,7 @@ mod rig;
 
 use std::time::{Duration, Instant};
 
-use anyhow::Result;
+use common::Result;
 use laura::browser;
 use serde_json::json;
 

@@ -71,6 +71,7 @@ pub(super) fn layout_json(
         // The first mode on with a hint; `null`: the pane's.
         "mode": view::mode_hint(tab).map(|h| view::hint(tab, h)),
         "workspace": view::hint(tab, view::Hint::Workspace),
+        "file": view::hint(tab, view::Hint::File),
         "comment_mode": view::hint(tab, view::Hint::CommentMode),
         "browser_typing": view::hint(tab, view::Hint::BrowserTyping),
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),
@@ -90,7 +91,7 @@ pub(super) fn layout_json(
            "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(),
            // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
            "stay": tab.can_stay(),
-           "agent": tab.agent, "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
+           "agent": tab.agent, "status": tab.status(), "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
     .to_string()
 }
 

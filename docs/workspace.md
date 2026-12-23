@@ -38,10 +38,10 @@ Laura shows the shell in a drawer, with the [History](navigation.md#the-history-
 
 When the agent waits for you, for example at a permission prompt, Laura marks the workspace as waiting:
 
-- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last wrote to the shell. See [The drawer](navigation.md#the-drawer).
+- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
-- The Laura server's page shows `Waiting for you` on this workspace's row. See [Open a running workspace](#open-a-running-workspace).
+- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed. See [Open a running workspace](#open-a-running-workspace).
 
 The wait ends when you:
 
@@ -55,6 +55,8 @@ The wait ends when you:
 The wait does not end when you move the pointer over the shell, when the agent moves the focus to the shell, when you come back to the browser tab, or when you click in the History.
 
 Laura shows a wait when the program in the shell rings the terminal bell or sends a terminal notification.
+
+In Claude Code with the `laura` plugin, the plugin's hooks also tell Laura when a permission prompt or a question waits in the shell. Laura then marks the workspace as waiting with no bell. That wait ends only when you answer the prompt in the shell, for example with `Enter`, a number or `Esc`, or when the agent's tool call ends. A move to the shell does not end that wait.
 
 Claude Code's default signal depends on the terminal that started Laura. Under iTerm2 and Ghostty, Claude Code sends a terminal notification and Laura shows the wait. In other terminals, for example Windows Terminal, Claude Code sends no signal. The terminal bell works in every terminal. To set up Claude Code:
 
@@ -156,17 +158,21 @@ To start the Laura server, select [the Laura icon](#start-laura-from-a-desktop-i
     ```
 
 2. Open the URL that Laura prints. The address is `http://127.0.0.1:1989/`, and the URL adds a key. To use a different port, run `laura --serve --port <n>`. One Laura server runs for each user. When the Laura server already runs, `laura --serve` prints the URL of that Laura server again, also with a different `--port`.
-3. The page shows **Start a workspace** and the list of the running workspaces.
+3. The page shows the rail at the left, **Start a workspace** and the list of the running workspaces.
 
 After the first visit, the browser keeps the key. The plain address `http://127.0.0.1:1989/` and a bookmark of it then work in that browser, also after the browser restarts, until the Laura server stops.
+
+The page also opens at `http://localhost:1989/`, and shows the workspaces there as it does at `127.0.0.1`. The browser keeps the key for each address, so for the first visit at `localhost`, replace `127.0.0.1` with `localhost` in the URL that Laura prints.
 
 Laura makes a new key each time the Laura server starts. After the Laura server starts again, open the URL that Laura prints again. A browser without the key shows `Open the Laura server` and no workspace.
 
 ### Start a workspace
 
+The page shows **Start a workspace** when the page opens. While the page shows a workspace, select **+** on the rail to show **Start a workspace** again, with the focus in **Folder**. To use the keyboard, see [Switch workspaces](navigation.md#switch-workspaces).
+
 1. Type the folder in **Folder**, or select **Browse…** and pick the folder. `~` is the home folder. The field starts at the last folder that you started a workspace in.
 2. Select the program: **Shell**, or **Command** with a command such as `claude`.
-3. Select **Start workspace**, or press `Enter` in **Folder** or **Command**. The browser opens the new workspace in the same tab.
+3. Select **Start workspace**, or press `Enter` in **Folder** or **Command**. The page shows the new workspace beside the rail, and the side nav lists the new workspace. The workspaces that you showed before keep running.
 
 In the folder browser:
 
@@ -192,12 +198,28 @@ A workspace that the Laura server started has no terminal. The workspace runs un
 
 **Running** lists each workspace that runs on this computer, the workspace that you [visited](navigation.md#switch-workspaces) last first, also the workspaces that you started in a terminal with `laura`. Each row shows the session label, or the folder name in grey before the agent sets a session label, then the folder and the program.
 
-- **Open** opens the workspace in this tab.
+- **Open** shows the workspace on the Laura server's page.
 - **↗** opens the workspace in a new tab.
 
-While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber and the row shows `Waiting for you`.
+The rail at the left of the page holds the Laura logo, the **Workspaces** tab, **+** and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
 
-The page reloads the list every 5 seconds. A workspace that ended leaves the list.
+- Click a row in the side nav to show its workspace on the page.
+- Select the Laura logo to show **Start a workspace** and **Running** again.
+- Select **+** to [start another workspace](#start-a-workspace).
+- Select the pin at the bottom of the rail to pin the side nav beside the page. Select the pin again to condense the side nav to the rail.
+- While the side nav is condensed, Laura shows the side nav over the page while the pointer is on the rail or on the side nav. Select **Workspaces** on the rail to show or hide the side nav without the pointer. Laura hides that side nav when you move the focus out of the rail and the side nav.
+
+The side nav starts condensed. The browser keeps the pin for the Laura server's address, so the side nav stays pinned or condensed after a reload.
+
+On the Laura server's page, the workspace fills the page beside the rail, and its top bar shows the session label and the folder. The browser tab shows the session label and the wait of the workspace, as when the workspace has its own browser tab. A workspace that you showed keeps its place: when you show the workspace again, the workspace is as you left it. When you opened that workspace in another browser tab meanwhile, Laura moves the workspace back to the Laura server's page when you show it there. When the workspace that the page shows ends, Laura shows the list. When another workspace that you showed ends, that workspace leaves the list, and the page keeps the workspace that you see. See [Switch workspaces](navigation.md#switch-workspaces).
+
+A session label that is too long for the side nav ends in "…". Hold the pointer over the row to see the whole session label.
+
+While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
+
+In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends, or while Laura can't tell the agent's turn, for example after you answer a permission prompt, until the tool call ends.
+
+While the page shows, Laura updates the list on the page within 2 seconds of each change, with no reload. A page in a hidden browser tab gets the list again when the tab shows. A workspace that ended leaves the list.
 
 ### Stop the Laura server
 

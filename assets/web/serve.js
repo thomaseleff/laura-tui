@@ -1,4 +1,5 @@
-// The Laura server's page: the list of the running workspaces, and the form that starts one.
+// The Laura server's page: the rail, the side nav, the list of the running workspaces, the form
+// that starts one, and each workspace that the user shows, in its own frame.
 // Every text from Laura (a session label, a folder, an error) goes in as text, never as HTML.
 const $ = id => document.getElementById(id);
 // A browser can block storage; the page then starts at `~` and Shell.
@@ -20,11 +21,16 @@ const el = (tag, cls, text) => {
 };
 const label = r => r.title ?? r.root.split(/[\\/]/).filter(Boolean).at(-1) ?? r.root;
 
-let list = [], sent = "", known = null;
+let list = [], sent = "", known = null, events = null;
+// The side nav: pinned beside the page, condensed to the rail, or floating over the page from the
+// condensed rail. The browser keeps the pin for the Laura server's address.
+let sideNav = store.get("laura-pin") === "pin" ? "pinned" : "condensed";
 
-// One of the three screens: the list, how to start Laura (no key), or the stopped card.
+// One of the three screens: the list, how to start Laura (no key), or the stopped card. The gate
+// and the stopped card show over the page, so a shown workspace goes behind them.
 function show(screen) {
-  $("signed").hidden = $("footline").hidden = screen !== "signed";
+  if (screen !== "signed") hideStage();
+  $("signed").hidden = $("footline").hidden = $("rail").hidden = $("navp").hidden = screen !== "signed";
   $("gate").hidden = screen !== "gate";
   $("stopped").hidden = screen !== "stopped";
 }
@@ -38,12 +44,156 @@ async function load() {
   }
   if (!res.ok) return show("gate");
   $("version").textContent = `Laura ${res.headers.get("X-Laura-Version") ?? ""}`;
-  const text = await res.text();
   show("signed");
+  const text = await res.text();
+  // The stream sends the whole list when it connects: an open stream has a newer list than this
+  // reply, and a stream opened after this paint sends one too.
+  if (events) return;
+  apply(text);
+  if (!document.hidden) events = listen();
+}
+
+// Laura pushes each change of the list. `EventSource` sends no header, so the key goes in the
+// query; `EventSource` reconnects by itself, and an error shows the stopped card or the gate.
+function listen() {
+  const es = new EventSource(`/events?t=${encodeURIComponent(key)}`);
+  es.onmessage = e => apply(e.data);
+  es.onerror = load;
+  // A list read that failed while the stream was down showed the stopped card; the stream that
+  // connects again shows that the Laura server runs.
+  es.onopen = () => $("stopped").hidden || show("signed");
+  return es;
+}
+
+// A browser opens at most 6 connections to one address, and a stream holds one until it closes: a
+// hidden page closes its stream, and gets the list again when it shows.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) return load();
+  events?.close();
+  events = null;
+});
+
+// The list as Laura sent it: the frames of the workspaces that ended go, and the rows paint.
+function apply(text) {
   if (text === sent) return;
   sent = text;
   list = JSON.parse(text);
+  // Only a workspace that left the list: a workspace that started after this list was read is not
+  // in it yet.
+  for (const [url, f] of frames) {
+    if (known?.has(url) && !list.some(r => r.url === url)) (f.remove(), frames.delete(url));
+  }
+  if (![...frames.values()].some(f => !f.classList.contains("off"))) {
+    $("stage").hidden = true;
+    paintTab(null);
+  }
   paintList();
+  paintChrome();
+}
+
+// Each workspace that the page showed, in its own frame. A hidden frame stays live, so the user
+// comes back to the workspace as they left it.
+const frames = new Map();
+
+function showWorkspace(url) {
+  let f = frames.get(url);
+  if (!f) {
+    f = el("iframe");
+    const src = new URL(url);
+    src.searchParams.set("framed", "1");
+    f.src = src.href;
+    f.allow = "clipboard-read; clipboard-write";
+    frames.set(url, f);
+    $("stage").append(f);
+  }
+  for (const g of frames.values()) g.classList.toggle("off", g !== f);
+  $("stage").hidden = false;
+  frames.forEach(tell);
+  paintTab(f);
+  paintChrome();
+  f.focus();
+}
+
+// Each frame stays live behind the list.
+function hideStage() {
+  for (const f of frames.values()) f.classList.add("off");
+  $("stage").hidden = true;
+  frames.forEach(tell);
+  paintTab(null);
+}
+
+function showList() {
+  hideStage();
+  paintChrome();
+  load();
+}
+
+// A request to start a workspace (`+`, or New workspace… in a frame): the start form, ready for
+// a folder, with no error or folder browser of the last start.
+function showStart() {
+  showList();
+  $("err").hidden = true;
+  browse(false);
+  $("folder").focus();
+  $("folder").select();
+}
+
+const isShown = f => !f.classList.contains("off") && !$("stage").hidden;
+
+// Tell a framed workspace whether the user sees it: only the shown one counts as a visit. A frame
+// that has not loaded yet drops the message, and learns at its first tab title.
+const tell = f => f.contentWindow?.postMessage({ shown: isShown(f) }, new URL(f.src).origin);
+
+// The browser tab: the shown workspace's title and icon, as the workspace sent them, or the list's.
+const tabIcon = document.querySelector("link[rel=icon]");
+function paintTab(f) {
+  document.title = f?.tab?.title ?? "Laura · Workspaces";
+  const href = f?.tab?.icon ?? "favicon.svg";
+  if (tabIcon.getAttribute("href") !== href) tabIcon.href = href;
+}
+
+// From a framed workspace: its tab's title and icon, or a move to another workspace or to this
+// page's own URL for the list.
+addEventListener("message", e => {
+  const f = [...frames.values()].find(f => f.contentWindow === e.source);
+  if (!f) return;
+  if (typeof e.data?.title === "string") onTitle(f, e.data);
+  else onOpen(f, e.data?.open);
+});
+
+function onTitle(f, { title, icon }) {
+  // A frame from another site, as from the page at localhost (#360), drops the focus that
+  // `showWorkspace` gave it before it loaded: its first message gives it again. `focus` alone does
+  // nothing on the iframe that the page still counts as focused.
+  const sameSite = new URL(f.src).hostname === location.hostname;
+  if (!sameSite && !f.tab && isShown(f) && document.activeElement === f) {
+    f.blur();
+    f.focus();
+  }
+  f.tab = { title, icon: typeof icon === "string" && icon.startsWith("data:image/svg+xml,") ? icon : undefined };
+  if (isShown(f)) paintTab(f);
+  // The frame now knows the Laura server, so it takes the answer.
+  tell(f);
+}
+
+function onOpen(f, open) {
+  // A hidden frame moves nothing, such as its workspace's end: the list's refresh removes its frame.
+  if (!isShown(f)) return;
+  let url = null;
+  try {
+    url = new URL(open);
+  } catch {}
+  if (url?.protocol !== "http:" || url.hostname !== "127.0.0.1") return;
+  // This page's own URL, at 127.0.0.1 or at localhost (#360): workspaces are on other ports.
+  if (url.port === location.port) showStart();
+  else showWorkspace(open);
+}
+
+// A repaint keeps the keyboard focus on the same button of the same workspace.
+function keepFocus(box, children) {
+  const key = box.contains(document.activeElement) ? document.activeElement.dataset.key : undefined;
+  box.replaceChildren(...children);
+  if (key) [...box.querySelectorAll("[data-key]")].find(b => b.dataset.key === key)?.focus();
 }
 
 function paintList() {
@@ -54,18 +204,110 @@ function paintList() {
     const open = el("span", "sv-open");
     const here = el("button", "btn", "Open"), tab = el("button", "btn", "↗");
     tab.ariaLabel = tab.dataset.tip = "Open in a new tab";
-    here.onclick = () => location.assign(r.url);
+    here.dataset.key = `${r.url} open`;
+    tab.dataset.key = `${r.url} tab`;
+    here.onclick = () => showWorkspace(r.url);
     tab.onclick = () => window.open(r.url, "_blank", "noopener");
     open.append(here, tab);
-    li.append(el("span", r.waiting ? "sv-dot w" : "sv-dot"), names);
-    if (r.waiting) li.append(el("span", "sv-wait", "Waiting for you"));
+    const waiting = r.status === "waiting";
+    li.append(el("span", waiting ? "sv-dot w" : "sv-dot"), names);
+    if (waiting) li.append(el("span", "sv-wait", "Waiting for you"));
     li.append(open);
     return li;
   });
   known = new Set(list.map(r => r.url));
-  $("rows").replaceChildren(...(rows.length ? rows : [el("li", "sv-empty", "No workspaces are running. Start one above.")]));
+  keepFocus($("rows"), rows.length ? rows : [el("li", "sv-empty", "No workspaces are running. Start one above.")]);
   $("count").textContent = list.length ? `(${list.length})` : "";
 }
+
+// The rail and the side nav, which show while the page shows a workspace too.
+function paintChrome() {
+  document.body.classList.toggle("pinned", sideNav === "pinned");
+  document.body.classList.toggle("float", sideNav === "floating");
+  paintRail();
+  paintNav();
+}
+
+// The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed.
+const railWait = () => sideNav !== "pinned" && list.some(r => r.status === "waiting");
+
+function paintRail() {
+  const p = $("pin"), pinned = sideNav === "pinned";
+  p.classList.toggle("on", pinned);
+  p.setAttribute("aria-pressed", String(pinned));
+  $("wstab").querySelector(".wd").hidden = !railWait();
+  $("wstab").setAttribute("aria-expanded", String(sideNav !== "condensed"));
+}
+
+// The side nav's folders and rows by start, not by visit, so a click leaves the row under the
+// pointer.
+const groups = rows => Map.groupBy([...rows].sort((a, b) => (a.started ?? 0) - (b.started ?? 0)), r => r.root);
+
+function paintNav() {
+  const cur = [...frames].find(([, f]) => isShown(f))?.[0];
+  const head = el("div", "nh", "Workspaces ");
+  head.append(el("span", "mute", `${list.length} running`));
+  const folders = [...groups(list)].map(([root, rows]) => {
+    const g = el("div", "ng"), ul = el("ul", "nl");
+    ul.append(...rows.map(r => {
+      const li = el("li"), b = el("button", r.url === cur ? "nr cur" : "nr");
+      b.dataset.key = r.url;
+      if (r.url === cur) b.setAttribute("aria-current", "true");
+      const waiting = r.status === "waiting";
+      b.title = waiting ? `${label(r)} · Waiting for you` : label(r);
+      const dot = el("span", { waiting: "wdot w", working: "wdot wk" }[r.status] ?? "wdot");
+      // `keepFocus` rebuilds the rows on each change: the clock's phase keeps the pulse smooth.
+      if (r.status === "working") dot.style.animationDelay = `-${Date.now() % 1200}ms`;
+      b.append(dot, el("span", r.title ? "t" : "t none", label(r)));
+      b.onclick = () => {
+        if (sideNav === "floating") sideNav = "condensed";
+        showWorkspace(r.url);
+      };
+      li.append(b);
+      return li;
+    }));
+    g.append(el("div", "gh", root), ul);
+    return g;
+  });
+  keepFocus($("navp"), [head, ...folders]);
+}
+
+$("home").onclick = showList;
+$("new").onclick = showStart;
+$("wstab").onclick = e => {
+  if (sideNav === "pinned") return;
+  // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
+  // or `Space` (`detail` 0) shows or hides it.
+  sideNav = e.detail > 0 || sideNav === "condensed" ? "floating" : "condensed";
+  paintChrome();
+};
+$("pin").onclick = () => {
+  // An unpin under the pointer keeps the side nav floating, as the rail's hover shows it.
+  sideNav = sideNav !== "pinned" ? "pinned" : $("rail").matches(":hover") ? "floating" : "condensed";
+  store.set("laura-pin", sideNav === "pinned" ? "pin" : "condensed");
+  paintChrome();
+};
+$("rail").onmouseenter = () => {
+  if (sideNav !== "condensed") return;
+  sideNav = "floating";
+  paintChrome();
+};
+const unfloat = () => {
+  if (sideNav !== "floating") return;
+  sideNav = "condensed";
+  paintChrome();
+};
+$("rail").onmouseleave = $("navp").onmouseleave = e => e.relatedTarget?.closest?.("#rail, #navp") || unfloat();
+// A side nav that `Enter` on Workspaces showed has no pointer to leave it: `Esc`, a focus outside
+// the rail and the side nav, or a click in the shown workspace (the page's window blurs) hides it.
+$("rail").onkeydown = $("navp").onkeydown = e => {
+  if (e.key !== "Escape" || sideNav !== "floating") return;
+  // The focus stays on a button that shows.
+  if ($("navp").contains(document.activeElement)) $("wstab").focus();
+  unfloat();
+};
+addEventListener("focusin", e => e.target.closest?.("#rail, #navp") || unfloat());
+addEventListener("blur", unfloat);
 
 // The folder browser: `cwd` is the folder it lists, and `sel` is the selected row's folder.
 // `loading` is the last `nav`: Use this folder waits for it and uses the folder that shows.
@@ -151,13 +393,13 @@ $("start").onsubmit = async e => {
   } catch {
     res = null;
   }
+  $("go").disabled = false;
+  $("go").textContent = "Start workspace";
   if (res?.ok) {
     store.set("laura-folder", folder);
     store.set("laura-program", program() || "shell");
-    return location.assign((await res.json()).url);
+    return showWorkspace((await res.json()).url);
   }
-  $("go").disabled = false;
-  $("go").textContent = "Start workspace";
   if (!res || res.status === 401) return load();
   // The headline, then Laura's error (paths, program output) behind Show the error.
   const [head, ...rest] = (await res.text()).split("\n");
@@ -175,25 +417,12 @@ $("stopSrv").onclick = () => ask(true);
 $("stopNo").onclick = () => ask(false);
 $("stopYes").onclick = async () => {
   ask(false);
-  try { await api("/quit", { method: "POST" }); } catch {}
+  let res = null;
+  try { res = await api("/quit", { method: "POST" }); } catch {}
+  // An error reply: the Laura server still runs. No reply: it stopped before it answered.
+  if (res && !res.ok) return load();
   show("stopped");
 };
-
-// The logo stays put between this page and a workspace: the same `--side` as `report` in term.js,
-// from the shell's 14px cell, which xterm snaps to whole device pixels.
-function side() {
-  const s = el("span", "probe", "W".repeat(200));
-  s.style.fontSize = "14px";
-  document.body.append(s);
-  const dpr = devicePixelRatio;
-  const cw = Math.floor((s.getBoundingClientRect().width / 200) * dpr) / dpr;
-  s.remove();
-  const w = innerWidth;
-  document.documentElement.style.setProperty("--side", (w - Math.floor(w / cw - 1) * cw) / 2 + "px");
-}
-side();
-document.fonts.load(`14px ${getComputedStyle(document.body).getPropertyValue("--mono")}`).then(side);
-addEventListener("resize", side);
 
 $("folder").value = store.get("laura-folder") || "~";
 const last = store.get("laura-program");
@@ -203,5 +432,3 @@ if (last && last !== "shell") {
   $("cmd").disabled = false;
 }
 load();
-addEventListener("focus", load);
-setInterval(load, 5000);

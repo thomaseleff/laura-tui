@@ -101,7 +101,7 @@ laura comment <line|selector> <body>
 laura layout            Print the layout: per-pane rects + overflow (JSON).
 laura ready             Mark the workspace as hosting an agent (enables commenting and inline reviews). Prints the journal path,
                         the experimental features on, and the layout (JSON).
-      --session <id>    Name the journal session (default: laura-<pid>-<n>).
+      --session <id>    Name the journal session (default: laura-<pid>-<nonce>-<n>).
       --agent <name>    Attribute journal events to this agent name, and name the shell after it.
       --title <text>    Label the session in a few words, in sentence case: the session label.
 laura feedback          Append a feedback signal (layout/render quality, a missing tool) to the journal.
@@ -132,10 +132,14 @@ some-cmd | laura tail   Spool piped stdin to an internal file and show it in a t
       --follow          Autoscroll to the newest line as output arrives.
 laura hook              Report a Claude Code hook to the workspace. The `laura` plugin's hooks
                         run `laura hook`; the agent and the user don't. Reads the hook's JSON on
-                        stdin and sends its `hook_event_name`, its `session_id` and a hash of
-                        the tool call or question that the hook is about. Prints nothing
-                        and exits 0, also outside a workspace and on any error. The plugin's
-                        hooks also exit 0 when the installed `laura` has no `hook` command.
+                        stdin and sends its `hook_event_name`, its `session_id`, its `source`,
+                        its `reason` and a hash of the tool call or question that the hook is about.
+                        After a context clear, prints a paragraph that tells the new chat
+                        that it runs in Laura, then the JSON that `laura ready` prints for
+                        the new chat.
+                        Otherwise prints nothing. Exits 0, also outside a workspace and on
+                        any error. The plugin's hooks also exit 0 when the installed `laura`
+                        has no `hook` command.
 ```
 
 Commands work only inside Laura. Laura sets `$LAURA_TAB` in each shell, and each command uses `$LAURA_TAB` to find its workspace. Outside Laura, commands exit 1 with `not inside a Laura workspace (LAURA_TAB unset)`. The exceptions are `laura journal`, which reads local files and works anywhere, and `laura hook`, which exits 0 outside Laura.
@@ -276,7 +280,7 @@ Each event's fields:
 | `comment` | `pane`, `line` or `selector`, `body` (the comment's text) |
 | `say` | `body` |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
-| `wait` | `said` (`true` when the agent ran `laura say` since the user last wrote to the shell) |
+| `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the drawer](navigation.md#the-drawer)) |
 | `review` | `pane`, `path`, `comments` (thread count), `body`, `error` |
 | `reply` | `body` (the text that the user sent from the Reply field under a say), `error` |
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
@@ -293,6 +297,8 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 
 Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser. The browser's log holds the browser's own warnings and errors, and no line of a page's console.
 
+`laura hook` is the exception. Claude Code runs `laura hook` at each tool use, so `laura hook` writes its file only when the filter names `laura::hook`, for example `LAURA_LOG=debug,laura::hook=debug`. With a filter that names only `laura::hook`, such as `LAURA_LOG=laura::hook=debug`, Laura writes only the hook's own lines. Add a level, as in the first example, and the hook's file also holds Laura's version line, the hook's request to the workspace and the workspace's reply. The workspace's log stays the same. Without `laura::hook` in the filter, the workspace's log still lists each hook that the workspace receives: at `debug`, the workspace writes each connection to its socket, and a hook's connection writes a `request` line with the kind `hook`.
+
 Laura writes only its own events, never the events of the libraries that Laura uses.
 
 On macOS and Linux, only the user can read the log files.
@@ -303,14 +309,14 @@ The filter takes the [`tracing` filter syntax](https://docs.rs/tracing-subscribe
 |---|---|
 | `warn` | An error, and what Laura did instead: a connection or a thread that ends, a file that Laura can't write or delete, a reply that doesn't come. |
 | `info` | Laura's version and the command's verb or flag, when the log starts. |
-| `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. |
-| `trace` | Each message on a socket: its kind and its size, never its content or a token. |
+| `debug` | Each connection, each process that Laura starts and each view of the web app: when it opens, when it closes, and why. For an HTTP connection, Laura writes the first request, or why no request came, as the line that opens the connection. |
+| `trace` | Each message on a socket: its kind and its size, never its content or a token. Each HTTP connection that Laura accepts, and each port check that Laura receives. Laura checks if each workspace still runs, and the workspace that Laura checks writes the check in its own log. |
 
 Laura writes nothing at `error`: Laura's errors are at `warn`.
 
 When Laura starts its log, Laura deletes its own log files that are older than 7 days from the log folder. Laura keeps the other files in the folder.
 
-Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, or if the filter names no level and no Laura event, Laura prints one line on stderr and starts without a log.
+Without `LAURA_LOG`, Laura writes no log and creates no folder. If Laura can't write the log, or if the filter names no level and no Laura event, Laura prints one line on stderr and starts without a log. `laura hook` prints the line only when the filter names `laura::hook`.
 
 ## Global
 

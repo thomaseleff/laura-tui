@@ -459,10 +459,18 @@ impl Tab {
             Message::Say { body } => self.say(body),
             Message::Hook {
                 event,
+                session: Some(session),
+                source: Some(source),
+                ..
+            } if event == "SessionStart" && source == "clear" => self.clear(session, area),
+            Message::Hook {
+                event,
                 session,
+                reason,
                 call,
+                ..
             } => {
-                self.hook(&event, session.as_deref(), call);
+                self.hook(&event, session.as_deref(), reason.as_deref(), call);
                 Response::Ok
             }
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
@@ -775,7 +783,8 @@ impl Tab {
     }
 
     /// `ready`: the agent names its session, so the journal opens and the session label may change.
-    fn ready(
+    /// A context clear's hook also starts the new chat's session here (`Tab::clear`).
+    pub(super) fn ready(
         &mut self,
         session: Option<String>,
         agent: Option<String>,
@@ -787,8 +796,7 @@ impl Tab {
         let title = title
             .map(|t| t.trim().to_string())
             .filter(|t| !t.is_empty());
-        let session =
-            session.unwrap_or_else(|| format!("laura-{}-{}", std::process::id(), self.seq));
+        let session = session.unwrap_or_else(|| super::minted_name(self.seq));
         // A re-`ready` of the same session (to set a title) keeps its agent name.
         let agent = agent.or_else(|| {
             self.journal
@@ -797,8 +805,8 @@ impl Tab {
                 .and_then(Journal::agent)
         });
         let journal = Journal::open(&session, agent);
-        // A session after an earlier one starts an empty History; the first `ready` and a
-        // re-`ready` of the same session keep it.
+        // A new session, also the chat after a context clear, starts a new journal and an empty
+        // History; the first `ready` and a re-`ready` of the same session keep it.
         let new_session = self
             .journal
             .as_ref()
@@ -806,6 +814,7 @@ impl Tab {
         self.history.ready(title.clone(), new_session);
         if new_session {
             self.turn = Turn::default();
+            self.wait.unsay();
         }
         let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()
@@ -819,6 +828,7 @@ impl Tab {
             root,
         });
         self.journal = Some(journal);
+        self.chat = super::Chat::Live;
         if title.is_some() {
             self.title = title;
         }

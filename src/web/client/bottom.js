@@ -6,6 +6,7 @@ import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
 import { latestSay } from "./history.js";
+import { shown } from "./workspaces.js";
 
 const hintEl = $("hint"), noticeEl = $("notice");
 let notice = "", noticeTimer = 0, noticePane;
@@ -41,6 +42,12 @@ export function clearRetryNotice() {
   if (noticeRetry) (notice = ""), (noticeRetry = false), paintNotice();
 }
 
+// The pane selector's hint follows the selected row's kind: a workspace, a file or a pane.
+function rowHint(h) {
+  const r = $("prows").querySelector(".prow.on")?.dataset;
+  return r?.url ? h.workspace : r?.path ? h.file : h.mode;
+}
+
 export function paintHint() {
   const h = layout?.hints;
   if (!h) return;
@@ -56,7 +63,7 @@ export function paintHint() {
   // Laura's `mode` hint is its first mode's with a hint; until Laura's reply to a new mode, the pane's.
   const by = {
     quit: h.mode, locked: h.mode, draft: h.mode, menu: h.workspace,
-    selector: $("prows").querySelector(".prow.on")?.dataset.url ? h.workspace : h.mode,
+    selector: rowHint(h),
   };
   const m = modes().find(k => k in by), pairs = (m && by[m]) ?? own;
   const groups = (pairs ?? []).map(([k, label], i) => {
@@ -98,8 +105,9 @@ addEventListener("focus", () => {
   visit();
 });
 
-// A visit to this workspace, which the workspace switcher and the Laura server list first.
-export const visit = () => document.visibilityState === "visible" && send({ visit: true });
+// A visit to this workspace, which the workspace switcher and the Laura server list first. A frame
+// that the Laura server's page hides stays visible to the browser, so `shown` counts too.
+export const visit = () => document.visibilityState === "visible" && shown && send({ visit: true });
 
 document.addEventListener("visibilitychange", visit);
 
@@ -151,11 +159,14 @@ const fold = on => {
 // The shell button, wherever the shell sits: the shell's name, and `open` while the drawer is. With
 // the drawer closed, or the shell a pane without the focus, and only while Laura's `said` holds,
 // the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
-// to one line. While the shell waits with no say since the user last wrote to the shell, `Waiting
-// for you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and,
-// with nothing else to show, `Working…`; while it asks, `Waiting for you` too, and a say's card
-// hides its Reply field, which keeps its text, so the user answers in the shell. Beside the start
-// canvas, the docked shell holds the focus, so the button has nothing to show.
+// to one line. While the shell waits with no say since the user last sent a message, `Waiting for
+// you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and
+// `Working…` follows the name, also beside a say; while it asks, `Waiting for you` too, and a say's
+// card hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
+// itself with the amber `Waiting for you` and `Go to the shell` while the turn asks, or while the
+// shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends the turn
+// (#295). Beside the start canvas, the docked shell holds the focus, so the button has nothing to
+// show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s || (!s.drawer && !!layout?.canvas);
@@ -167,7 +178,6 @@ export function paintShellButton() {
   if (!layout || b.hidden) return;
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
   const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
-  const t = `${ask || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
@@ -179,11 +189,12 @@ export function paintShellButton() {
     said.dataset.html = html ?? "";
   }
   said.hidden = !html;
-  const askSay = ask && !!html, wait = layout.unsaid || (ask && !html);
-  const working = layout.turn === "working", wk = working && !seen && !wait && !html;
+  const waitSay = !!html && (ask || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (ask && !html);
+  const t = `${ask || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
+  const working = layout.turn === "working", wk = working && !seen && !wait;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
-  b.classList.toggle("ask", askSay);
+  b.classList.toggle("ask", waitSay);
   b.classList.toggle("working", working);
   $("sayc").querySelector(".reply").hidden = !html || folded || ask;
   // `Ctrl+Enter` keeps the focus on the panes only while a hook tells the turn (`Tab::can_stay`).
@@ -192,11 +203,11 @@ export function paintShellButton() {
   b.classList.toggle("open", open);
   b.classList.toggle("wait", wait);
   b.querySelector(".say").hidden = !wait;
-  b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !askSay;
+  b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !waitSay;
   b.querySelector(".wk").hidden = !wk;
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  const state = wait ? "Waiting for you" : askSay ? `Waiting for you · ${said.textContent}` : html ? said.textContent : wk ? "Working" : "";
+  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? `${wk ? "Working · " : ""}${said.textContent}` : wk ? "Working" : "";
   b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 
@@ -238,7 +249,7 @@ $("reply").addEventListener("mousedown", e => draft() && (e.preventDefault(), fo
 $("reply").addEventListener("focus", () => paintHint());
 $("reply").addEventListener("blur", () => paintHint());
 // The field grows with its lines; its CSS caps the height.
-const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight}px`));
+const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight + f.offsetHeight - f.clientHeight}px`));
 $("reply").addEventListener("input", e => fitReply(e.target));
 
 // The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it;

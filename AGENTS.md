@@ -96,17 +96,29 @@ Run before calling anything done: `cargo fmt --check && cargo clippy --all-targe
 - [nextest](https://nexte.st) runs each test in its own process and all the test binaries at once. Install it with `cargo install cargo-nextest --locked`.
 - `.config/nextest.toml` puts the crates that start Laura's browser in the `chrome` group, which runs at most 2 Chromes at once. Add a new browser test crate to that group's filter; `chrome()` fails a test outside the group.
 - `cargo test` still works, one binary after another.
+- A pull request runs the whole suite on Ubuntu, and one `os` job on macOS and Windows, with only the tests that depend on the OS. A new push to a pull request cancels the older push's run. A push to `main` runs the whole suite on each OS. To run the whole suite on each OS for a branch, run `gh workflow run test.yml --ref <branch>`.
+  - The `os` job runs each test binary that `OS_NEUTRAL` in [`.github/workflows/test.yml`](.github/workflows/test.yml) doesn't name, and the tests in the `os` module of each binary that it names.
+  - In a binary that `OS_NEUTRAL` names, put a test in the binary's top-level `os` module when it tests behavior that differs by OS: Laura's folders or the temp folder, a path or a symlink on disk, a process (also `laura` itself, started end to end), the shell's size or bytes, a socket, the clipboard, or a module's OS branch (the browser's process tree and profile in `browser.rs`, `platform.rs`, `http.rs`, …). A test that only passes through the shell and the socket that every test starts stays out of `os`.
+  - Add a binary to `OS_NEUTRAL` only after you read each of its tests, and move its OS tests into `os` in the same commit.
 
 **A test that fails at random** has a cause, and the fix removes that cause. Do not add a retry or a longer deadline.
 
 Do these steps only when a test fails at random: the test failed and then passed on the same code, or a failed test also fails at random on `main`. A new or changed test that passes needs only the check suite above, with no repeated runs.
 
-- When a test fails in CI, read its output first: the job's log prints it, and a failed or cancelled job keeps it in the `junit-<os>-<tests>` artifact (`gh run download <id>`). A failed test prints its records: Laura's events in the test's process (with the type of each target that Chrome creates), then each file in its log folder (`common::log_dir`: each `laura` child's log and stderr, and Chrome's log), the page's load, what Chrome reports on the page's network (`Network` in `tests/common/client.rs`), the page's errors and last events (`Client`), on Windows the host's TCP connections on 127.0.0.1 by state and process (`Client`), and the last frames the rig read (`Rig`). The artifact keeps the whole log folders in `target/tmp/logs/`. Add the run's link and the test's records to the test's issue, or open one.
-- Then look for the test in the failed runs on `main` and on other branches (`gh run list --status failure`, then `gh run view <id> --log-failed`). A failure that is already there is not caused by your change, but you still fix it or open an issue for it.
+- When a test fails in CI, read its output first: the job's log prints it, and a failed or cancelled job keeps it in the `junit-<os>-<tests>` artifact (`gh run download <id>`). A failed test prints its records: Laura's events in the test's process (with the type of each target that Chrome creates), then each file in its log folder (`common::log_dir`: each `laura` child's log and stderr, and Chrome's log), the page's load, what Chrome reports on the page's network (`Network` in `tests/common/client.rs`), the page's errors and last events (`Client`), the browser's processes with their CPU time (`Client`), on Windows the host's TCP connections on 127.0.0.1 by state and process (`Client`), and the last frames the rig read (`Rig`). The artifact keeps the whole log folders in `target/tmp/logs/`, and for a failed client test Chrome's network log in the `net/` folder of its log folder (`NetLog` in `tests/common/client.rs`): each socket and request of Chrome's. Add the run's link and the test's records to the test's issue, or open one.
+- Then look for the test in the failed runs on `main`, where macOS and Windows run the whole suite, and on other branches (`gh run list --status failure`, then `gh run view <id> --log-failed`). A failure that is already there is not caused by your change, but you still fix it or open an issue for it.
 - Find the cause with a record that the page or the test writes when the event occurs. A failed client test prints the page's last events (`INIT` in `tests/common/client.rs`): read them first. Add a record only for an event that they do not show, for example a listener or a wrapper in `INIT`. Do not add an `eval` before the step that fails: each extra round trip changes the timing, and the failure goes away.
 - Prove the fix: the test fails with the fix removed, and passes with it. A test that passes alone can fail under the full suite's load, so repeat the whole test binary with `cargo nextest run --stress-count 10 -E 'binary(=<test binary>)'`: nextest runs the binary's tests at once, 10 times, and stops at the first failure with its output (the client rules are in [`src/web/AGENTS.md`](src/web/AGENTS.md), Waits). Repeat the whole binary: a run of one test costs as much, and shows a rare failure less often. To prove a fix on an OS you don't have, push the branch, then run the full test matrix with `gh workflow run test.yml --ref <branch>`.
 
 **Manual runs.** `tmp/` is gitignored scratch for manual checks. Build a binary to run by hand with `CARGO_TARGET_DIR=tmp/target cargo build`, so a Laura running from `target/` doesn't lock the build.
+
+**Tools.** These tools are installed for checks by hand:
+
+- **The build:** start a workspace that runs the branch with `PATH="$PWD/tmp/target/debug:$PATH" tmp/target/debug/laura --port 0`. With the build first on `PATH`, each `laura` command in that workspace's shell runs the build too.
+- **tmux:** run a program in a terminal that you type into and read: `tmux new -d -s live '<cmd>'`, `tmux send-keys -t live '<keys>' Enter`, `tmux capture-pane -p -t live`.
+- **uv:** run a Python tool with `uvx`, never with `python`, `pip` or a venv. `uvx zensical==0.1.1 serve` serves the docs site at `http://localhost:8000`, at the version that `.github/workflows/docs.yml` pins.
+- **chrome-devtools (MCP):** click, type, read the console and take a screenshot on a browser pane's page. Wait for the shell's prompt before you type into a shell, or the shell drops the first keystrokes.
+- **nvim:** run editor panes, with `LAURA_EXPERIMENTAL_EDITOR=1` set before Laura starts.
 
 ## Implementation requirements
 
@@ -151,7 +163,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 |---|---|---|
 | **pane** | A tile in the tab's split tree. | tile (noun), window |
 | **pane header** | The top bar of a pane in the web app, with the pane's name, state and buttons. | title bar, toolbar |
-| **pane selector** | `Ctrl+P` in the web app, which finds a pane by file name or pane id, or a workspace by session label or folder. | popup, palette |
+| **pane selector** | `Ctrl+P` in the web app, which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
 | **drawer** | The History or the shell, floating above the web app's bottom line, over the panes, while the shell has focus. | popover, overlay, panel |
 | **start canvas** | The page the web app shows beside the shell while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
@@ -186,15 +198,17 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **Laura** | A pair-programming operating system that runs as the web app or the TUI, for the user and the agent. A workspace is one instance of Laura. | IDE, terminal (alone), API over the UI |
 | **workspace** | The panes Laura shows, in the web app or the TUI. | — |
 | **session label** | A short name for the task in a workspace, set by the agent with `laura ready --title`. | tab name, title (in prose) |
-| **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces. | dropdown, chips |
+| **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces in a workspace's own browser tab. | dropdown, chips |
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
-| **the Laura server** | The page at one fixed address that lists the running workspaces and starts new ones (`laura --serve`). | hub, daemon |
+| **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
+| **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, **+** and the pin. | icon bar, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. | nav panel, sidebar |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |
 | **hint line** | A bottom line in the workspace listing the keystrokes for the current context. | footer |
 | **status bar** | The list on the right of the web app's bottom line of what needs the user's attention. | footer |
-| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review. | blocked, idle, pending |
+| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review, or whose agent shows a permission prompt or a question in the shell. | blocked, idle, pending |
 | **unseen marker** | A dot before a pane's name in the web app when the pane changed while the user worked in another pane. | notice, badge, unread dot |
 | **keystroke** | A key or key combination the user presses (`c`, `Ctrl+L`, `]d`). | key |
 | **overflow** (n., v.) | Content taller than its pane, which the user scrolls to read in full. | clipped, below the fold, doesn't fit |

@@ -33,12 +33,14 @@ mod history;
 mod links;
 mod mode;
 mod report;
+mod status;
 mod turn;
 mod wait;
 pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, PAGE_NOT_READY};
 use mode::DrawerView;
 pub use mode::{Draft, Mode, Overlay};
 pub use report::overflow_warning;
+pub use status::Status;
 
 /// A link that can't open a pane, in place of `Error::SplitTooSmall`.
 pub const NO_ROOM: &str = "⚠ No room for another pane. Close a pane, then click the link again.";
@@ -413,6 +415,12 @@ pub fn process_nonce() -> u64 {
     })
 }
 
+/// A name Laura mints for a workspace (its socket, its default session): the nonce keeps a
+/// reused PID from repeating an old process's name.
+pub(crate) fn minted_name(n: u64) -> String {
+    format!("laura-{}-{:x}-{n}", std::process::id(), process_nonce())
+}
+
 /// Delete a panel's backing file if it's a Laura-owned runtime temp (e.g. a `laura tail` spool).
 fn remove_if_temp(path: &str) {
     if is_runtime_temp(path) {
@@ -428,6 +436,15 @@ fn normalized(p: &str) -> PathBuf {
         return p.trim_end_matches('/').into();
     }
     std::fs::canonicalize(p).unwrap_or_else(|_| p.into())
+}
+
+/// Whether the agent's chat runs: after its exit, a clear in another chat mustn't start a session.
+#[derive(Default)]
+enum Chat {
+    #[default]
+    Live,
+    /// It ended without a clear. Laura still takes its hooks, if the user resumes it.
+    Exited,
 }
 
 /// One workspace: a PTY, its panel panes, the split tree, and its own `LAURA_TAB` socket. Each Laura process hosts one; per-workspace sockets isolate them by addressing (protocol.rs).
@@ -453,6 +470,8 @@ pub struct Tab {
     wait: wait::Wait,
     /// The agent's turn, from the agent CLI's hooks (`turn.rs`).
     turn: turn::Turn,
+    /// Whether the journal's chat runs, for a context clear's hook.
+    chat: Chat,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -521,12 +540,7 @@ impl Tab {
     /// the host's spool dir, spawn the PTY.
     pub fn spawn(mut cmd: CommandBuilder, rows: u16, cols: u16) -> Result<Tab> {
         let n = TAB_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let socket = format!(
-            "laura-{}-{:x}-{}.sock",
-            std::process::id(),
-            process_nonce(),
-            n
-        );
+        let socket = format!("{}.sock", minted_name(n));
         let (rx, hooks, listener) = protocol::serve(&socket)?;
         cmd.env("LAURA_TAB", &socket);
         cmd.env("LAURA_RUNTIME", runtime_dir());
@@ -543,6 +557,7 @@ impl Tab {
             title: None,
             wait: wait::Wait::default(),
             turn: turn::Turn::default(),
+            chat: Chat::default(),
             history: history::History::default(),
             shell_size: None,
             docked: false,
@@ -663,15 +678,41 @@ impl Tab {
         Ok(())
     }
 
-    /// `laura hook`: the hook `event` moves the agent's turn on, only from the session of the
-    /// latest `laura ready`, so a `claude -p` that runs in the shell leaves the turn as it is.
-    pub(super) fn hook(&mut self, event: &str, session: Option<&str>, call: Option<u64>) {
-        let ours = self
-            .journal
-            .as_ref()
-            .zip(session)
-            .is_some_and(|(j, s)| j.path() == session_path(s));
+    /// `laura hook` with a clear's `SessionStart`: after `/clear` or a plan's "Yes, clear
+    /// context", Claude Code goes on in `session`, so Laura starts that session as `ready` does,
+    /// with the same agent name and session label, and the answer tells the new chat where it
+    /// runs. Only while the agent's chat runs, not after it exits.
+    pub(super) fn clear(&mut self, session: String, area: Rect) -> Response {
+        match &self.journal {
+            Some(j) if matches!(self.chat, Chat::Live) => {
+                let agent = j.agent();
+                self.ready(Some(session), agent, self.title.clone(), area)
+            }
+            _ => Response::Ok,
+        }
+    }
+
+    /// `laura hook`: the hook `event` moves the agent's turn on, only from the journal's session,
+    /// so a `claude -p` that runs in the shell leaves the turn as it is.
+    pub(super) fn hook(
+        &mut self,
+        event: &str,
+        session: Option<&str>,
+        reason: Option<&str>,
+        call: Option<u64>,
+    ) {
+        let ours = session.is_some_and(|s| {
+            let path = session_path(s);
+            self.journal.as_ref().is_some_and(|j| j.path() == path)
+        });
         if ours {
+            // An exit, not a clear: a clear in another chat mustn't start a session, but a
+            // resume of this one takes the hooks again.
+            self.chat = if event == "SessionEnd" && reason != Some("clear") {
+                Chat::Exited
+            } else {
+                Chat::Live
+            };
             self.turn.hook(event, call);
         }
     }
@@ -815,12 +856,12 @@ impl Tab {
         self.answered(bells);
     }
 
-    /// A say came since the user last wrote to the shell (`Wait::said`): the shell button shows it.
+    /// A say came since the user last sent a message (`Wait::said`): the shell button shows it.
     pub(crate) fn said(&self) -> bool {
         self.wait.said()
     }
 
-    /// The shell waits with no say since the user last wrote to it (`Wait::unsaid`).
+    /// The shell waits with no say since the user last sent a message (`Wait::unsaid`).
     pub(crate) fn unsaid(&self) -> bool {
         self.wait.unsaid()
     }
@@ -955,17 +996,23 @@ impl Tab {
             .and_then(|id| self.panels.get(&id))
     }
 
-    /// The user wrote to the shell (input, a paste, an inline review): the wait ends. `bells` is
-    /// the count the answer covers, read before the write reaches the shell, so a bell after the
-    /// answer is a new wait.
+    /// The user sent the agent a message (an `Enter` in the shell, an inline review, a reply): the
+    /// wait and the say end. `bells` is the count the answer covers, read before the write reaches
+    /// the shell, so a bell after the answer is a new wait.
     fn answered(&mut self, bells: u64) {
         self.wait.answered(bells);
         self.open_drawer();
     }
 
+    /// The user typed or pasted into the shell with no message yet: the wait ends, the say stays.
+    fn typed(&mut self, bells: u64) {
+        self.saw(bells);
+        self.open_drawer();
+    }
+
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's
     /// close) or `Seen`, with `bells` read at arrival. The wait ends; a say since the user's last
-    /// write still counts.
+    /// message still counts.
     fn saw(&mut self, bells: u64) {
         self.wait.saw(bells);
     }
@@ -1072,9 +1119,14 @@ impl Tab {
         (self.history.rows(), self.history.seq(), self.history.full())
     }
 
-    /// The agent waits for the user (`wait.rs`).
+    /// The bell's wait (`wait.rs`), for the shell button and `seen`.
     pub fn waiting(&self) -> bool {
         self.wait.waiting()
+    }
+
+    /// Whether the agent waits, works or idles (`status.rs`), for each list of workspaces.
+    pub fn status(&self) -> Status {
+        Status::new(self.wait.waiting(), self.turn)
     }
 
     /// The bell count that names the current wait, for the web app's `seen`.

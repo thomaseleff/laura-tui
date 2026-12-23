@@ -1,6 +1,7 @@
 //! Diff an open file against git HEAD. #26 folds this to per-line markers;
 //! #18 renders removed/added text inline. One git call, header + body parse.
-//! `project` reads the folder's branch, changes and latest commit for the start canvas.
+//! `project` reads the folder's branch, changes and latest commit for the start canvas, and
+//! `ls_files` the folder's files for the pane selector.
 //!
 //! We shell out to the `git` CLI (not a git crate) to keep the release binary
 //! small and C-dependency-free — see `planning/git-diff-gutter.md`.
@@ -222,6 +223,13 @@ fn files(root: &Path, rev: &[&str]) -> Option<Vec<FileChange>> {
         });
     }
     Some(files)
+}
+
+/// The files below `root` that git tracks or would add, without the ignored ones, from `root`.
+/// `None` outside a repository or without git.
+pub(crate) fn ls_files(root: &Path) -> Option<Vec<String>> {
+    let out = git(root, &["ls-files", "-co", "--exclude-standard", "-z"])?;
+    Some(nul_split(&out).map(String::from).collect())
 }
 
 /// `git -C root <args>`'s output. `None` when git exits non-zero, or is missing, which latches
