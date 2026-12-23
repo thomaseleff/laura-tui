@@ -1,5 +1,5 @@
 use super::browser_rig::Keystroke;
-use super::line_marks::{with_file, with_page};
+use super::line_marks::{BOX_OPEN, with_file, with_page};
 use super::*;
 
 pub(super) const D: Keystroke = ("d", "KeyD", 68, 0, "d");
@@ -1153,6 +1153,87 @@ fn a_page_that_loads_in_a_small_pane_shows_the_element_later() -> Result<()> {
         "the element",
         "(b => b.top >= -1 && b.bottom <= innerHeight + 1)(document.getElementById('end').getBoundingClientRect())",
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A new comment scrolls the pane to its card. An empty comment has no card, and a later comment by
+/// the agent on that line keeps the user's scroll.
+#[test]
+fn an_empty_comment_asks_for_no_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    hover_line(&mut r, &c, 5);
+    c.press(C);
+    c.until(&mut r, "the comment box", BOX_OPEN);
+    c.press(ENTER);
+    c.until(&mut r, "no box", "!acts.length && !layout.draft");
+    scroll_to(&c, 2000);
+    let top = "document.querySelector('#p1 .rows').scrollTop";
+    r.drive(&["comment", "150", "a thread", "--pane", "1"]);
+    r.drive(&["comment", "5", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the agent's threads",
+        "document.getElementById('p1').threads?.length === 2",
+    );
+    assert!(c.eval(&format!("{top} > 1500")).unwrap() == json!(true));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A comment on an HTML page leaves no scroll for the diff view, which has the cards.
+#[test]
+fn a_comment_on_a_page_leaves_the_diff_views_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let page: String = (2..=200)
+        .map(|n| format!("<p id=l{n}>line {n}</p>\n"))
+        .collect();
+    let file = committed(dir.path(), "a.html", &format!("<!doctype html>\n{page}"))?;
+    std::fs::write(
+        &file,
+        format!(
+            "<!doctype html>\n{}",
+            page.replace("line 3<", "line three<")
+        ),
+    )?;
+    r.drive(&["open", &file.to_string_lossy()]);
+    in_page(&mut r, &c, "the page", "document.getElementById('l200')");
+    c.focus(&mut r, 1);
+    in_page(
+        &mut r,
+        &c,
+        "L180",
+        "(document.getElementById('l180').scrollIntoView({ block: 'center' }), true)",
+    );
+    point_at(&mut r, &c, "#l180", 180);
+    c.press(C);
+    c.until(&mut r, "the comment box", BOX_OPEN);
+    c.type_text("hi");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the thread",
+        "!acts.length && !layout.draft && document.getElementById('p1').threads.length === 1",
+    );
+    in_page(&mut r, &c, "the top", "(scrollTo(0, 0), scrollY === 0)");
+    let (x, y) = on_page(&mut r, &c, "#l8");
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "Laura's position",
+        "!acts.length && document.getElementById('p1').line === 8",
+    );
+    c.press(D);
+    c.until(&mut r, "L8 in the diff view", &line_in_view(8));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

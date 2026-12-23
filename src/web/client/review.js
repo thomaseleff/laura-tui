@@ -285,6 +285,8 @@ function popClick(id, e) {
 // arrive after the reply.
 export function goThread(id) {
   const el = $("p" + id), go = el?.goTh;
+  // A page's card floats over it, so only the diff view would scroll, much later.
+  if (go && frameOf(id)) return (el.goTh = null);
   const card = go && el.querySelector(`.card[data-th="${go.th}"]`);
   if (!card) return;
   el.goTh = null;
@@ -370,7 +372,8 @@ export function confirmDraft(now = false) {
     r => {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
-        if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        // An empty comment has no card.
+        if (a.act === "comment" && box.text.trim()) $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
         // The thread is gone, so `c` doesn't answer it.
         if (a.act !== "comment" || !box.text.trim()) ui.found = null;
         endDraft(d.pane);

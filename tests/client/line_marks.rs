@@ -986,7 +986,7 @@ fn a_tag_goes_with_its_element_in_a_box() -> Result<()> {
     Ok(())
 }
 
-const BOX_OPEN: &str =
+pub(super) const BOX_OPEN: &str =
     "!acts.length && layout.draft && document.activeElement?.matches('textarea')";
 
 /// #406: in comment mode, a click in a browser pane comments on the element. The outline under the
