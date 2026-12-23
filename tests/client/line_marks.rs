@@ -985,3 +985,62 @@ fn a_tag_goes_with_its_element_in_a_box() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+const BOX_OPEN: &str =
+    "!acts.length && layout.draft && document.activeElement?.matches('textarea')";
+
+/// #406: in comment mode, a click in a browser pane comments on the element. The outline under the
+/// pointer goes when the pointer leaves the page, also while the comment box is open.
+#[test]
+fn a_click_in_comment_mode_comments_in_a_browser_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    comment_mode(&mut r, &c);
+    let at = c
+        .eval("(b => [b.right - 60, b.y + 100])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")
+        .unwrap();
+    let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.hover(x, y);
+    let hov = "document.getElementById('p1').marks?.hov";
+    c.until(&mut r, "the outline under the pointer", hov);
+    c.click(x, y);
+    c.until(&mut r, "the comment box", BOX_OPEN);
+    c.type_text("hi");
+    c.hover(2.0, 2.0);
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the thread, and no outline under the pointer",
+        &format!("!acts.length && !layout.draft && document.getElementById('p1').threads.length === 1 && !{hov}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: the page's dialog takes the release of the press that opened it. The next click in comment mode
+/// comments.
+#[test]
+fn a_dialog_during_a_press_ends_the_press() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/dialog")?;
+    let at = c.eval("(b => [b.x + 40, b.y + 210])(document.querySelector('#p1 .view canvas').getBoundingClientRect())").unwrap();
+    let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.hover(x, y);
+    c.call("Input.dispatchMouseEvent", json!({"type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1}));
+    c.until(&mut r, "the dialog", "document.getElementById('p1').dialog");
+    c.call("Input.dispatchMouseEvent", json!({"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1}));
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "no dialog",
+        "!acts.length && !document.getElementById('p1').dialog",
+    );
+    comment_mode(&mut r, &c);
+    c.click(x, y);
+    c.until(&mut r, "the comment box", "!acts.length && layout.draft");
+    Ok(())
+}

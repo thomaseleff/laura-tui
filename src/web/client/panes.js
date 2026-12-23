@@ -7,7 +7,7 @@ import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
 import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
-import { beginAt, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
+import { begin, beginAt, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
 import { frameOf, lineAt, paintLines, place, setCommentMode, toHighlight } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
@@ -610,20 +610,22 @@ function pointer(el, id) {
     later();
   });
   c.addEventListener("pointerup", e => {
+    // The page's dialog can open during the press.
+    const held = el.held;
+    el.held = false;
     if (off()) return;
-    if (ui.commentMode === id && !el.held) {
+    if (ui.commentMode === id && !held) {
       const { x, y } = at(e);
       return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
     }
-    if (!el.held) return;
-    el.held = false;
+    if (!held) return;
     flush();
     mouse({ kind: "up", ...at(e), button: e.button, buttons: e.buttons, clicks: el.press.clicks });
   });
-  // A point off the page ends the page's hover.
+  // A point off the page ends the page's hover, also while a comment box is open.
   c.addEventListener("pointerleave", () => {
     el.at = null;
-    if (el.held || off()) return;
+    if (el.held || el.dialog || pane(id)?.kind !== "browser") return;
     el.move = { kind: "move", x: -1, y: -1, buttons: 0 };
     later();
   });

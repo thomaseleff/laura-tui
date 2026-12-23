@@ -323,7 +323,8 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             0,
             "Dialog",
             r#"<button class=at style=top:0 onclick="document.title = String(confirm('Discard?'))">Confirm</button>
-               <button class=at style=top:100px onclick="document.title = prompt('Name?', 'x')">Prompt</button>"#,
+               <button class=at style=top:100px onclick="document.title = prompt('Name?', 'x')">Prompt</button>
+               <button class=at style=top:200px onmousedown="confirm('Press?')">Press</button>"#,
         ),
         "/fetch" => (
             0,
