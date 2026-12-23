@@ -116,6 +116,11 @@ fn c_leaves_a_deleted_thread() -> Result<()> {
 
     // `Ctrl+R` discards every thread, and the agent comments on another line.
     c.press(N);
+    c.until(
+        &mut r,
+        "L150, and a line near it under the pointer",
+        &format!("!acts.length && {} && {UNDER} > 100", line_in_view(150)),
+    );
     c.press(CTRL_R);
     c.until(
         &mut r,
