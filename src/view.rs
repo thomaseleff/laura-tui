@@ -701,7 +701,7 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
             ],
         ));
         groups.push((
-            "Comment mode in a file pane or on an HTML page",
+            "Comment mode in a file pane, on an HTML page or in a browser pane",
             vec![
                 ("click", "Comment on a line or an element"),
                 ("Esc", "Leave comment mode"),

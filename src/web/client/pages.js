@@ -130,7 +130,9 @@ export function paintLines(id) {
 export function onPane(m) {
   const el = $("p" + m.id), rows = el?.querySelector(".rows");
   if (!rows) return;
-  el.querySelector(":scope > iframe")?.remove();
+  const f = el.querySelector(":scope > iframe");
+  // The hint line names what comment mode picks: a line, or an element of a page.
+  if (f) f.remove(), paintHint();
   // ponytail: compares text, so a reload that only changes a color doesn't flash
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
   const at = m.recenter === "view" && placeOf(el, rows);
@@ -223,6 +225,7 @@ export function onPage(m) {
     // The first post can come before the page's script listens.
     f.addEventListener("load", () => f.contentWindow?.postMessage(f.state, "*"));
     el.insertBefore(f, rows);
+    paintHint();
   }
   // Setting `src` reloads the page, so only when the page changed.
   if (f.getAttribute("src") !== m.page) {

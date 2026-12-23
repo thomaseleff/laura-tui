@@ -415,8 +415,9 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
     let group = strings["help"]
         .as_array()
         .and_then(|gs| {
-            gs.iter()
-                .find(|g| g[0] == "Comment mode in a file pane or on an HTML page")
+            gs.iter().find(|g| {
+                g[0] == "Comment mode in a file pane, on an HTML page or in a browser pane"
+            })
         })
         .expect("a comment mode group");
     assert!(

@@ -379,8 +379,7 @@ fn an_outline_goes_around_its_lines_text() -> Result<()> {
     Ok(())
 }
 
-/// #406: `↑` and `↓` scroll a file pane, and leave its cursor in place, also when a thread opens
-/// above the cursor.
+/// #406: `↑` and `↓` scroll a file pane, and leave its cursor in place.
 #[test]
 fn arrow_keys_scroll_a_file_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -602,7 +601,7 @@ fn c_comments_under_the_pointer_or_turns_comment_mode_on() -> Result<()> {
     Ok(())
 }
 
-/// #406: a reload and a new thread leave comment mode on; `Esc` and **Done** turn it off.
+/// #406: a reload and a new thread leave comment mode on.
 #[test]
 fn comment_mode_stays_on_through_a_reload() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -624,6 +623,35 @@ fn comment_mode_stays_on_through_a_reload() -> Result<()> {
         "document.querySelector('#p1 .card[data-th=\"1\"]')",
     );
     assert_eq!(c.eval(ON), Ok(json!(true)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: the hint line follows the pane from a file to an HTML page and back.
+#[test]
+fn comment_modes_hint_names_what_a_click_picks() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_file(&path, "a.txt", "one\ntwo\n")?;
+    let page = dir.path().join("page.html");
+    std::fs::write(&page, "<!doctype html>\n<p>two</p>\n")?;
+    comment_mode(&mut r, &c);
+    let hint = |what: &str| {
+        format!(
+            "{ON} && document.getElementById('hint').textContent.startsWith('Click {what} to comment')"
+        )
+    };
+    c.until(&mut r, "the file's hint", &hint("a line"));
+    r.drive(&["open", "--panel", "1", &page.to_string_lossy()]);
+    c.until(&mut r, "the page's hint", &hint("an element"));
+    r.drive(&[
+        "open",
+        "--panel",
+        "1",
+        &dir.path().join("a.txt").to_string_lossy(),
+    ]);
+    c.until(&mut r, "the file's hint again", &hint("a line"));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
