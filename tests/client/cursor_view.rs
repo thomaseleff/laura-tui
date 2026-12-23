@@ -734,3 +734,32 @@ fn a_page_shows_the_cursors_element_when_it_loads() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #406: an element that is taller than the view shows when its top does, so the page keeps the space
+/// above it.
+#[test]
+fn a_page_keeps_the_space_above_a_tall_element() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_page(
+        &path,
+        "<main style='height: 5000px; margin-top: 60px'>Tall</main>\n\
+         <script>addEventListener('message', () => setTimeout(() => (document.body.dataset.got = 1)))</script>\n",
+    )?;
+    // The page's own listener runs its timer after Laura's script took the message and scrolled.
+    let top = |text: &str| {
+        format!(
+            "(e => e?.textContent.trim() === '{text}' && document.body.dataset.got && [scrollY]) \
+             (document.querySelector('main'))"
+        )
+    };
+    assert_eq!(in_page(&mut r, &c, "the page", &top("Tall")), json!([0]));
+    change_page(&mut r, &c, dir.path(), "Tall", "Taller")?;
+    assert_eq!(
+        in_page(&mut r, &c, "the changed page", &top("Taller")),
+        json!([0])
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
