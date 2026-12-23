@@ -53,7 +53,7 @@ pub struct Panel {
     /// `== content.lines()` for non-markdown; the un-joined source for markdown.
     source_lines: Vec<String>,
     /// Markdown's rendered blocks for the web app; see `Rendered::blocks`.
-    blocks: Vec<Block>,
+    blocks: Option<Vec<Block>>,
     /// Horizontal scroll offset (chars) applied to nowrap lines; clamped in `scroll_h`.
     pub h_offset: usize,
     /// Selected line, 0-based; where a new comment pins.
@@ -425,7 +425,8 @@ impl Panel {
     /// The first and last row that a highlight of source lines `start..=end` (1-based) lights:
     /// *every* rendered row whose source range intersects the request, so a collapsed block
     /// (table/list/alert — many rows sharing one range) lights whole, not just its first row.
-    /// A request that no row covers goes to the row `source_line_to_row` picks.
+    /// When no row is left, a hidden fence at either end lights the code line beside it, and a request
+    /// past the end of the file lights the last row.
     pub(crate) fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
         let s0 = start.min(end).saturating_sub(1) as usize;
         let s1 = start.max(end).saturating_sub(1) as usize;
@@ -433,24 +434,40 @@ impl Panel {
         // bound) is what keeps a multi-row block whole: both its bounds would otherwise collapse to
         // the block's first row, since every row of it carries the same source range.
         let hit = |&(a, b): &(usize, usize)| a <= s1 && b >= s0;
-        let (lo, hi) = match (
-            self.source.iter().position(hit),
-            self.source.iter().rposition(hit),
-        ) {
-            (Some(lo), Some(hi)) => (lo, hi),
-            _ => {
-                let r = self.source_line_to_row(s0 as u32 + 1);
-                (r, r)
-            }
-        };
-        self.trim_to_blocks(lo, hi).ok_or(Error::NothingToHighlight)
+        let rows = self.source.iter().position(hit);
+        let last = self.line_count() - 1;
+        rows.zip(self.source.iter().rposition(hit))
+            .or_else(|| (s0 >= self.source_lines.len()).then_some((last, last)))
+            .and_then(|(lo, hi)| self.trim_to_blocks(lo, hi))
+            .or_else(|| {
+                let r = self.fence_row(s0).or_else(|| self.fence_row(s1))?;
+                Some((r, r))
+            })
+            .ok_or(Error::NothingToHighlight)
+    }
+
+    /// The row beside 0-based source `line`, when `line` is a code block's fence, which has no row:
+    /// the block's first row for the opening fence, its last for the closing one.
+    fn fence_row(&self, line: usize) -> Option<usize> {
+        if self.source.iter().any(|&(a, b)| (a..=b).contains(&line)) {
+            return None;
+        }
+        let blocks = self.blocks();
+        let opens = blocks.iter().find(|b| b.l0 == line).map(|b| b.rows.start);
+        opens.or_else(|| {
+            let mut last = blocks.iter().map(|b| b.rows.end - 1);
+            last.find(|&r| self.source[r].1 + 1 == line)
+        })
     }
 
     /// Rows `lo..=hi` without the rows at both ends that belong to no markdown block, or `None` when
-    /// no row is left. A file without blocks keeps its rows.
+    /// no row is left. A file that isn't markdown keeps its rows.
     fn trim_to_blocks(&self, lo: usize, hi: usize) -> Option<(usize, usize)> {
-        let shows =
-            |r: &usize| self.blocks.is_empty() || self.blocks.iter().any(|b| b.rows.contains(r));
+        let shows = |r: &usize| {
+            self.blocks
+                .as_ref()
+                .is_none_or(|bs| bs.iter().any(|b| b.rows.contains(r)))
+        };
         Some(((lo..=hi).find(shows)?, (lo..=hi).rfind(shows)?))
     }
 
@@ -564,7 +581,7 @@ impl Panel {
     }
 
     pub(crate) fn blocks(&self) -> &[Block] {
-        &self.blocks
+        self.blocks.as_deref().unwrap_or_default()
     }
 
     /// The 1-based line of the markdown heading `slug` names, in the content the pane shows.

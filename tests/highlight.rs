@@ -281,5 +281,78 @@ fn a_reload_that_empties_the_highlight_clears_it() -> Result<()> {
     std::fs::write(&md, "one\n\n\n\nend, below three blank lines\n")?;
     assert!(panel.reload_if_changed());
     assert_eq!(panel.highlight, None);
+
+    // Also when the file then shows no block at all.
+    panel.set_highlight(1, 1)?;
+    std::fs::write(&md, "\n\n\n")?;
+    assert!(panel.reload_if_changed());
+    assert_eq!(panel.highlight, None);
+    Ok(())
+}
+
+/// The final review of PR 413: markdown that shows nothing returns the error for each line, on open
+/// too, and a code file with only blank lines still highlights one.
+#[test]
+fn a_highlight_on_markdown_that_shows_nothing_is_an_error() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tab = spawn_tab()?;
+    for (id, text) in [(1, "\n\n\n"), (2, "[x]: y\n[z]: w\n")] {
+        let md = dir.path().join(format!("{id}.md"));
+        std::fs::write(&md, text)?;
+        let md = md.to_str().unwrap();
+        let nothing = format!("pane #{id} shows nothing on line 2: highlight a line of a block");
+        let out = run(&mut tab, &["open", md, "--no-focus", "--highlight", "2"]);
+        assert!(out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(&nothing), "{err}");
+        let out = run(&mut tab, &["highlight", "2", "--pane", &id.to_string()]);
+        assert_eq!(out.status.code(), Some(1), "{text:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(&nothing), "{err}");
+        assert_eq!(tab.panels[&id].highlight, None);
+    }
+    let rs = dir.path().join("a.rs");
+    std::fs::write(&rs, "\n\n\n")?;
+    drive(
+        &mut tab,
+        &["open", rs.to_str().unwrap(), "--highlight", "2"],
+    );
+    assert_eq!(tab.panels[&3].highlight, Some((1, 1)));
+    Ok(())
+}
+
+/// A code block hides its fences: the opening one highlights the first code line, and the closing one
+/// the last. The fences of an empty code block show nothing.
+#[test]
+fn a_fence_highlights_the_code_beside_it() -> Result<()> {
+    // A blank line, text, and the end of the file below a closing fence.
+    let text =
+        "text above\n```\na\nb\n```\n\n```\nc\nd\n```\ntext below\n\n```\n```\n\n```\ne\nf\n```\n";
+    let dir = tempfile::tempdir()?;
+    let md = dir.path().join("doc.md");
+    std::fs::write(&md, text)?;
+    let mut tab = spawn_tab()?;
+    drive(&mut tab, &["open", md.to_str().unwrap()]);
+    for (args, lines) in [
+        (&["2"][..], [3, 3]),
+        (&["5"], [4, 4]),
+        (&["5", "6"], [4, 4]),
+        (&["6", "7"], [8, 8]),
+        (&["10"], [9, 9]),
+        (&["16"], [17, 17]),
+        (&["19"], [18, 18]),
+        (&["2", "5"], [3, 4]),
+        (&["99"], [18, 18]),
+    ] {
+        let args = [&["highlight"][..], args, &["--pane", "1"]].concat();
+        drive(&mut tab, &args);
+        assert_eq!(tab.panels[&1].highlight_lines(), Some(lines), "{args:?}");
+    }
+    for args in [&["13"][..], &["14"], &["12", "15"]] {
+        let args = [&["highlight"][..], args, &["--pane", "1"]].concat();
+        let out = run(&mut tab, &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(tab.panels[&1].highlight_lines(), Some([18, 18]), "{args:?}");
+    }
     Ok(())
 }
