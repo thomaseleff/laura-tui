@@ -6,7 +6,7 @@ import { $, act, draft, esc, layout, pane, patchModes, ui } from "./state.js";
 import { headClick, ic, tip, TOOLS } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { clearRetryNotice, paintHint, paintStatus } from "./bottom.js";
-import { frameOf } from "./pages.js";
+import { frameOf, paintLines, setCommentMode } from "./pages.js";
 import { strings } from "./main.js";
 
 // The comment's box (`draft()`).
@@ -131,7 +131,7 @@ export function paintThreads(id) {
     draftCard.querySelector(".fhint > span").textContent = layout.stay ? "quiet submit" : "submit now";
     if (!host) put(d.line + 0.5, '<i class="slot"></i>');
   }
-  // The thread's line is tinted, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
+  // `has-th` marks the thread's line, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
   const anchored = new Set(ts.map(t => f ? null : us.findLast(u => +u.dataset.line <= t.line && u.dataset.change !== "removed") ?? null));
   for (const u of us) u.classList.toggle("has-th", anchored.has(u));
   const fresh = el.thLines ? ts.filter(t => !el.thLines.has(t.line)) : [];
@@ -155,6 +155,8 @@ export function paintThreads(id) {
   });
   el.querySelector(".head .threads .avs").outerHTML = avs(all.flatMap(authors));
   paintPop(id);
+  // The cards move the lines below them.
+  paintLines(id);
 }
 
 const REVIEW = '<div class="pop review"><div class="err" hidden></div><textarea spellcheck="false" placeholder="Review body (optional)"></textarea>'
@@ -265,14 +267,12 @@ function popClick(id, e) {
     ui.listOpen = null;
     paintPop(id);
     focusPane(id);
-    // The cursor may already be on the thread's line and send no frame, so the reply scrolls too.
+    // The card may already show and send no frame, so the reply scrolls too.
     const line = +b.dataset.th;
     el.goTh = { th: b.dataset.th, block: "center" };
     // Comment mode hid the card of the cursor's thread (`el.shut`): the click shows it again.
     if (el.shut === line) (el.shut = null), paintThreads(id);
-    // A collapsed thread expands, as a click on its pin or its card does.
-    const a = el.threads?.find(t => t.line === line)?.collapsed ? "toggle_thread" : "set_cursor";
-    return act({ act: a, pane: id, line }, () => goThread(id));
+    return act({ act: "set_cursor", pane: id, line, show: true }, () => goThread(id));
   }
   if (b?.dataset.act === "cancel") closeDraft();
   else if (b?.dataset.act === "save") confirmDraft();
@@ -283,6 +283,8 @@ function popClick(id, e) {
 // arrive after the reply.
 export function goThread(id) {
   const el = $("p" + id), go = el?.goTh;
+  // A page's card floats over it, so only the diff view would scroll, much later.
+  if (go && frameOf(id)) return (el.goTh = null);
   const card = go && el.querySelector(`.card[data-th="${go.th}"]`);
   if (!card) return;
   el.goTh = null;
@@ -311,9 +313,8 @@ addEventListener("mousedown", e => {
   }
 }, true);
 
-// A thread's collapse button or a collapsed thread toggles that thread alone, even on a block's
-// first line, where `r` toggles the block's threads. **Reply…** comments on the thread's line, as `c`;
-// **Delete** saves the user's last comment empty, which deletes it.
+// A thread's collapse button or a collapsed thread toggles that thread. **Reply…** comments on the
+// thread's line, as `c`; **Delete** saves the user's last comment empty, which deletes it.
 export function cardClick(id, e) {
   const c = e.target.closest(".card[data-th]"), b = e.target.closest("[data-act]");
   if (!c || !b) return;
@@ -322,23 +323,29 @@ export function cardClick(id, e) {
   focusPane(id);
   if (b.dataset.act === "delete") return act({ act: "comment", pane: id, line: +c.dataset.th, text: "" });
   if (b.dataset.act !== "reply") return act({ act: "toggle_thread", pane: id, line: +c.dataset.th });
-  act({ act: "set_cursor", pane: id, line: +c.dataset.th });
-  begin(id, "comment");
+  beginAt(id, +c.dataset.th);
 }
 
-// `msg`: the act that starts the draft, when not `begin_comment` or `begin_review`, such as a
-// browser pane's `browser_pick`. Laura opens the draft, and its layout frame shows it (`followDraft`).
+// A comment on `line`: the cursor goes there, and the comment box opens.
+export const beginAt = (id, line) => begin(id, "comment", { act: "comment_at", pane: id, line });
+
+// `msg`: the act that starts a comment. Laura opens the draft, and its layout frame shows it
+// (`followDraft`). A comment's reply with no text has no draft: Laura found nothing to comment on.
 export function begin(id, kind, msg) {
-  act(msg ?? { act: kind === "comment" ? "begin_comment" : "begin_review", pane: id }, r => {
+  act(msg ?? { act: "begin_review", pane: id }, r => {
     if (!r.ok) return;
+    if (kind === "comment" && r.text === null) return setCommentMode(id);
     ui.listOpen = null;
     ui.box = { text: r.text ?? "", busy: false, failed: false };
   });
 }
 
-// The box follows Laura's draft: a draft gets a box, and a box with no draft goes. `onLayout` paints it.
+// The box follows Laura's draft: a draft gets a box, and a box with no draft goes. A comment's draft
+// shows its thread's card again, which comment mode or its pin hid. `onLayout` paints both.
 export function followDraft() {
-  if (draft()) ui.box ??= { text: "", busy: false, failed: false };
+  const d = draft(), el = d?.kind === "comment" && $("p" + d.pane);
+  if (el) el.shut = null;
+  if (d) ui.box ??= { text: "", busy: false, failed: false };
   else if (ui.box) {
     ui.box = null;
     draftCard?.remove();
@@ -364,7 +371,8 @@ export function confirmDraft(now = false) {
     r => {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
-        if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        // An empty comment has no card.
+        if (a.act === "comment" && box.text.trim()) $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
         endDraft(d.pane);
         return goThread(d.pane);
       }

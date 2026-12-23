@@ -293,6 +293,35 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Wheel",
             "<div style=height:5000px></div><script>onscroll = () => document.title = 'y' + scrollY</script>",
         ),
+        // A short element at the top, and one below the view, in an element taller than the view.
+        "/tall" => (
+            0,
+            "Tall",
+            "<main><b id=top>Top</b><div style=height:5000px></div><p id=end>End</p></main>",
+        ),
+        // `#tall` is taller than its box, and `#short` starts below the box's end.
+        "/box" => (
+            0,
+            "Box",
+            "<main id=box style='height:300px; overflow:auto'><div style=height:60px></div>
+             <p id=tall style='height:320px; margin:0'>Tall</p>
+             <p id=short style='height:40px; margin:0'>Short</p>
+             <div style=height:2000px></div></main>",
+        ),
+        // `body` scrolls by itself, not the window.
+        "/body" => (
+            0,
+            "Body",
+            "<style>html { overflow: hidden } body { margin: 0; height: 300px; overflow: auto }</style>
+             <body id=box><div style=height:380px></div>
+             <p id=short style='height:40px; margin:0'>Short</p>
+             <div style=height:2000px></div>",
+        ),
+        "/rows" => (
+            0,
+            "Rows",
+            "<style>p { height: 200px; margin: 0 }</style><p id=a>A</p><p id=b>B</p><p id=c>C</p><p id=d>D</p>",
+        ),
         "/cursor" => (
             0,
             "Cursor",
@@ -303,7 +332,8 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             0,
             "Dialog",
             r#"<button class=at style=top:0 onclick="document.title = String(confirm('Discard?'))">Confirm</button>
-               <button class=at style=top:100px onclick="document.title = prompt('Name?', 'x')">Prompt</button>"#,
+               <button class=at style=top:100px onclick="document.title = prompt('Name?', 'x')">Prompt</button>
+               <button class=at style=top:200px onmousedown="confirm('Press?')">Press</button>"#,
         ),
         "/fetch" => (
             0,
@@ -513,6 +543,22 @@ pub fn outlined_until(
             outlines(r, id)
         );
         r.idle(ws, 1);
+    }
+}
+
+/// Wait until pane `id`'s page outlines the element at (50, 125), or no longer does: only comment mode does.
+#[track_caller]
+pub fn pointer_outlined(r: &mut Rig, ws: &mut Ws, id: u64, on: bool, what: &str) {
+    let start = Instant::now();
+    // A new page gets no move from a pointer that is still, so the pointer moves each time.
+    for i in 0.. {
+        mouse(ws, id, "move", 50.0 + f64::from(i % 2), 125.0);
+        r.idle(ws, 1);
+        let page = r.tab.browsers.get(&id);
+        if page.is_some_and(|p| p.marks()["hov"].is_null() != on) {
+            return;
+        }
+        assert!(start.elapsed() < common::DEADLINE, "timed out: {what}");
     }
 }
 

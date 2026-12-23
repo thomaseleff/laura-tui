@@ -8,7 +8,6 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::panel::PanelLayout;
-use crate::panel::cursor::{on_card, on_stop};
 use crate::render::{Block, escape};
 use crate::view::GUTTER_SPANS;
 use crate::{ChangeKind, Panel, PanelRow};
@@ -111,28 +110,25 @@ pub(super) fn tag_lines(html: &str, tail: &str) -> String {
     out
 }
 
-/// The gutter's first cell, blank, so the cursor's bar never touches a wide line number.
+/// The gutter's first cell, blank.
 const GAP: &str = r#"<span class="g"> "#;
 
 /// One layout row. `data-line` is the 1-based source line the browser sends back; `data-row` the
 /// rendered line, which copy joins on. The gutter, after [`GAP`], can't be selected. `hl` marks a highlighted row,
-/// which the browser scrolls to on `recenter`; `cur` marks the cursor's row.
+/// which the browser scrolls to on `recenter`.
 pub(super) fn row_html(panel: &Panel, row: &PanelRow, line: &Line) -> String {
     let highlighted = !row.comment
         && panel
             .highlight
             .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line));
-    // `panel_lines` marks the cursor's row with a background; `.cur` paints it, so `.hl` wins.
-    let cur = line.style.bg.is_some();
     let change = change_attr(row.change);
     let mut h = String::with_capacity(160);
     let _ = write!(
         h,
-        r#"<div class="row{}{}{}" data-line="{}" data-row="{}"{change}{}>{GAP}"#,
+        r#"<div class="row{}{}" data-line="{}" data-row="{}"{change}{}>{GAP}"#,
         // Only removed-lines rows reach here as comment rows: the browser draws the cards.
         if row.comment { " gap" } else { "" },
         if highlighted { " hl" } else { "" },
-        if cur { " cur" } else { "" },
         panel.row_source_line(row),
         row.line,
         style_attr(Style {
@@ -159,121 +155,150 @@ fn change_attr(change: Option<ChangeKind>) -> &'static str {
 }
 
 /// A markdown pane as one unit per rendered block (#89): the removed-lines rows inside it go above
-/// it; the browser draws the thread cards below. A block's `data-line` is its first source line. Each of the
-/// block's [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at` places the
-/// highlight within it, as a fraction of its rows. A block's `data-row` starts
-/// with `b`, so copy never joins it to a row. `base` is the pane's file route URL for the file's
-/// folder, which a relative image's `src` starts with.
+/// it; the browser draws the thread cards below. Returns the units and the index of the cursor's.
+/// `base` is the pane's file route URL for the file's folder, which a relative image's `src` starts
+/// with.
 pub(super) fn block_units(
     panel: &Panel,
     layout: &PanelLayout,
     lines: &[Line],
-    focused: bool,
     base: &str,
 ) -> (Vec<String>, Option<usize>) {
-    let rows = |span: Range<usize>, units: &mut Vec<String>, cursor: &mut Option<usize>| {
-        for j in span {
-            let row = &layout.rows[j];
-            // A thread's card rows: the browser draws the card from `threads`.
-            if row.comment && j > layout.starts[row.line] && !layout.eof.contains(&j) {
-                continue;
-            }
-            if !row.comment && row.line == panel.cursor {
-                *cursor = Some(units.len());
-            }
-            units.push(row_html(panel, row, &lines[j]));
-        }
-    };
-    let mut units = vec![];
-    let mut cursor = None;
+    let mut units = Units::default();
     let mut next = 0;
     for b in panel.blocks() {
         let Some(&first) = layout.starts.get(b.rows.start) else {
             continue;
         };
-        rows(next..first, &mut units, &mut cursor);
-        // The EOF gap tags the last line but shows below the last block, from the tail `rows` call.
+        between_blocks(panel, layout, lines, next..first, &mut units);
+        // The EOF gap tags the last line but shows below the last block, from the tail call.
         let end = layout.rows[first..]
             .iter()
             .position(|r| r.line >= b.rows.end)
             .map_or(layout.rows.len(), |k| first + k)
             .min(layout.eof.start);
-        let mut gutter: Vec<Span> = lines[first]
-            .spans
-            .iter()
-            .take(GUTTER_SPANS)
-            .cloned()
-            .collect();
-        let mut change: Option<ChangeKind> = None;
-        for (i, (row, line)) in layout.rows[first..end]
-            .iter()
-            .zip(&lines[first..end])
-            .enumerate()
-        {
-            if !row.comment {
-                // The highlighted number shows if any row of the block has one.
-                if panel
-                    .highlight
-                    .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line))
-                    && let (Some(n), Some(s)) = (gutter.get_mut(0), line.spans.first())
-                {
-                    n.style = s.style;
-                }
-                // The block takes one tint, its rows' highest-ranked change.
-                change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
-            } else if first + i > layout.starts[row.line] {
-                continue;
-            } else {
-                units.push(row_html(panel, row, line));
-            }
+        for j in (first..end).filter(|&j| layout.rows[j].comment && !layout.is_card(j)) {
+            units.push(row_html(panel, &layout.rows[j], &lines[j]));
         }
-        let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
-        let has_cursor = b.rows.contains(&panel.cursor);
-        let cur = focused && has_cursor && !on_card(panel, b) && !on_stop(panel, b);
-        let hl = panel
-            .highlight
-            .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);
-        let cls = if cur {
-            " cur"
-        } else if panel.highlight.is_some() && !hl {
-            " dim"
-        } else {
-            ""
-        };
-        if has_cursor {
-            cursor = Some(units.len());
-        }
-        // The highlight's midpoint, so the browser centers it rather than the whole block.
-        let at = match panel.highlight {
-            Some((lo, hi)) if hl => {
-                let mid = (lo.max(b.rows.start) + hi.min(b.rows.end - 1)) as f64 / 2.0 + 0.5;
-                let at = (mid - b.rows.start as f64) / b.rows.len() as f64;
-                format!(r#" data-at="{at:.3}""#)
-            }
-            _ => String::new(),
-        };
-        let mut h = String::with_capacity(md.len() + 200);
-        let _ = write!(
-            h,
-            r#"<div class="blk{cls}{}" data-line="{}" data-row="b{}"{at}{}>{GAP}"#,
-            if hl { " hl" } else { "" },
-            panel.row_source_line(&layout.rows[first]),
-            b.rows.start,
-            change_attr(change),
-        );
-        spans_html(&mut h, &gutter);
-        h.push_str(r#"</span><div class="md">"#);
-        h.push_str(&md);
-        h.push_str("</div></div>");
-        units.push(h);
+        let rows = &layout.rows[first..end];
+        let html = block_html(panel, b, rows, &lines[first..end], base);
+        units.push_text(html, b.rows.end - 1, panel.cursor);
         next = end;
     }
-    rows(next..layout.rows.len(), &mut units, &mut cursor);
-    (units, cursor)
+    let tail = next..layout.rows.len();
+    between_blocks(panel, layout, lines, tail, &mut units);
+    (units.html, units.cursor)
+}
+
+/// A markdown pane's units, in order.
+#[derive(Default)]
+struct Units {
+    html: Vec<String>,
+    /// The unit of the panel's cursor: the first text unit that ends at or after the cursor's
+    /// line, else the last one, so the cursor on a line without a unit has the next one.
+    cursor: Option<usize>,
+    /// `cursor` is final.
+    found: bool,
+    /// Laura left out a blank line above the next unit.
+    spaced: bool,
+}
+
+impl Units {
+    /// Add a unit. `data-sp` marks one below a blank line, which the list spacing and a copy read.
+    fn push(&mut self, html: String) {
+        self.html.push(if std::mem::take(&mut self.spaced) {
+            html.replacen(" data-line=", " data-sp data-line=", 1)
+        } else {
+            html
+        });
+    }
+
+    /// Add a unit with text, whose last rendered line is `end`.
+    fn push_text(&mut self, html: String, end: usize, cursor: usize) {
+        if !self.found {
+            self.cursor = Some(self.html.len());
+            self.found = end >= cursor;
+        }
+        self.push(html);
+    }
+}
+
+/// The rows of `span`, which sits between two blocks or after the last one: the removed-lines rows
+/// and the lines with a thread. The other lines are blank, and the blocks' own padding spaces them.
+fn between_blocks(
+    panel: &Panel,
+    layout: &PanelLayout,
+    lines: &[Line],
+    span: Range<usize>,
+    units: &mut Units,
+) {
+    for j in span.filter(|&j| !layout.is_card(j)) {
+        let row = &layout.rows[j];
+        if row.comment {
+            units.push(row_html(panel, row, &lines[j]));
+        } else if panel.threads.iter().any(|t| t.line == row.line) {
+            units.push_text(row_html(panel, row, &lines[j]), row.line, panel.cursor);
+        } else {
+            units.spaced = true;
+        }
+    }
+}
+
+/// Block `b`'s unit, from its layout `rows` and their `lines`. Its `data-line` is its first source
+/// line, and each of its [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at`
+/// places the highlight within it, as a fraction of its rows. Its `data-row` starts with `b`, so
+/// copy never joins it to a row.
+fn block_html(panel: &Panel, b: &Block, rows: &[PanelRow], lines: &[Line], base: &str) -> String {
+    let mut gutter: Vec<Span> = lines[0].spans.iter().take(GUTTER_SPANS).cloned().collect();
+    let mut change: Option<ChangeKind> = None;
+    for (row, line) in rows.iter().zip(lines).filter(|(row, _)| !row.comment) {
+        // The highlighted number shows if any row of the block has one.
+        if panel
+            .highlight
+            .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line))
+            && let (Some(n), Some(s)) = (gutter.get_mut(0), line.spans.first())
+        {
+            n.style = s.style;
+        }
+        // The block takes one tint, its rows' highest-ranked change.
+        change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
+    }
+    let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
+    let hl = panel
+        .highlight
+        .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);
+    let cls = if panel.highlight.is_some() && !hl {
+        " dim"
+    } else {
+        ""
+    };
+    // The highlight's midpoint, so the browser centers it rather than the whole block.
+    let at = match panel.highlight {
+        Some((lo, hi)) if hl => {
+            let mid = (lo.max(b.rows.start) + hi.min(b.rows.end - 1)) as f64 / 2.0 + 0.5;
+            let at = (mid - b.rows.start as f64) / b.rows.len() as f64;
+            format!(r#" data-at="{at:.3}""#)
+        }
+        _ => String::new(),
+    };
+    let mut h = String::with_capacity(md.len() + 200);
+    let _ = write!(
+        h,
+        r#"<div class="blk{cls}{}" data-line="{}" data-row="b{}"{at}{}>{GAP}"#,
+        if hl { " hl" } else { "" },
+        panel.row_source_line(&rows[0]),
+        b.rows.start,
+        change_attr(change),
+    );
+    spans_html(&mut h, &gutter);
+    h.push_str(r#"</span><div class="md">"#);
+    h.push_str(&md);
+    h.push_str("</div></div>");
+    h
 }
 
 /// `md`, a block's HTML, with `class="cur"` on the one of the block's [`Block::stops`] that has
-/// the cursor. Marked focused or not, so the browser's scroll target doesn't change with focus.
+/// the cursor. The browser outlines it, and scrolls to it.
 /// The file's text can't fake ` data-line="N">`: every `>` in it is escaped.
 fn mark_cursor_stop(panel: &Panel, b: &Block, md: String) -> String {
     let Some(&(_, n)) = b.stops().iter().find(|&&(row, _)| row == panel.cursor) else {
@@ -348,7 +373,6 @@ const LIGHT: &[([u8; 3], &str)] = &[
     ([0x61, 0x6e, 0x88], "#6e7781"), // the Nord theme's comments
     ([0x38, 0xa6, 0x60], "#1d7d4c"), // view.rs ADDED
     ([0xb3, 0x59, 0x6b], "#bf3a32"), // view.rs REMOVED
-    ([0x52, 0x5c, 0x6e], "#e2e4f6"), // view.rs CODE_ON_BAND
     ([0x2d, 0x2d, 0x2d], "#f2f3f6"), // render.rs CODE_BG
     ([0xab, 0xb2, 0xbf], "#1d1f24"), // a comment card's text
     ([0xb4, 0xb4, 0xb4], "#1d1f24"), // inline code

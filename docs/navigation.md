@@ -20,7 +20,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 | `F12` | Sends every keystroke to the shell, or to the focused editor pane, until you press `F12` again. While the drawer is in use, Laura shows the drawer, with the shell, until you press `F12` again. A say from the agent minimizes the drawer, as [The drawer](#the-drawer) tells. In an editor pane, Laura keeps the drawer closed, and `F12` sends the keystrokes to Neovim. From a file pane or a browser pane, Laura moves the focus to the shell, and back to that pane when you press `F12` again, unless you or the agent moved the focus to another pane while the lock was on. Under the pane selector, the help, the quit question or a draft, Laura keeps the focus on the pane. Laura also closes the workspace switcher's list. |
 | `Ctrl+Shift+V` | Pastes. Laura passes `Ctrl+V` itself to the shell, as a terminal does. |
 
-- Click a pane to focus it, and click a line in a file pane to move the cursor to it.
+- Click a pane to focus it.
 - Drag to select text. Laura copies the selection when you release the button, without the line-number gutter.
 - Each row of the pane selector shows the pane's state, such as **New**, **Frozen**, **Unsaved** or `N unsubmitted`.
 
@@ -134,7 +134,7 @@ To show a command again from the keyboard, press `Tab` in the History until a bl
 - When the browser pane of an `open`, `highlight` or `comment` row moved to another page of the same site, Laura uses that browser pane: Laura focuses the pane, and highlights the element again for a `highlight` or `comment` row.
 - A `highlight` row highlights the lines or the element again.
 - A `diff` row that turned the diff view on turns the diff view on again.
-- A `comment` row moves the cursor to the comment's line, or highlights the comment's element in a browser pane. Laura adds no comment.
+- A `comment` row flashes the comment's line in green, or highlights the comment's element in a browser pane. When the line is off screen, Laura puts the line in the middle of the pane. Laura adds no comment.
 - A `focus` row focuses the pane again.
 
 A `ready`, `close`, `say` or `review` row, the `open` row of `laura tail`, a `highlight` row that cleared the highlight, a `diff` row that turned the diff view off and a `focus` row on the shell show nothing again.
@@ -146,10 +146,11 @@ When Laura can't show a command again, Laura changes nothing and shows one of th
 - `⚠ No element matches <selector> in pane #<n>.` when the element is gone from the page.
 - `⚠ The page in pane #<n> isn't ready. Try again once it has loaded.` while the page loads or shows a dialog.
 - `⚠ Pane #<n> is frozen. Submit or refresh its inline review first.` when the pane is frozen.
+- `⚠ Pane #<n> shows nothing on line <n> now.` when the file changed and a `highlight` row's lines are now blank lines between blocks. For more than one line, the notice names the range, such as `lines 12–13`.
 - `⚠ Pane #<n> is an editor pane, which shows no highlight or diff.` when an editor pane shows the file of a `highlight` row of lines or a `diff` row.
 - `⚠ To start Laura's browser again, press Ctrl+R in a browser pane.` when Laura's browser exited.
 
-To open a file that the agent names in the chat, click the file's path in the shell, such as `src/profile.ts:41`. Laura opens the file in a pane, or focuses the pane that shows the file, and puts the cursor on line 41, in the middle of the pane. When line 41 is already on screen, Laura moves only the cursor. In an editor pane, Laura puts the cursor of the file view on line 41. The pane takes the focus, so Laura closes the drawer.
+To open a file that the agent names in the chat, click the file's path in the shell, such as `src/profile.ts:41`. Laura opens the file in a pane, or focuses the pane that shows the file, puts line 41 in the middle of the pane, and flashes the line in green. When line 41 is already on screen, Laura only flashes the line. In an editor pane, Laura shows line 41 in the file view. The pane takes the focus, so Laura closes the drawer.
 
 - Laura underlines a path when you point at it. A path needs a `/` or a `\` and an extension, such as `src/profile.ts`, `src\profile.ts`, `./notes.md` or `app/[slug]/page.tsx`.
 - Laura reads a relative path from the folder Laura started in.
@@ -217,18 +218,26 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 
 | Keystroke | Button | What Laura does |
 |---|---|---|
-| `↑` `↓` | — | Moves the cursor. |
-| `n` `N` | — | Moves the cursor to the next or previous thread. |
+| `↑` `↓` | — | Scrolls the pane. |
+| `n` `N` | — | Goes to the next or previous thread, and outlines its line or element. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
-| `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
+| `c` | Comment mode | Comments on the line or the element under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, comments in that thread. After `n` or `N`, comments in the thread that Laura found, while Laura still outlines the thread and until you move the pointer. When the pointer is on no line, no element and no thread, turns on [comment mode](workspace.md#comment-mode). |
+| `r` | **–** | Collapses or expands the outlined thread, or every thread when Laura outlines no thread. Laura brings the outlined thread into view when you expand it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
-| `d` | Diff | Shows or hides the inline diff view against git `HEAD`. |
+| `d` | Diff | Shows or hides the inline diff view against git `HEAD`. Laura keeps the lines that you see in place. |
 | `h` | **×** on the highlight chip | Clears the agent's highlight. |
 | `p` | Pause \| Resume | Pauses or resumes a tail pane, or a file pane that the agent opened with `--follow`. |
 | `x` | Close | Closes the pane. |
 | `Esc` | — | Focuses the shell. While the drawer is in use, Laura opens the drawer. |
+
+In the focused pane, Laura outlines a line or an element only in these cases:
+
+- You point at the line or the element in [comment mode](workspace.md#comment-mode).
+- You write a comment on it.
+- It has the thread that you went to with `n`, `N` or a click, or that you just started.
+
+Laura shows a line's number above the outline, such as `L42`. At the top of the pane, Laura shows the number after the line's text, or shows no number when the text fills the width.
 
 Before the agent runs `laura ready`, the hint line shows `c` and `Shift+S` dimmed. Hover over a dimmed keystroke to see ``Available after the agent runs `laura ready` ``.
 
@@ -242,7 +251,7 @@ Laura tints each line changed since git `HEAD`:
 - A **blue** row is a modified line.
 - A **red** `── N lines removed ──` row shows where lines were deleted.
 
-Laura draws the cursor and the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
+Laura draws the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
 
 In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for a modified line, and a `-` row is red.
 
@@ -251,7 +260,7 @@ In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for 
 - Laura shows each thread below its line, also in the diff view. Click **Reply…** to add a comment. On a thread that ends with your comment, click **Edit…** or **Delete**.
 - Laura shows a collapsed thread as one row below its line, with the line number, the authors of the comments and the number of comments. Click the row to expand the thread.
 - On an HTML page or in a browser pane, Laura hides a collapsed thread.
-- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it.
+- Click the thread count in the pane header to list the pane's threads, then click a thread to go to it.
 - While you type a comment or a review body, Laura holds the agent's commands until you press `Enter` or `Esc`, close the browser tab, or open the workspace in another tab.
 - When a submit fails, Laura keeps the threads and the review body. Click **Retry submit** or press `Enter` to try again.
 
@@ -272,7 +281,7 @@ A tail pane that you **pause** with `p` doesn't reload, so you can read and comm
 | `Shift+Enter` | Inserts a new line. |
 | `Esc` | Cancels. |
 
-To delete your comment, press `c` on its line, clear the text, and press `Enter`. While the box is open, you can click another pane to select text and paste the text into the comment.
+To delete your comment, point at its line and press `c`, clear the text, and press `Enter`. While the box is open, you can click another pane to select text and paste the text into the comment.
 
 ## Pane header
 
@@ -325,12 +334,13 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 
 Laura shows a markdown file as rendered markdown.
 
-- Press `↑` or `↓` to move the cursor one block at a time: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, the cursor moves one code line, table row or nested list item at a time.
-- When you comment on one of those lines, Laura puts the comment on that line. Anywhere else in a block, Laura puts the comment on the block's first line.
+- Comment on a block: a heading, a paragraph, a list item, a table, a quote or a code block. Laura puts the comment on the block's first line.
+- Comment on one code line, table row or nested list item inside a block. Laura puts the comment on that line.
 - When the agent highlights a line in a block, Laura highlights the whole block.
+- In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks.
 - Scroll a wide table or code block sideways with the mouse or trackpad.
 - Press `d` to see the changes as source lines.
-- Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane. Laura opens an `http` or `https` link in a new browser tab.
+- Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane and flashes the heading in green. Laura opens an `http` or `https` link in a new browser tab.
 - Laura shows an image that the file references by relative path, such as `![Flow](img/flow.png)`, when the image is below the folder Laura started in, outside hidden folders. For an image by an absolute path or a remote URL, Laura shows only the alt text.
 
 When a link's file or heading doesn't exist, or the link names a folder, Laura shows `⚠ The link target <link> does not exist.`, `⚠ The file <file> has no heading #<heading>.` or `⚠ The link target <link> is a folder.`
@@ -343,11 +353,10 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 
 - Laura loads the page's stylesheets, scripts, images and fonts by relative path from the page's folder or below it, outside hidden folders. Laura doesn't load a path that starts with `/`, such as `/style.css`.
 - The page can't show `alert()` dialogs or keep data in browser storage or cookies.
-- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to move the cursor to the thread.
+- Laura shows a pin on each element with a thread. Click the pin to go to the thread.
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.
-- To comment with a click, see [Comment on an HTML page](workspace.md#comment-on-an-html-page).
 
 ## Browser panes
 
@@ -357,7 +366,7 @@ A [browser pane](workspace.md#show-a-web-app-in-a-browser-pane) shows a page fro
 |---|---|---|
 | `Alt+←` `Alt+→` | Back, Forward | Goes to the previous or next page. |
 | `↑` `↓` `PageUp` `PageDown` `Space` | — | Scrolls the page. |
-| `c` | Comment mode | Comments on the element under the pointer. When the pointer is not on the page, turns on comment mode. |
+| `c` | Comment mode | Comments on the element under the pointer, or in a thread as in a file pane. When the pointer is on neither the page nor a thread, turns on comment mode. |
 | `n` `N`, `r`, `Shift+S`, `h`, `x` | — | Work as in a file pane. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and the highlight, and reloads the page. Starts Laura's browser again when it stopped. |
 | `Esc` | — | Gives the keystrokes back to Laura, or else moves the focus to the shell. |

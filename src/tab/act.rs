@@ -7,6 +7,7 @@ use anyhow::Result;
 
 use crate::browser::{self, Page};
 use crate::layout::{Layout, all_panes_fit, pane_fits, resize_fits, split_rect};
+use crate::panel::cursor::snap_to_block;
 use crate::panel::{Panel, bracketed_paste};
 use crate::protocol::{Dir, PTY_PANE, PaneId, Response};
 
@@ -53,7 +54,8 @@ fn sends(bytes: &[u8]) -> bool {
 }
 
 impl Tab {
-    /// Apply one user action. `Ok(Some(text))` only from `BeginComment`; `Err` carries the notice.
+    /// Apply one user action. `Ok(Some(text))` only from an action that opens a comment's draft; `Err`
+    /// carries the notice.
     /// Every field is untrusted.
     pub fn act(&mut self, action: UserAction) -> Result<Option<String>, Error> {
         use UserAction as A;
@@ -83,22 +85,29 @@ impl Tab {
                 }
                 if p.cursor_thread().is_some() {
                     p.toggle_collapsed(p.cursor);
+                    if p.cursor_thread().is_some_and(|t| !t.collapsed) {
+                        p.show_cursor();
+                    }
                 } else {
                     let any_open = p.threads.iter().any(|t| !t.collapsed);
                     p.set_all_collapsed(any_open);
                 }
             }
             A::JumpThread { pane, next } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(row) = p.thread_jump(next) {
-                    p.cursor = row;
-                }
+                self.panel_mut(pane)?.jump_thread(next);
             }
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
-            A::SetCursor { pane, line } => self.panel_mut(pane)?.set_cursor_line(line),
+            A::SetCursor { pane, line, show } => {
+                let p = self.panel_mut(pane)?;
+                p.set_cursor_line(line);
+                if show {
+                    p.show_thread();
+                }
+            }
             A::OpenLink { pane, href } => self.open_link(pane, &href)?,
             A::OpenPath { path, line, diff } => self.open_path(&path, line, diff)?,
             A::BeginComment { pane } => return self.begin_comment(pane).map(Some),
+            A::CommentAt { pane, found, line } => return self.comment_at(pane, found, line),
             A::Comment { pane, line, text } => self.comment(pane, line, text)?,
             A::BeginReview { pane } => self.begin_review(pane)?,
             A::Submit { pane, body, after } => self.submit(pane, &body, after)?,
@@ -134,6 +143,11 @@ impl Tab {
             A::ToggleEditorView { pane } => {
                 let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
                 e.editor_view = !e.editor_view;
+                if !e.editor_view
+                    && let Some(p) = self.panels.get(&pane)
+                {
+                    p.show_cursor();
+                }
             }
             A::Dock => self.dock()?,
             A::Drawer => self.docked = false,
@@ -169,8 +183,10 @@ impl Tab {
                 let url = browser::address(&url)?;
                 self.navigate(pane, url)?;
             }
-            A::BrowserPick { pane, x, y } => return self.pick(pane, x, y).map(Some),
-            A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
+            A::BrowserPick { pane, found, x, y } => {
+                return self.pick(pane, found, x, y).map(Some);
+            }
+            A::BrowserCommentMode { pane, on } => self.set_comment_mode(pane, on),
             A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
         Ok(None)
@@ -194,8 +210,8 @@ impl Tab {
         Ok(())
     }
 
-    /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
-    fn begin_comment(&mut self, pane: PaneId) -> Result<String, Error> {
+    /// Pane `pane`'s file pane while it takes a comment: after `laura ready`, and not in the diff view.
+    fn comment_gate(&mut self, pane: PaneId) -> Result<&mut Panel, Error> {
         if !self.agent {
             return Err(NEEDS_READY.into());
         }
@@ -203,14 +219,41 @@ impl Tab {
         if p.diff_view {
             return Err(NO_COMMENT_IN_DIFF.into());
         }
+        Ok(p)
+    }
+
+    /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
+    fn begin_comment(&mut self, pane: PaneId) -> Result<String, Error> {
+        let web = self.web;
+        let p = self.comment_gate(pane)?;
+        if web {
+            snap_to_block(p);
+        }
         p.set_cursor_line(p.cursor_line()); // snaps to a markdown block's first row
         Ok(self.open_comment(pane))
     }
 
-    /// A click in comment mode: the comment's draft on the element at the point.
-    fn pick(&mut self, pane: PaneId, x: f64, y: f64) -> Result<String, Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
+    /// `CommentAt`.
+    fn comment_at(
+        &mut self,
+        pane: PaneId,
+        found: bool,
+        line: Option<u32>,
+    ) -> Result<Option<String>, Error> {
+        let p = self.comment_gate(pane)?;
+        if !(found && p.on_found_thread()) {
+            let Some(line) = line else {
+                return Ok(None);
+            };
+            p.set_cursor_line(line);
+        }
+        self.begin_comment(pane).map(Some)
+    }
+
+    /// `BrowserPick`.
+    fn pick(&mut self, pane: PaneId, found: bool, x: f64, y: f64) -> Result<String, Error> {
+        if self.comment_gate(pane)?.on_found_thread() && found {
+            return self.begin_comment(pane);
         }
         let (selector, quote, url) = self.page(pane)?.pick(x, y)?.ok_or(browser::NO_ELEMENT)?;
         let p = self.panel_mut(pane)?;
@@ -233,13 +276,7 @@ impl Tab {
 
     /// `Enter` on a comment, or **Delete** on the user's own: `text` on `line`, then the draft closes.
     fn comment(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
-        let p = self.panel_mut(pane)?;
-        if p.diff_view {
-            return Err(NO_COMMENT_IN_DIFF.into());
-        }
+        let p = self.comment_gate(pane)?;
         p.set_cursor_line(line);
         p.author_note(text);
         self.close_draft();

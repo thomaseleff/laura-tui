@@ -68,6 +68,7 @@ fn readme(root: &Path, base: &str) -> Option<Readme> {
     let html = r
         .blocks
         .iter()
+        .flatten()
         .filter(|b| !b.is_html())
         .map(|b| b.html().replace('\0', base))
         .collect::<String>()

@@ -112,7 +112,7 @@ async def scene(user, agent, camera, other):
     await agent.say(
         "**[1 / 3] Tutorial - Plan with your agent**\n\nI just drafted a plan and brought it up as "
         "a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app."
-        "\n\nI left you a question on the plan. Focus the pane and select L11, then press **c** to reply. Press "
+        "\n\nI left you a question on the plan. Click L11, then press **c** to reply. Press "
         "**Shift+S** and **Ctrl+Enter** to submit your reply as an inline review."
     )
     await camera.shot("10-plan-say")
@@ -235,7 +235,7 @@ async def scene(user, agent, camera, other):
         "you. Click on a workspace in the **side nav** to show it."
     )
     await camera.shot("40-waiting")
-    await user.click(top.locator("#navp .nr[title='Waiting for you']"))
+    await user.click(top.locator("#navp .nr[title$='Waiting for you']"))
     await camera.pause(2500)
     await camera.shot("41-switched")
     # The GIF loops: it ends on the Laura server's page, where it began.

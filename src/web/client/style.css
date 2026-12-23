@@ -230,7 +230,7 @@ a.brand[href]:hover .logo { opacity: .75; }
 .gcard h3 .lnk:hover { text-decoration: underline; }
 /* The README card is a smaller file pane: zoom keeps the pane's proportions at 14 px, as the base .md margins are px. */
 .gcard .md { font: 16px/1.5 var(--sans); zoom: .875; overflow-wrap: anywhere; }
-/* The card's blocks share one .md, with no .blk padding, so a heading gets the pane's space above it. */
+/* The card's blocks share one .md, with no .blk padding, so a heading has a margin above it. */
 .gcard .md > :is(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-top: 24px; }
 .frow {
   display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; width: 100%; box-sizing: border-box;
@@ -344,7 +344,7 @@ button.frow:hover { background: var(--acc-soft); }
    terminal and a browser pane's page keep their size. */
 @container (max-width: 160px) or (max-height: 100px) {
   .pane .narrow { display: grid; }
-  .pane :is(.rows, iframe, .cbtn, .banner) { display: none !important; }
+  .pane :is(.rows, .marks, iframe, .banner) { display: none !important; }
   .pane :is(.term, .view, .cmhint) { visibility: hidden !important; }
 }
 .narrow {
@@ -394,7 +394,7 @@ kbd {
 .term { right: var(--cw); overflow: clip; }
 .rows { right: 6px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
 /* The body's bottom corners follow the card's, so a band or a page cut off by the scroll stays inside the border. */
-.term, .rows, .pane iframe { border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px); }
+.term, .rows, .pane > .marks, .pane iframe { border-radius: 0 0 calc(var(--r) - 1px) calc(var(--r) - 1px); }
 /* xterm's own scrollbar, as `.rows` draws one. !important: over xterm's inline sizes and colors. */
 .xterm .xterm-scrollable-element > .scrollbar.vertical { width: 10px !important; }
 .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
@@ -528,8 +528,14 @@ kbd {
 @keyframes shot { to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .view.shot::after { display: none; } }
 /* A browser pane's thread, highlight, cursor and hover outlines, tags and pins, over the canvas as
-   an HTML page's are in the page (draw.js). */
+   an HTML page's are in the page (draw.js). A file pane's cursor and hover outlines and tags, over
+   its rows (`paintLines` in pages.js). */
 .marks { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+/* The rows' box. */
+.pane > .marks { left: var(--cw); right: 6px; top: calc(3 * var(--ch) - 6px + var(--bn, 0px)); bottom: 6px; }
+.pane:is(:has(> iframe), :not(.file)) > .marks { display: none; }
+.pane.file.comment-mode .rows > [data-row] { cursor: crosshair; }
+.pane.file.comment-mode .rows > [data-row] a { cursor: inherit; }
 .mk { position: absolute; outline-offset: 2px; }
 .mk.th { outline: 1.5px dashed #9aa2ea; }
 .mk.hl { outline: 2px solid #ebcb8b; background: #ebcb8b22; }
@@ -571,8 +577,8 @@ kbd {
   border-radius: 7px; outline: none; font: 13px var(--sans); color: var(--fg);
 }
 .pop.dlg input:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-/* A browser pane has no lines to comment on or diff: comment mode picks an element. */
-.pane.browser .tool:is([data-act=comment], [data-act=toggle_diff]) { display: none; }
+/* A browser pane has no diff. */
+.pane.browser .tool[data-act=toggle_diff] { display: none; }
 /* A row is the pane's inner width, so its background stops at the border. */
 .row {
   white-space: pre; height: var(--ch); line-height: var(--ch); cursor: default;
@@ -601,28 +607,29 @@ kbd {
 :is(.pane:has(> iframe), .pane.browser) .rows:has(.fa) { width: min(470px, calc(100% - 2 * var(--cw) - 16px)); }
 :is(.pane:has(> iframe), .pane.browser) .inl { width: auto; margin: 0; }
 :is(.pane:has(> iframe), .pane.browser) .inl .card { margin: 0; box-shadow: var(--shadow); }
-/* A page's header has the comment-mode tool in place of the comment tool. */
-.pane:has(> iframe) .tool[data-act=comment], .pane:not(:has(> iframe), .browser) .tool[data-act=cm] { display: none; }
-.pane.file.comment-mode iframe, .pane.browser.comment-mode .view { outline: 2px solid var(--acc); outline-offset: -2px; }
+.pane.file.comment-mode :is(iframe, .marks), .pane.browser.comment-mode .view { outline: 2px solid var(--acc); outline-offset: -2px; }
 .cmhint {
   display: none; position: absolute; top: calc(3 * var(--ch) + 6px + var(--bn, 0px)); left: 50%; transform: translateX(-50%);
   z-index: 3; gap: 8px; align-items: center; padding: 5px 6px 5px 12px; border-radius: 18px;
   font-size: 12.5px; color: #fff; background: #23262d; box-shadow: var(--shadow); white-space: nowrap;
 }
 .pane:is(.file, .browser).comment-mode .cmhint { display: flex; }
+/* The rows pick a line, a page an element. */
+.pane:is(:has(> iframe), .browser) .cmhint .ln, .pane:not(:has(> iframe), .browser) .cmhint .elm { display: none; }
 /* A browser pane's thread whose element isn't on the page. */
 .trow.lost .tx { opacity: .55; }
 .cmhint kbd { background: transparent; color: #c9ccd4; border-color: #4a4f5a; }
 .cmhint button { padding: 2px 8px; border: 0; border-radius: 12px; background: #3a3f4a; font-size: 12px; color: inherit; cursor: pointer; }
 
 /* A rendered markdown block: the gutter on the grid, the block in a proportional font beside it.
-   Blocks are spaced as on GitHub (github-markdown-css). Each block is its own unit, so the spacing
-   is the block's padding, which keeps the gutter's number on the first line. */
-.blk { position: relative; display: flex; width: calc(var(--cw) * (var(--w) - 2)); cursor: default; --blk: var(--pane); padding-block: 8px; }
-.blk:has(> .md > :is(h1, h2, h3, h4, h5, h6)) { padding-top: 24px; }
-/* A list's items are blocks of their own, closer together. */
-.blk:has(> .md > :is(ul, ol)):has(+ .blk > .md > :is(ul, ol)) { padding-bottom: 0; }
-.blk:has(> .md > :is(ul, ol)) + .blk:has(> .md > :is(ul, ol)) { padding-top: 4px; }
+   Blocks are spaced as on a docs site: 16px apart, and 40px above a heading. Each block is its own
+   unit, so the spacing is the block's padding, which keeps the gutter's number on the first line. */
+.blk { position: relative; display: flex; width: calc(var(--cw) * (var(--w) - 2)); cursor: default; padding-block: 8px; }
+.blk:has(> .md > h1) { padding-top: 24px; }
+.blk:has(> .md > :is(h2, h3, h4, h5, h6)) { padding-top: 32px; }
+/* A tight list's items are blocks of their own, closer together. `data-sp`: a blank line above. */
+.blk:has(> .md > :is(ul, ol)):has(+ .blk:not([data-sp]) > .md > :is(ul, ol)) { padding-bottom: 0; }
+.blk:has(> .md > :is(ul, ol)) + .blk:not([data-sp]):has(> .md > :is(ul, ol)) { padding-top: 4px; }
 /* A markdown pane's text column (#327): a cap on a line's length, as on GitHub, and a left margin
    that grows with the pane, from one cell to six. Past the cap, the column sits in the middle of
    the space beside the gutter (`--gx`), with equal space on both sides. The threads start at the
@@ -649,29 +656,19 @@ kbd {
   font: 16px/1.5 var(--sans); padding: 0 calc(2 * var(--cw)) 0 var(--mx); max-width: var(--mw);
   overflow-wrap: anywhere;
 }
-/* Hover and a thread's tint under a changed line's tint, the cursor and the highlight. */
-:where(.rows > [data-row]):hover { background: #f6f6f9; }
-.has-th { background: #f4f5fe; }
 /* A changed line's tint, pale, the same in the file view and the diff view (a `+` row is added, a
-   `-` row removed). The cursor and the highlight below draw over it. */
-.row[data-change=added], .blk[data-change=added] { background: #ebf7ef; --blk: #ebf7ef; }
-.row[data-change=modified], .blk[data-change=modified] { background: #eaf2fc; --blk: #eaf2fc; }
+   `-` row removed). The highlight below draws over it. */
+.row[data-change=added], .blk[data-change=added] { background: #ebf7ef; }
+.row[data-change=modified], .blk[data-change=modified] { background: #eaf2fc; }
 .row[data-change=removed] { background: #fdeeed; color: #b3261e; }
-.blk.cur, .row.cur, .pane.focused .md .cur { background: var(--acc-soft); box-shadow: inset 2px 0 var(--acc); }
-.blk.cur { --blk: var(--acc-soft); }
-/* The highlight is one band over the cursor; the cursor's gutter number marks it (Decision 4).
-   !important: over the number's inline color. `--blk` is the band's color, so a cursor
-   item's nested list stays on the band. */
-.blk.hl, .row.hl { background: var(--hl); box-shadow: none; --blk: var(--hl); }
+/* The highlight is one band. */
+.blk.hl, .row.hl { background: var(--hl); }
 /* The band's ends are rounded. */
 .blk.hl:not(.hl + .blk.hl) { border-top-left-radius: 6px; border-top-right-radius: 6px; }
 .blk.hl:not(:has(+ .hl)) { border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; }
-.hl.cur .g span { color: var(--acc) !important; font-weight: 600; }
 /* A code line. Inline-block, not block: a copied code block keeps single
    newlines. Top-aligned, so a blank line isn't taller than the rest. */
 .md pre [data-line] { display: inline-block; min-width: 100%; min-height: 1lh; vertical-align: top; }
-/* A list item's cursor band stops at its nested list. */
-.md li.cur > :is(ul, ol) { background: var(--blk); }
 .blk.dim .md { opacity: .42; }
 .md > :first-child { margin-top: 0; }
 .md > :last-child { margin-bottom: 0; }
@@ -682,7 +679,7 @@ kbd {
 .md h2 { font-size: 1.5em; }
 .md h3 { font-size: 1.25em; }
 .md ul, .md ol { padding-left: 1.5em; }
-/* A callout: a tint and a thin border, with no left bar, so the cursor's bar stays the only one. */
+/* A callout: a tint and a thin border. */
 .md blockquote { padding: 8px 12px; background: #448aff12; border: 1px solid #448aff4d; border-radius: 8px; }
 .md pre, .md table { overflow-x: auto; }
 .md img { max-width: 100%; }
@@ -699,13 +696,6 @@ kbd {
 .md a[data-href] { cursor: pointer; text-decoration: underline; }
 .md hr { border: 0; border-top: 1px solid var(--line); margin: .4em 0; }
 
-/* A file pane's `+` just past the hovered line's text (`makePane` places it). */
-.cbtn {
-  display: none; position: absolute; z-index: 2; width: 24px; height: 24px; place-items: center; padding: 0;
-  color: #fff; background: var(--acc); border: 0; border-radius: 7px; box-shadow: var(--shadow); cursor: pointer;
-}
-.cbtn .ic { width: 14px; height: 14px; }
-.pane.file:hover .cbtn { display: grid; }
 @keyframes enter { from { opacity: 0; transform: translateY(6px); } }
 
 /* Threads below their line, the draft, and the pane's popovers (the review body, the thread list). */

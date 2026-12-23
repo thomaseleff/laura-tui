@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-fn set_cursor_moves_the_cursor_and_sends_two_rows() -> Result<()> {
+fn set_cursor_moves_the_cursor_and_sends_no_rows() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
@@ -14,7 +14,7 @@ fn set_cursor_moves_the_cursor_and_sends_two_rows() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     assert_eq!(rig.tab.panels[&1].cursor, 3);
     let rows = rig.until(&mut ws, "rows", |f| f.is("rows")).json();
-    assert_eq!(rows["rows"].as_array().map(Vec::len), Some(2), "{rows}");
+    assert_eq!(rows["rows"], json!([]), "{rows}");
     assert_eq!(rows["cursor"], 3);
     Ok(())
 }
@@ -33,7 +33,7 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
     let frame = pane_frame(&mut rig, &mut ws, 1);
     assert_eq!(
         (frame["cursor"].clone(), frame["recenter"].clone()),
-        (json!(299), json!("line")),
+        (json!(299), json!("link")),
         "{frame}"
     );
     rig.act(
@@ -65,7 +65,7 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
             |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["recenter"] != false),
         )
         .json();
-    assert_eq!(rows["recenter"], "line", "{rows}");
+    assert_eq!(rows["recenter"], "link", "{rows}");
     Ok(())
 }
 
@@ -80,14 +80,15 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
         json!({"act": "open_path", "path": path, "line": 250}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 250);
-    assert_eq!(frame["jump"], true, "{frame}");
+    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["line"] == 250);
+    assert_eq!(frame["jump"], "link", "{frame}");
+    assert_eq!(frame["cursor"], Value::Null, "no outline: {frame}");
     // A click on the page moves the cursor, not the view.
     rig.act(
         &mut ws,
         json!({"act": "set_cursor", "pane": 1, "line": 260}),
     );
-    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 260);
+    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["line"] == 260);
     assert_eq!(frame["jump"], false, "{frame}");
     Ok(())
 }
@@ -313,9 +314,36 @@ fn the_cursor_keeps_the_highlights_band() -> Result<()> {
     };
     // No inline background on the cursor's row, so the highlight's band shows through.
     let first = tag(1);
-    assert!(first.starts_with(r#"class="row hl cur""#), "{first}");
+    assert!(first.starts_with(r#"class="row hl""#), "{first}");
     assert!(!first.contains("background:"), "{first}");
     assert!(tag(2).starts_with(r#"class="row hl""#), "{}", tag(2));
+    Ok(())
+}
+
+/// #406: the browser outlines the cursor's line, so its row dims beside a highlight as the others do.
+#[test]
+fn the_cursors_row_looks_as_its_neighbors_do() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.txt", &five_lines())?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["highlight", "--pane", "1", "1"]);
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
+    assert_eq!(rig.tab.focus, 1);
+    // A new view gets the pane's current frame.
+    let mut ws = rig.connect();
+    let frame = pane_frame(&mut rig, &mut ws, 1);
+    assert_eq!(frame["cursor"], 3, "{frame}");
+    let html = frame["html"].as_str().unwrap_or("");
+    let row = |n: u32| {
+        html.split("<div ")
+            .find(|r| r.contains(&format!(r#"data-line="{n}""#)))
+            .unwrap_or_else(|| panic!("no row {n}: {html}"))
+            .replace(&format!(r#"data-row="{}""#, n - 1), "")
+            .replace(&n.to_string(), "N")
+    };
+    assert!(row(3).contains("opacity:.5"), "{}", row(3));
+    assert_eq!(row(4), row(3));
     Ok(())
 }
 

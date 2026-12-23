@@ -60,7 +60,7 @@ impl Tab {
             return true;
         }
         let (now, mut changed, mut closed, mut crashed) = (Instant::now(), false, vec![], vec![]);
-        let held = self.held();
+        let (commenting, comment_mode) = (self.commenting(), self.comment_mode());
         for (id, page) in &mut self.browsers {
             for event in page.poll(now) {
                 changed = true;
@@ -92,7 +92,11 @@ impl Tab {
                 }
             }
             if let Some(p) = self.panels.get(id) {
-                page.draw(p.scene(self.focus == *id, held));
+                page.draw(p.scene(
+                    self.focus == *id,
+                    commenting == Some(*id),
+                    comment_mode == Some(*id),
+                ));
             }
         }
         // A capture of a page that no pane shows, such as one the tools opened, shows nothing.

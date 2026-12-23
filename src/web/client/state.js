@@ -29,8 +29,13 @@ export const ui = {
   // The pane whose thread list is open, and the pane whose **More** is open.
   listOpen: null,
   moreOpen: null,
-  // The page's pane in comment mode, where a click on the page picks an element to comment on.
+  // The pane in comment mode, where a click picks a line or an element to comment on.
   commentMode: null,
+  // The pane of the last `n` or `N`, until the pointer moves. Laura knows the thread that it found, and
+  // whether `c` answers it (`Tab::comment_at`).
+  found: null,
+  // The HTML page (its `iframe`) that the pointer is in: `c` comments on the element under it.
+  page: null,
   // The user's last keystroke or mouse press, for the wait rule below `overlayOpen`.
   press: null,
   // The user drags a resize handle (`dragger`).

@@ -346,6 +346,39 @@ fn a_highlight_row_finds_its_pane_by_file() -> Result<()> {
     Ok(())
 }
 
+/// #407: a highlight row whose lines are blank lines now shows `NOTHING_SHOWN`, and the pane keeps
+/// its highlight.
+#[test]
+fn a_highlight_row_that_shows_nothing_now_shows_a_notice() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.drive(&["ready", "--session", &session("history-nothing")]);
+    let (_dir, path) = file("doc.md", "one\n\ntwo\nmore\n\nend\n")?;
+    rig.drive(&["open", &path, "--no-focus", "--highlight", "3", "4"]);
+    rig.drive(&["highlight", "3", "--pane", "1"]);
+    history_when(&mut rig, &mut ws, "the highlights", |c| count(c) == 4);
+    std::fs::write(&path, "one\n\n\n\nend, now on line five\n")?;
+    rig.until(
+        &mut ws,
+        "the reload",
+        |f| matches!(f, Frame::Json(v) if v["id"] == 1 && v["reloaded"] == true),
+    );
+    rig.drive(&["highlight", "5", "--pane", "1"]);
+    history_when(&mut rig, &mut ws, "the last highlight", |c| count(c) == 5);
+    for (row, lines) in [(2, "lines 3–4"), (3, "line 3")] {
+        let acted = replay(&mut rig, &mut ws, row);
+        assert_eq!(
+            acted["text"],
+            laura::tab::NOTHING_SHOWN
+                .replace("{n}", "1")
+                .replace("{lines}", lines),
+            "{acted}"
+        );
+        assert_eq!(rig.tab.panels[&1].highlight_lines(), Some([5, 5]));
+    }
+    Ok(())
+}
+
 /// A highlight row of lines whose file an editor pane shows now shows `IN_EDITOR`.
 #[test]
 fn a_highlight_row_in_an_editor_pane_shows_a_notice() -> Result<()> {

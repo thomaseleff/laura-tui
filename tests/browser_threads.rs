@@ -738,19 +738,14 @@ fn comment_mode_turns_off() -> Result<()> {
         return Ok(());
     };
     let (mut r, mut ws) = rig(path)?;
-    let (id, _) = load(&mut r, &mut ws, "/type");
+    let id = form(&mut r, &mut ws);
     // `Esc` in the web app sends comment mode off, as **Done** does.
     for on in [true, false] {
         send(
             &mut ws,
             json!({"act": "browser_comment_mode", "pane": id, "on": on}),
         );
-        // The act has no reply and arrives through the view's reader thread: pump until it applies.
-        let start = Instant::now();
-        while r.tab.browsers[&id].comment != on {
-            assert!(start.elapsed() < common::DEADLINE, "comment mode {on}");
-            r.idle(&mut ws, 1);
-        }
+        pointer_outlined(&mut r, &mut ws, id, on, &format!("comment mode {on}"));
     }
     Ok(())
 }

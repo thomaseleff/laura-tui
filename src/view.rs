@@ -152,9 +152,9 @@ fn dim_span(mut s: Span<'static>) -> Span<'static> {
 }
 
 /// A file pane's styled rows over `layout` (pre-wrapped to `width`): gutter, agent-highlight
-/// spotlight, and the cursor band when `focused`. `web` keeps a highlighted row's colors, since the web
-/// app's highlight is a light band that brightened text washes out, and leaves the band's padding to
-/// the browser, which paints the band across the row.
+/// spotlight, and the cursor band when `focused`, which only the TUI passes: the browser outlines the
+/// cursor's line itself. `web` keeps a highlighted row's colors, since the web app's highlight is a
+/// light band that brightened text washes out.
 pub fn panel_lines(
     panel: &Panel,
     layout: &PanelLayout,
@@ -207,7 +207,7 @@ pub fn panel_lines(
                 let pad = width.saturating_sub(used);
                 if on_cursor {
                     spans.extend(body);
-                    band_line(spans, pad, web)
+                    band_line(spans, pad)
                 } else {
                     spans.extend(body);
                     if let Some(bg) = tint.bg {
@@ -224,10 +224,10 @@ pub fn panel_lines(
 }
 
 /// The cursor row's gray band. Code chips and inline caps repaint a shade lighter so they read as
-/// raised chips on the band, not holes. `web` leaves the band's padding to the browser.
-fn band_line(mut spans: Vec<Span<'static>>, pad: usize, web: bool) -> Line<'static> {
+/// raised chips on the band, not holes.
+fn band_line(mut spans: Vec<Span<'static>>, pad: usize) -> Line<'static> {
     repaint_code(&mut spans, CODE_ON_BAND);
-    if pad > 0 && !web {
+    if pad > 0 {
         spans.push(Span::styled(" ".repeat(pad), Style::default().bg(BAND)));
     }
     Line::from(spans).bg(BAND)
@@ -286,8 +286,10 @@ pub enum Hint {
     File,
     /// No popup or draft: the focused pane's keystrokes.
     Pane,
-    /// The web app's comment mode on an HTML page.
+    /// The web app's comment mode on an HTML page or in a browser pane.
     CommentMode,
+    /// The web app's comment mode on a file pane's rows.
+    LineCommentMode,
     /// The web app's focused HTML page, which takes clicks in place of the arrows.
     Page,
     /// The web app's focused browser pane.
@@ -412,7 +414,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             ("Esc", "close"),
         ],
         Hint::Page => [
-            vec![("", "Click an element")],
+            vec![("", "Point at an element")],
             when(tab.agent || tab.web, vec![("c", "comment")]),
             vec![("n N", "threads")],
             when(tab.agent || tab.web, vec![("Shift+S", "submit")]),
@@ -460,7 +462,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             (newline, "new line"),
         ],
         Hint::Pane if !pty => [
-            vec![("↑ ↓", "move")],
+            vec![("↑ ↓", if tab.web { "scroll" } else { "move" })],
             when(tab.agent || tab.web, vec![("c", "comment")]),
             vec![("n N", "threads"), ("r", "collapse")],
             when(tab.agent || tab.web, vec![("Shift+S", "submit")]),
@@ -480,6 +482,10 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::Pane => shell_hint(tab),
         Hint::CommentMode => vec![
             ("", "Click an element to comment"),
+            ("Esc", "leave comment mode"),
+        ],
+        Hint::LineCommentMode => vec![
+            ("", "Click a line to comment"),
             ("Esc", "leave comment mode"),
         ],
     };
@@ -624,10 +630,21 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         (
             "In a focused file pane",
             vec![
-                ("↑ ↓", "Move the cursor"),
+                if web {
+                    ("↑ ↓", "Scroll the pane")
+                } else {
+                    ("↑ ↓", "Move the cursor")
+                },
                 ("n N", "Next / previous thread"),
                 ("← →", "Scroll pre-formatted lines sideways"),
-                ("c", "Comment on the cursor"),
+                if web {
+                    (
+                        "c",
+                        "Comment on the line or element under the pointer, or turn on comment mode",
+                    )
+                } else {
+                    ("c", "Comment on the cursor")
+                },
                 ("r", "Collapse or expand a thread"),
                 ("Shift+S", "Submit the inline review"),
                 ("Ctrl+R", "Refresh the pane"),
@@ -684,9 +701,9 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
             ],
         ));
         groups.push((
-            "Comment mode on an HTML page",
+            "Comment mode in a file pane, on an HTML page or in a browser pane",
             vec![
-                ("click", "Comment on an element"),
+                ("click", "Comment on a line or an element"),
                 ("Esc", "Leave comment mode"),
             ],
         ));

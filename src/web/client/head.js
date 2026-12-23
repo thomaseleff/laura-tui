@@ -12,7 +12,6 @@ const I = {
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
   page: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   log: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
-  plus: '<path d="M12 5v14M5 12h14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/>',
   diff: '<path d="M12 4v9M7.5 8.5h9M7.5 19h9"/>',
@@ -36,8 +35,7 @@ export const tip = t => `data-tip="${t}" aria-label="${t}"`;
 
 // The header's tools, which a narrow pane moves into **More**: action, icon, tooltip.
 export const TOOLS = [
-  ["comment", "comment", "Comment on the cursor  c"],
-  ["cm", "pick", "Comment mode: click an element to comment"],
+  ["cm", "pick", "Comment mode: click a line or an element to comment"],
   ["toggle_pause", "pause", "Pause  p"],
   ["toggle_diff", "diff", "Diff against git HEAD  d"],
   ["refresh", "refresh", "Refresh: discard the unsubmitted inline review and reload  Ctrl+R"],
@@ -154,6 +152,8 @@ export function paintHead(el, p) {
   show("[data-act=dock]", p.drawer);
   // In the web app, the shell leaves the drawer only when the user docks it, also over the canvas.
   show("[data-act=drawer]", p.id === 0 && !p.drawer);
+  // The diff view takes no comment.
+  show(".tools [data-act=cm]", !p.diff);
   // An editor pane has no diff view (NO_DIFF_IN_EDITOR), and nor does a file with no changes.
   show(".tools [data-act=toggle_diff]", !p.pty && (p.added || p.removed || p.diff));
   q(".tools [data-act=toggle_diff]").classList.toggle("on", p.diff);
@@ -208,6 +208,6 @@ export function headClick(id, e) {
   if (a !== "close") focusPane(id);
   if (a === "back" || a === "fwd") return act({ act: "browser_history", pane: id, delta: a === "back" ? -1 : 1 });
   if (a === "cm") return setCommentMode(ui.commentMode === id ? null : id);
-  if (a === "comment" || a === "review") begin(id, a);
+  if (a === "review") begin(id, a);
   else act({ act: a, pane: id });
 }

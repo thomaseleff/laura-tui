@@ -14,7 +14,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
-- `pages.js`: a file pane's rows and pages, comment mode, and a page's pins.
+- `pages.js`: a file pane's rows and pages, the outlines over its rows, comment mode, and a page's pins.
 - `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
 - `keys.js`: the keydown listener, one function for each mode and each kind of pane, and the window's paste, copy and resize.
 - `workspaces.js`: the workspace switcher, its menu, the browser tab, and the overlay.
@@ -49,7 +49,7 @@ Laura sends these frames to the view:
 | `page` | An HTML page in a file pane | `send_panes` (`frames.rs`) | `onPage` |
 | `browser` | A browser pane's URL and state | `send_browsers` (`frames.rs`) | `onBrowser` |
 | `editable`, `agent`, `screenshot`, `copy`, `rect`, `marks` | Events in a browser pane | `browser.rs`, through `take_out`; `sync` adds the pane `id` | their `case` in `connect` |
-| `acted` | The reply to each `act`: `ok`, the text of an error, `retry` for a failed submit, and a begun comment's seed | `WebServer::sync` | the `acts` queue |
+| `acted` | The reply to each `act`: `ok`, the text of an error, `retry` for a failed submit, and a begun comment's seed, or `null` when `comment_at` found nothing to comment on | `WebServer::sync` | the `acts` queue |
 | `notice` | A notice, on a pane when the frame has `pane` | `WebServer::sync` | `showNotice` |
 | `moved` | A newer view took over the workspace | `WebServer::sync` | the overlay on close |
 | `exit` | The workspace ended | `WebServer::close` | the overlay on close |

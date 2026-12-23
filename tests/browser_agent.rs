@@ -450,6 +450,11 @@ fn a_closed_page_reopens_in_its_pane() -> Result<()> {
         .as_str()
         .expect("a URL")
         .to_string();
+    send(
+        &mut ws,
+        json!({"act": "browser_comment_mode", "pane": id, "on": true}),
+    );
+    pointer_outlined(&mut r, &mut ws, id, true, "comment mode");
     let old = one_page(&mut r, &mut ws, &url);
     let mut tools = Tools::attach(&mut r, &url);
     tools.browser_call(&mut r, "Target.closeTarget", json!({"targetId": old}));
@@ -469,6 +474,8 @@ fn a_closed_page_reopens_in_its_pane() -> Result<()> {
         assert!(!matches!(&f, Frame::Json(v) if v["t"] == "notice"), "{f:?}");
     }
     assert_eq!(pane_of(&mut r, id)["path"], url.as_str());
+    // #406: comment mode stays on, as the web app shows it.
+    pointer_outlined(&mut r, &mut ws, id, true, "comment mode on the new page");
     Ok(())
 }
 

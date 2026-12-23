@@ -31,7 +31,7 @@
       e.stopImmediatePropagation();
       const el = pick(t);
       // A click on blank space picks nothing, and focuses the pane and gives the keystrokes back too.
-      post(el ? { laura: "line", line: (last = +el.dataset.lauraLine), pick: true } : { laura: "line", line: null });
+      post(el ? { laura: "line", line: +el.dataset.lauraLine, pick: true } : { laura: "line", line: null });
       return;
     }
     const el = t?.closest("[data-laura-line]");
@@ -52,8 +52,6 @@
       : !based ? href
       : u.pathname.startsWith(dir) ? u.pathname.slice(dir.length) + u.hash : null;
     if (to != null || here) e.preventDefault();
-    // The clicked element is in view, so the cursor that comes back for it doesn't scroll.
-    if (el) last = +el.dataset.lauraLine;
     // After the click's default action, which moves focus to a label's field.
     setTimeout(() => {
       const a = document.activeElement;
@@ -82,6 +80,17 @@
   HTMLFormElement.prototype.submit = function () { if (dialog(this)) submit.call(this); };
   // Gives the keystrokes back to the workspace after a click in a text field.
   addEventListener("keydown", e => e.isTrusted && e.key === "Escape" && post({ laura: "esc" }), true);
+  // The line of the element under the pointer, or of the pin's thread, which `c` comments on. A scroll
+  // under a still pointer changes it with no `pointermove`, so only a move ends what `n` found.
+  const point = (e, moved) => {
+    const t = e.target instanceof Element ? e.target : e.target.parentElement;
+    const line = t?.closest("[data-laura-pin] > [data-line]")?.dataset.line ?? pick(t)?.dataset.lauraLine;
+    post({ laura: "at", line: line ? +line : null, moved });
+  };
+  addEventListener("pointermove", e => point(e, true), true);
+  addEventListener("mouseover", e => point(e, false), true);
+  addEventListener("mouseout", e => e.relatedTarget || post({ laura: "at", line: null }), true);
+  // The line of the last message, not of a click: with a comment box open, a click moves no cursor.
   let last, lastHl;
   addEventListener("message", e => {
     if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
@@ -110,21 +119,22 @@
       hl = inside.filter(el => !nested(el));
       if (!hl.length && at(lo)) hl = [at(lo)];
     }
-    const cur = cursor == null ? null : real(at(cursor));
-    // `again`: the pane grew after a jump that it was too small to show.
-    if ((cursor !== last || e.data.again) && cur) {
-      // A jump centers an element off screen, or puts its top at the top when it's taller than
-      // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
-      const r = cur.getBoundingClientRect();
-      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) cur.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
-      else cur.scrollIntoView({ block: "nearest" });
+    // The panel's cursor line, which the cursor's thread floats beside. `cursor` is that line only
+    // when Laura outlines it (`Panel::outlined`).
+    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
+    // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
+    // was too small to show. A page that just loaded has no scroll to keep, so its first message shows
+    // Laura's position.
+    if (anchor && (e.data.again || (last !== e.data.line && (cursor != null || e.data.jump || last === undefined)))) {
+      lauraShow(anchor, e.data.jump);
+      // A link's element has no outline, so it flashes once, as a file pane's line (`.flash` in style.css).
+      const green = { background: "#d6f2e1", easing: "ease-out" };
+      if (e.data.jump === "link") anchor.animate([green, { ...green, offset: .3 }, {}], 2600);
     }
-    last = cursor;
-    // `scroll`: a click on the pane header's highlight chip.
+    last = e.data.line;
+    // `scroll`: a click on the pane header's highlight chip, or `laura highlight` on the same lines.
     if (e.data.scroll || String(highlight) !== lastHl) hl[0]?.scrollIntoView({ block: "center" });
     lastHl = String(highlight);
-    // The panel's cursor line, even when the pane doesn't have the focus.
-    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
-    apply({ threads: drawn, cur, anchor, hl, comment });
+    apply({ threads: drawn, cur: e.data.focus && cursor != null ? anchor : null, anchor, hl, comment });
   });
 })();

@@ -1,6 +1,6 @@
 //! A file's review state: an opened file rendered beside the PTY, its cursor, comments, and live reload.
 //! Its children read the file: [`render`] styles it, and [`gitdiff`] diffs it against git HEAD.
-//! [`cursor`] moves the web app's cursor by block. [`card`] draws a thread's card rows.
+//! [`cursor`] finds the web app's cursor in its block. [`card`] draws a thread's card rows.
 
 mod card;
 pub(crate) mod cursor;
@@ -14,6 +14,7 @@ use std::time::SystemTime;
 
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::browser::page_of;
@@ -28,6 +29,28 @@ pub(crate) const DECOR: usize = 1;
 /// The diff view's `+` and `-` text color.
 const DIFF_ADD: Color = Color::Rgb(163, 190, 140); // nord green
 const DIFF_DEL: Color = Color::Rgb(191, 97, 106); // nord red
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Error {
+    /// The lines belong to no markdown block: blank lines between blocks, or a reference definition.
+    #[error("the lines show nothing to highlight")]
+    NothingToHighlight,
+}
+
+/// What the next frame scrolls to, once. The TUI has a cursor for each kind but `Highlight`, so there
+/// they are one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Recenter {
+    /// A fresh highlight: its lines go to the middle.
+    Highlight,
+    /// The cursor's line goes to the middle when it is off screen.
+    Line,
+    /// `Line` for a link, which the web app also flashes: the line has no outline.
+    Link,
+    /// The diff view turned on or off: the web app keeps the lines that the user sees in place.
+    View,
+}
 
 /// An opened file rendered beside the PTY. State logic lives here, off the render loop, so tests can build one directly.
 pub struct Panel {
@@ -46,7 +69,7 @@ pub struct Panel {
     /// `== content.lines()` for non-markdown; the un-joined source for markdown.
     source_lines: Vec<String>,
     /// Markdown's rendered blocks for the web app; see `Rendered::blocks`.
-    blocks: Vec<Block>,
+    blocks: Option<Vec<Block>>,
     /// Horizontal scroll offset (chars) applied to nowrap lines; clamped in `scroll_h`.
     pub h_offset: usize,
     /// Selected line, 0-based; where a new comment pins.
@@ -58,10 +81,9 @@ pub struct Panel {
     /// view only moves at its edges, and a card added or collapsed above it doesn't shift the lines
     /// on screen (#69). `Cell` because render holds `&Panel`; a panel never crosses threads.
     scroll: Cell<(usize, usize)>,
-    /// Set by `set_highlight` (`Some(true)`) and `jump_to_line` (`Some(false)`); the next
-    /// `scroll_offset` centers the highlight (or the jumped-to line, if it's off screen) and clears it.
-    /// The web app takes it too: rows as a frame's `recenter`, an HTML page as `page`'s `jump`.
-    recenter: Cell<Option<bool>>,
+    /// The next `scroll_offset` scrolls to it and clears it. The web app takes it too: rows as a
+    /// frame's `recenter`, an HTML page as `page`'s `jump`, a browser pane's page as `scene`'s `jump`.
+    recenter: Cell<Option<Recenter>>,
     /// Review threads, keyed by rendered-line index (1:1 with `styled`); cleared on submit (#45).
     pub threads: Vec<Thread>,
     /// Autoscroll: pin the cursor to the last line on every reload (tail/`--follow`).
@@ -147,6 +169,8 @@ pub struct Thread {
     pub root: Note,
     /// Newest last, one level deep.
     pub replies: Vec<Note>,
+    /// `n` or `N` found this thread last (`Panel::on_found_thread`).
+    found: bool,
 }
 
 impl Thread {
@@ -156,6 +180,7 @@ impl Thread {
             collapsed: false,
             root,
             replies: vec![],
+            found: false,
         }
     }
 
@@ -305,9 +330,17 @@ impl Panel {
         gone
     }
 
-    /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor shows only on a
-    /// thread, or while the user writes a comment in this pane (`focus` and `hold`).
-    pub fn scene(&self, focus: bool, hold: bool) -> Value {
+    /// Whether the web app outlines the cursor's line or element while the pane has the focus: it has a
+    /// thread, or the user writes a comment on it (`commenting`: in this pane). The user never moves
+    /// the cursor itself there, so a cursor alone shows nothing.
+    pub(crate) fn outlined(&self, commenting: bool) -> bool {
+        commenting || self.cursor_thread().is_some()
+    }
+
+    /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor is `null`
+    /// unless it is `outlined`; `line` is always its line, so the page tells a move from a new outline.
+    /// `comment_mode`: a hover outlines the element under the pointer.
+    pub(crate) fn scene(&self, focus: bool, commenting: bool, comment_mode: bool) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
             Some(json!({"line": line + 1, "selector": a.selector, "quote": a.quote, "url": a.url}))
@@ -336,10 +369,11 @@ impl Panel {
                 Some(v)
             })
             .collect();
-        let shown = self.cursor_thread().is_some() || focus && hold;
-        let cursor = at(self.cursor).filter(|_| shown);
+        let cursor = at(self.cursor).filter(|_| self.outlined(commenting));
         let highlight = self.highlight.and_then(|(row, _)| at(row));
-        json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight})
+        let jump = self.take_recenter();
+        json!({"focus": focus, "cursor": cursor, "line": self.cursor_line(), "threads": threads,
+               "highlight": highlight, "jump": jump, "comment": comment_mode})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`
@@ -374,7 +408,10 @@ impl Panel {
     /// / untracked — because a diff view with no diff is a lie. Returns the warning.
     pub fn set_diff_view(&mut self, on: bool) -> Result<(), String> {
         if !on {
-            self.diff_view = false;
+            if self.diff_view {
+                self.diff_view = false;
+                self.show_view();
+            }
             return Ok(());
         }
         if self.git_missing {
@@ -383,7 +420,10 @@ impl Panel {
         if !self.changes.iter().any(Option::is_some) && self.removed.is_empty() {
             return Err("no changes vs HEAD — nothing to diff".into());
         }
-        self.diff_view = true;
+        if !self.diff_view {
+            self.diff_view = true;
+            self.show_view();
+        }
         Ok(())
     }
 
@@ -396,30 +436,70 @@ impl Panel {
     }
 
     /// Highlight the rows covering source lines `start..=end` (1-based); the next frame centers them once.
-    /// Lights *every* rendered row whose source range intersects the request, so a collapsed block
+    /// An error leaves the highlight and the cursor as they were.
+    pub fn set_highlight(&mut self, start: u32, end: u32) -> Result<(), Error> {
+        let (lo, hi) = self.highlight_rows(start, end)?;
+        self.highlight = Some((lo, hi));
+        // Cursor on `lo`: in the TUI, `c` right after a highlight comments on its first line.
+        self.cursor = lo;
+        self.recenter.set(Some(Recenter::Highlight));
+        Ok(())
+    }
+
+    /// Highlight a browser pane's element. The cursor stays where the user left it.
+    pub(crate) fn highlight_element(&mut self, selector: &str, quote: &str, url: &str) {
+        let row = self.anchor(selector, quote, url);
+        self.highlight = Some((row, row));
+        self.recenter.set(Some(Recenter::Highlight));
+    }
+
+    /// The first and last row that a highlight of source lines `start..=end` (1-based) lights:
+    /// *every* rendered row whose source range intersects the request, so a collapsed block
     /// (table/list/alert — many rows sharing one range) lights whole, not just its first row.
-    /// A request that no row covers goes to the row `source_line_to_row` picks.
-    pub fn set_highlight(&mut self, start: u32, end: u32) {
+    /// When no row is left, a hidden fence at either end lights the code line beside it, and a request
+    /// past the end of the file lights the last row.
+    pub(crate) fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
         let s0 = start.min(end).saturating_sub(1) as usize;
         let s1 = start.max(end).saturating_sub(1) as usize;
         // First and last rows intersecting [s0, s1]. `position`/`rposition` (not a single lookup per
         // bound) is what keeps a multi-row block whole: both its bounds would otherwise collapse to
         // the block's first row, since every row of it carries the same source range.
         let hit = |&(a, b): &(usize, usize)| a <= s1 && b >= s0;
-        let (lo, hi) = match (
-            self.source.iter().position(hit),
-            self.source.iter().rposition(hit),
-        ) {
-            (Some(lo), Some(hi)) => (lo, hi),
-            _ => {
-                let r = self.source_line_to_row(s0 as u32 + 1);
-                (r, r)
-            }
+        let rows = self.source.iter().position(hit);
+        let last = self.line_count() - 1;
+        rows.zip(self.source.iter().rposition(hit))
+            .or_else(|| (s0 >= self.source_lines.len()).then_some((last, last)))
+            .and_then(|(lo, hi)| self.trim_to_blocks(lo, hi))
+            .or_else(|| {
+                let r = self.fence_row(s0).or_else(|| self.fence_row(s1))?;
+                Some((r, r))
+            })
+            .ok_or(Error::NothingToHighlight)
+    }
+
+    /// The row beside 0-based source `line`, when `line` is a code block's fence, which has no row:
+    /// the block's first row for the opening fence, its last for the closing one.
+    fn fence_row(&self, line: usize) -> Option<usize> {
+        if self.source.iter().any(|&(a, b)| (a..=b).contains(&line)) {
+            return None;
+        }
+        let blocks = self.blocks();
+        let opens = blocks.iter().find(|b| b.l0 == line).map(|b| b.rows.start);
+        opens.or_else(|| {
+            let mut last = blocks.iter().map(|b| b.rows.end - 1);
+            last.find(|&r| self.source[r].1 + 1 == line)
+        })
+    }
+
+    /// Rows `lo..=hi` without the rows at both ends that belong to no markdown block, or `None` when
+    /// no row is left. A file that isn't markdown keeps its rows.
+    fn trim_to_blocks(&self, lo: usize, hi: usize) -> Option<(usize, usize)> {
+        let shows = |r: &usize| {
+            self.blocks
+                .as_ref()
+                .is_none_or(|bs| bs.iter().any(|b| b.rows.contains(r)))
         };
-        self.highlight = Some((lo, hi));
-        // Cursor on `lo` so `c` right after a highlight comments on its first line.
-        self.cursor = lo;
-        self.recenter.set(Some(true));
+        Some(((lo..=hi).find(shows)?, (lo..=hi).rfind(shows)?))
     }
 
     /// Clear the agent-directed highlight; the pane returns to normal (undimmed) rendering.
@@ -427,7 +507,7 @@ impl Panel {
     pub fn clear_highlight(&mut self) {
         self.highlight = None;
         // A highlight cleared before its frame centers nothing; a pending jump stays.
-        if self.recenter.get() == Some(true) {
+        if self.recenter.get() == Some(Recenter::Highlight) {
             self.recenter.set(None);
         }
     }
@@ -488,11 +568,26 @@ impl Panel {
         self.cursor = self.source_line_to_row(line);
     }
 
-    /// `set_cursor_line` for a jump (a shell link, a heading link): the next frame centers the
-    /// line once, if it's off screen.
+    /// `set_cursor_line` for a jump (a shell link, a heading link, a History row): the next frame
+    /// centers the line once, if it's off screen, and flashes it in the web app.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
-        self.recenter.set(Some(false));
+        self.recenter.set(Some(Recenter::Link));
+    }
+
+    /// The next frame centers the cursor's line once, if it's off screen. A fresh highlight's or a
+    /// link's own recenter wins.
+    pub(crate) fn show_cursor(&self) {
+        if matches!(self.recenter.get(), None | Some(Recenter::View)) {
+            self.recenter.set(Some(Recenter::Line));
+        }
+    }
+
+    /// The next frame keeps the lines in view, unless it has another place to show.
+    fn show_view(&self) {
+        if self.recenter.get().is_none() {
+            self.recenter.set(Some(Recenter::View));
+        }
     }
 
     /// The cursor row's first source line, 1-based: the `L<n>` an inline review quotes.
@@ -524,7 +619,7 @@ impl Panel {
     }
 
     pub(crate) fn blocks(&self) -> &[Block] {
-        &self.blocks
+        self.blocks.as_deref().unwrap_or_default()
     }
 
     /// The 1-based line of the markdown heading `slug` names, in the content the pane shows.
@@ -532,9 +627,8 @@ impl Panel {
         crate::render::heading_line(&self.source_lines.join("\n"), slug)
     }
 
-    /// A pending one-time recenter, cleared: `Some(true)` for a fresh highlight, `Some(false)` for
-    /// a jump to the cursor's line.
-    pub fn take_recenter(&self) -> Option<bool> {
+    /// The pending scroll request, cleared.
+    pub(crate) fn take_recenter(&self) -> Option<Recenter> {
         self.recenter.take()
     }
 
@@ -715,7 +809,7 @@ impl Panel {
             .threads
             .iter()
             .map(|t| t.line)
-            .filter(|&l| !self.anchors.get(l).is_some_and(|a| a.lost));
+            .filter(|&l| !self.lost(l));
         if fwd {
             lines
                 .clone()
@@ -729,6 +823,38 @@ impl Panel {
                 .max()
                 .or_else(|| lines.max())
         }
+    }
+
+    /// `n` or `N`: the cursor on the thread that `thread_jump` finds, which is the found thread now.
+    pub(crate) fn jump_thread(&mut self, fwd: bool) {
+        let found = self.thread_jump(fwd);
+        for t in &mut self.threads {
+            t.found = Some(t.line) == found;
+        }
+        if let Some(row) = found {
+            self.cursor = row;
+            self.show_cursor();
+        }
+    }
+
+    /// Expand the cursor's thread, and scroll to it.
+    pub(crate) fn show_thread(&mut self) {
+        let row = self.canonical_row(self.cursor);
+        if let Some(t) = self.thread_at_mut(row) {
+            t.collapsed = false;
+        }
+        self.show_cursor();
+    }
+
+    /// The cursor is still on the thread that `n` or `N` found last, and the page still has its element.
+    pub(crate) fn on_found_thread(&self) -> bool {
+        self.cursor_thread()
+            .is_some_and(|t| t.found && !self.lost(t.line))
+    }
+
+    /// The page lost the element of row `line`, in a browser pane.
+    fn lost(&self, line: usize) -> bool {
+        self.anchors.get(line).is_some_and(|a| a.lost)
     }
 
     /// `Shift+S`: build the review, hand it to `send`, and clear the threads only once it's sent —
@@ -1025,7 +1151,8 @@ impl Panel {
         // Fresh agent highlight (`set_highlight` leaves the cursor on its first line), or a jump:
         // center the span once, or top-anchor it when it's taller than the pane (margin saturates
         // to 0) so the reader starts at its top. A jump to a line on screen keeps the view.
-        if let Some(hl) = self.take_recenter() {
+        if let Some(recenter) = self.take_recenter() {
+            let hl = recenter == Recenter::Highlight;
             let (lo, hi) = self
                 .highlight
                 .filter(|_| hl)
@@ -1078,15 +1205,20 @@ impl Panel {
         self.sig = sig;
         // Keep the scroll offset unless the new content is now too narrow to reach it.
         self.h_offset = self.h_offset.min(self.max_nowrap_width().saturating_sub(1));
-        self.cursor = if self.follow {
-            self.line_count() - 1 // autoscroll: newest line stays selected, so it renders at the bottom
-        } else {
-            self.cursor.min(self.line_count() - 1)
-        };
-        // Clamp a stored highlight so a shrunk file doesn't strand it past EOF.
+        let last = self.line_count() - 1;
+        // Autoscroll: the newest line stays selected, and a new one comes into view.
+        if self.follow && self.cursor != last {
+            self.cursor = last;
+            self.show_cursor();
+        }
+        self.cursor = self.cursor.min(last);
+        // Clamp a stored highlight so a shrunk file doesn't strand it past EOF, and clear one that no
+        // longer shows: it would dim every block.
         if let Some((lo, hi)) = self.highlight {
-            let last = self.line_count() - 1;
-            self.highlight = Some((lo.min(last), hi.min(last)));
+            match self.trim_to_blocks(lo.min(last), hi.min(last)) {
+                None => self.clear_highlight(),
+                rows => self.highlight = rows,
+            }
         }
         self.refresh_diff();
         self.source_changed = false;
@@ -1106,6 +1238,7 @@ impl Panel {
             // A resume with no new output still moves the cursor to the last line.
             if self.follow && !self.source_changed {
                 self.cursor = self.line_count() - 1;
+                self.show_cursor();
             }
         }
     }
@@ -1160,6 +1293,13 @@ impl PanelLayout {
     /// The column a row's text starts at, past the gutter.
     pub fn text_col(&self) -> usize {
         self.gutter_width + DECOR
+    }
+
+    /// Whether row `j` is one of a thread's card rows, which the TUI draws and the web app doesn't.
+    /// A removed-lines row sits before its line's start, or in `eof`.
+    pub(crate) fn is_card(&self, j: usize) -> bool {
+        let row = &self.rows[j];
+        row.comment && j > self.starts[row.line] && !self.eof.contains(&j)
     }
 }
 

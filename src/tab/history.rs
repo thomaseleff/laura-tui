@@ -11,6 +11,7 @@ use crate::browser;
 use crate::journal::{Event, is_runtime_temp, now_ms};
 use crate::protocol::{PTY_PANE, PaneId, Response};
 
+use super::apply::line_words;
 use super::{Error, Tab};
 
 /// A highlight, diff, comment or focus row whose file no pane shows.
@@ -26,6 +27,8 @@ pub const PAGE_NOT_READY: &str =
 pub const IN_EDITOR: &str = "⚠ Pane #{n} is an editor pane, which shows no highlight or diff.";
 /// A highlight row on a frozen pane.
 pub const FROZEN: &str = "⚠ Pane #{n} is frozen. Submit or refresh its inline review first.";
+/// A highlight row whose lines now belong to no block of a markdown file.
+pub const NOTHING_SHOWN: &str = "⚠ Pane #{n} shows nothing on {lines} now.";
 
 /// One row of the History, with its time in ms since the epoch.
 pub(crate) struct Row {
@@ -304,8 +307,19 @@ impl Tab {
         if let Some(sel) = selector {
             return self.replay_element(pane, &sel);
         }
-        if self.panels.get(&pane).is_some_and(|p| p.source_changed) {
-            return Err(Error::Text(FROZEN.replace("{n}", &pane.to_string())));
+        if let Some(p) = self.panels.get(&pane) {
+            if p.source_changed {
+                return Err(Error::Text(FROZEN.replace("{n}", &pane.to_string())));
+            }
+            if let Some((start, end)) = range
+                && p.highlight_rows(start, end).is_err()
+            {
+                return Err(Error::Text(
+                    NOTHING_SHOWN
+                        .replace("{n}", &pane.to_string())
+                        .replace("{lines}", &line_words(start, end)),
+                ));
+            }
         }
         done(self.highlight_range(pane, range))
     }

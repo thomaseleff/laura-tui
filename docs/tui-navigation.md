@@ -26,6 +26,12 @@ To [resize two panes](navigation.md#resize-panes), drag the border between them.
 
 The TUI shows a [collapsed thread](navigation.md#threads-and-inline-reviews) as a gray row with the authors' names, for example `L42 · You, claude · 2 comments`. In a narrow pane, Laura cuts the row with `…`. In the TUI, press `r` on the line to expand the thread.
 
+## In a file pane
+
+- The cursor is a band over its line. Press `↑` or `↓` to move the cursor one row.
+- `c` comments on the cursor's line. The TUI has no comment mode.
+- `n` and `N` move the cursor to a thread. `r` collapses or expands the cursor's thread, or every thread when the cursor is on no thread.
+
 ## Global keystrokes
 
 `Ctrl+P` opens the panes popup, which finds a pane by id only. Type a pane id, then press `Enter`. A single-digit id focuses the pane at once.
@@ -65,7 +71,7 @@ The TUI needs a terminal of at least 40 columns and 10 rows. In a smaller termin
 
 In the shell, press `PageUp` or `PageDown` or use the mouse wheel to scroll back through the output. When a full-screen program runs in the shell, such as claude, vim or less, Laura passes those keystrokes to the program.
 
-In a file pane, Laura scrolls only when the cursor reaches the top or bottom edge of the pane. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
+In a file pane, Laura scrolls when the cursor reaches the top or bottom edge of the pane. When the cursor's line is off screen, Laura puts the line in the middle of the pane after these [keystrokes](navigation.md#in-a-focused-pane): `n`, `N`, `d`, `r` to expand the cursor's thread, `p` to resume a pane that follows its file, and `Ctrl+L` to show the file view. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
 
 ## Selection
 

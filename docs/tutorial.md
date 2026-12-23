@@ -45,7 +45,7 @@ Laura reloads the file pane when the file changes, for example when your agent e
 
 ## 3. Comment on a line
 
-Click a line, then click **+** or press `c`. Type your comment, then press `Enter`. Your comments add up to one inline review, so comment on as many lines as you like.
+Click a line, then press `c`. Type your comment, then press `Enter`. Your comments add up to one inline review, so comment on as many lines as you like.
 
 ## 4. Submit the inline review
 

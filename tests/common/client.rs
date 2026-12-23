@@ -30,13 +30,18 @@ pub const CTRL_BACKQUOTE: Keystroke = ("`", "Backquote", 192, 2, "");
 pub const CTRL_PERIOD: Keystroke = (".", "Period", 190, 2, "");
 pub const CTRL_SHIFT_UP: Keystroke = ("ArrowUp", "ArrowUp", 38, 10, "");
 pub const CTRL_SHIFT_DOWN: Keystroke = ("ArrowDown", "ArrowDown", 40, 10, "");
+pub const CTRL_R: Keystroke = ("r", "KeyR", 82, 2, "");
 pub const CTRL_P: Keystroke = ("p", "KeyP", 80, 2, "");
 pub const CTRL_Q: Keystroke = ("q", "KeyQ", 81, 2, "");
 pub const SHIFT_S: Keystroke = ("S", "KeyS", 83, 8, "S");
 pub const C: Keystroke = ("c", "KeyC", 67, 0, "c");
 pub const N: Keystroke = ("n", "KeyN", 78, 0, "n");
+pub const ARROW_DOWN: Keystroke = ("ArrowDown", "ArrowDown", 40, 0, "");
+pub const ARROW_UP: Keystroke = ("ArrowUp", "ArrowUp", 38, 0, "");
 pub const ARROW_RIGHT: Keystroke = ("ArrowRight", "ArrowRight", 39, 0, "");
 pub const HOME: Keystroke = ("Home", "Home", 36, 0, "");
+#[allow(dead_code)] // only `tests/client.rs` scrolls a page
+pub const END: Keystroke = ("End", "End", 35, 0, "");
 
 /// The rig's init script, run before the page's own scripts:
 /// - each error, unhandled rejection and `console.error` of the page, in `window.__errors`;
@@ -463,7 +468,6 @@ impl Client {
     /// reads the frame's DOM, not its page's names. A frame on another port of 127.0.0.1 is the same
     /// site, so it runs in the page's process and the page's session reaches it. Chrome puts a frame
     /// from another site in its own process, as an `iframe` target: the call attaches to it.
-    #[allow(dead_code)] // only `tests/serve_page.rs` shows a workspace in a frame
     pub fn eval_in_frame(&self, prefix: &str, js: &str) -> Result<Value, String> {
         let cdp = &self.browser.cdp;
         let targets = cdp

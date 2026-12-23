@@ -181,7 +181,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **Neovim** | The editor that editor panes run today. Name it only for Neovim's own behavior (`:w`, its config, diagnostics, its file-changed prompt). | nvim (in prose) |
 | **comment** (n., v.) | A single inline annotation on a pane, or an action the user takes (`c`). | note, annotation, mark up, in-line / in line comment |
 | **annotate** (v.) | An action the agent takes when running `laura comment`. | note, annotation, mark up, in-line / in line comment |
-| **comment mode** | On an HTML page or in a browser pane in the web app, a click picks an element to comment on. | review mode, pick mode |
+| **comment mode** | In a file pane, on an HTML page or in a browser pane in the web app, a click picks a line or an element to comment on. | review mode, pick mode |
 | **thread** | A set of inline comments on a single line of a pane. | comment thread, inline thread |
 | **review body** | The text typed after `Shift+S` providing overall direction in the review. | overall comment, overall note |
 | **inline review** | A pane's threads plus the review body, submitted into the chat as one `[laura review · pane #<id> · <path>]` block. | review (noun), inline file review |

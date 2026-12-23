@@ -81,7 +81,7 @@ fn an_html_pane_shows_its_page() -> Result<()> {
     let hint = |arrows: bool| {
         move |f: &Frame| {
             matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1
-                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓" } else { "Click an element" }))
+                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓" } else { "Point at an element" }))
         }
     };
     rig.until(&mut ws, "hint without arrows", hint(false));
@@ -215,11 +215,11 @@ fn a_highlight_marks_a_page() -> Result<()> {
     rig.drive(&["open", &path]);
     rig.drive(&["highlight", "--pane", "1", "4"]);
     page_frame(&mut rig, &mut ws, 1, |v| v["highlight"] == json!([4, 4]));
-    // The page scrolls to the highlight, so `d` doesn't jump to it again.
+    // The page scrolls to the highlight, so `d` doesn't jump to the highlight again.
     let toggle = json!({"act": "toggle_diff", "pane": 1});
     rig.act(&mut ws, toggle.clone());
     let frame = pane_frame(&mut rig, &mut ws, 1);
-    assert_eq!(frame["recenter"], false, "{frame}");
+    assert_eq!(frame["recenter"], "view", "{frame}");
     rig.act(&mut ws, toggle);
     page_frame(&mut rig, &mut ws, 1, |_| true);
     rig.drive(&["highlight", "--off", "--pane", "1"]);

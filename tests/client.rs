@@ -20,6 +20,90 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
+/// `c` answers the thread that `n` found, or the thread under the pointer (#406).
+#[path = "client/answer_thread.rs"]
+mod answer_thread;
+/// The cursor's line comes into view after a change of cursor, view or file (#406).
+#[path = "client/cursor_view.rs"]
+mod cursor_view;
+/// The outlines over a file pane's rows, and comment mode there (#406).
+#[path = "client/line_marks.rs"]
+mod line_marks;
+/// The space between a markdown pane's blocks, and a copy across them (#407).
+#[path = "client/markdown_blocks.rs"]
+mod markdown_blocks;
+
+/// Pane 1 shows `tests/common/browser.rs`'s page `route` in a browser pane, focused, after `laura ready`.
+fn with_url(chrome: &std::path::Path, route: &str) -> Result<(Rig, Client)> {
+    let (mut r, _) = browser_rig::rig(chrome.to_path_buf())?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, chrome);
+    let url = format!("{}{route}", browser_rig::serve());
+    assert_eq!(browser_rig::open(&mut r, &url), 1);
+    c.until(
+        &mut r,
+        "the page, at the pane's size",
+        &format!("document.querySelector('#p1 .url')?.value === '{url}' && document.getElementById('p1').bitmap && {AT_COLS}"),
+    );
+    c.focus(&mut r, 1);
+    Ok((r, c))
+}
+
+/// Pump `r` until `js` is truthy in the HTML page of pane 1.
+#[track_caller]
+fn in_page(r: &mut Rig, c: &Client, what: &str, js: &str) -> Value {
+    let src = c
+        .until(
+            r,
+            "the page's frame",
+            "document.querySelector('#p1 iframe')?.src",
+        )
+        .as_str()
+        .expect("a URL")
+        .to_string();
+    let t0 = std::time::Instant::now();
+    loop {
+        r.pump();
+        let v = c.eval_in_frame(&src, js);
+        if let Ok(v) = &v
+            && !matches!(v, Value::Null | Value::Bool(false))
+        {
+            return v.clone();
+        }
+        assert!(t0.elapsed() < common::DEADLINE, "{what}: {js} is {v:?}");
+    }
+}
+
+/// A point on the element that `sel` finds in the HTML page of pane 1, near its left edge.
+#[track_caller]
+fn on_page(r: &mut Rig, c: &Client, sel: &str) -> (f64, f64) {
+    let at = in_page(
+        r,
+        c,
+        "the element",
+        &format!(
+            "(b => b && [b.x + 5, b.y + b.height / 2])(document.querySelector('{sel}')?.getBoundingClientRect())"
+        ),
+    );
+    let o = c
+        .eval("(b => [b.x, b.y])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+        .expect("the page's frame");
+    let n = |v: &Value, i: usize| v[i].as_f64().expect("a point");
+    (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
+}
+
+/// The pointer on the element that `sel` finds in the HTML page of pane 1, which starts on `line`.
+#[track_caller]
+fn point_at(r: &mut Rig, c: &Client, sel: &str, line: u32) {
+    let (x, y) = on_page(r, c, sel);
+    c.hover(x, y);
+    c.until(
+        r,
+        "the line under the pointer",
+        &format!("document.querySelector('#p1 iframe').at === {line}"),
+    );
+}
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
@@ -239,6 +323,38 @@ fn file_focused(r: &mut Rig, c: &Client) -> Result<tempfile::TempDir> {
     );
     c.focus(r, 1);
     Ok(dir)
+}
+
+/// The pointer goes to the middle of the text of line `line` in pane 1, once Laura has answered and
+/// the line is in place.
+#[track_caller]
+fn hover_line(r: &mut Rig, c: &Client, line: u32) {
+    let at = c.until(
+        r,
+        "the line's text",
+        &format!(
+            "!acts.length && (t => {{ \
+               const w = t && document.createTreeWalker(t, NodeFilter.SHOW_TEXT, n => \
+                 n.parentElement.closest('.g') || !n.data.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT); \
+               if (!w?.nextNode()) return null; \
+               const g = document.createRange(); g.selectNodeContents(w.currentNode); \
+               const b = g.getClientRects()[0]; return [b.x + b.width / 2, b.y + b.height / 2]; \
+             }})(document.querySelector('#p1 .rows [data-line=\"{line}\"]:not(.gap)'))"
+        ),
+    );
+    c.hover(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    c.until(
+        r,
+        "the line under the pointer",
+        &format!("[...document.querySelectorAll('#p1 .rows [data-line]:hover')].at(-1)?.dataset.line === '{line}'"),
+    );
+}
+
+/// `c` with the pointer on line `line` of pane 1.
+#[track_caller]
+fn comment_on(r: &mut Rig, c: &Client, line: u32) {
+    hover_line(r, c, line);
+    c.press(C);
 }
 
 #[test]
@@ -778,19 +894,21 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     r.drive(&["ready"]);
     r.drive(&["comment", "3", "a thread", "--pane", "1"]);
     r.drive(&["highlight", "5", "--pane", "1"]);
-    // The text's left edge past the gutter, and the card's, the bands' and the removed-lines rows'
-    // edges against the text's.
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+        .map_err(anyhow::Error::msg)?;
+    // The text's left edge past the gutter, and the card's, the cursor's, the highlight's and the
+    // removed-lines rows' edges against the text's.
     let measure = "(() => { \
         const blk = document.querySelector('#p1 .blk[data-line=\"3\"]'), md = blk.querySelector('.md'); \
         const s = getComputedStyle(md), m = md.getBoundingClientRect(); \
         const g = blk.querySelector('.g').getBoundingClientRect(); \
         const left = m.left + parseFloat(s.paddingLeft), right = m.right - parseFloat(s.paddingRight); \
         const card = document.querySelector('#p1 .inl .card').getBoundingClientRect(); \
-        const covers = sel => (b => b.left <= g.left + 1 && b.right >= right - 1) \
-            (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
+        const box = sel => document.querySelector(`#p1 ${sel}`).getBoundingClientRect(); \
         return { gap: left - g.right, rest: blk.getBoundingClientRect().right - right, width: right - left, \
             card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
-            cur: covers('.cur'), hl: covers('.hl'), \
+            cur: (b => Math.abs(b.left - left) <= 1 && b.right <= right + 1)(box('.marks .mk.cur')), \
+            hl: (b => b.left <= g.left + 1 && b.right >= right - 1)(box('.blk.hl')), \
             gaps: [...document.querySelectorAll('#p1 .row.gap > span:last-child')] \
                 .map(e => e.getBoundingClientRect()) \
                 .map(b => Math.abs(b.left - left) <= 1 && b.right <= right + 1) }; })()";
@@ -800,7 +918,7 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
             what,
             "(p => p?.x + p?.w === +document.documentElement.style.getPropertyValue('--cols') \
                && !acts.length && document.querySelector('#p1 .inl .card') \
-               && document.querySelector('#p1 .blk.cur') && document.querySelector('#p1 .blk.hl') \
+               && document.querySelector('#p1 .marks .mk.cur') && document.querySelector('#p1 .blk.hl') \
              )(layout.panes.find(p => p.id === 1))",
         );
         c.eval(measure).expect("the text column's measures")
@@ -828,7 +946,7 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
                 &json!(true),
                 &json!([true, true])
             ),
-            "the card and the removed-lines rows start and end with the text, the bands cover it: {m}"
+            "the card, the cursor and the removed-lines rows start and end with the text, the highlight covers it: {m}"
         );
     }
     assert_eq!(c.errors(), json!([]));
@@ -1154,7 +1272,7 @@ fn a_reconnect_begins_the_draft_again() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1197,7 +1315,7 @@ fn a_failed_reconnect_closes_the_draft() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1227,7 +1345,7 @@ fn c_then_shift_s_submits_an_inline_review() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1284,7 +1402,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1372,7 +1490,8 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
-
+    let point = |r: &mut Rig| point_at(r, &c, "p", 1);
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Comment", true);
     assert_eq!(
@@ -1392,6 +1511,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         "the narrow layout",
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Comment", false);
     c.press(ESCAPE);
@@ -1400,6 +1520,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(&mut r, "the wide layout", AT_COLS);
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Reply", true);
     c.type_text("Mine");
@@ -1693,7 +1814,7 @@ fn a_stale_layout_leaves_the_closed_pane_selector_closed() -> Result<()> {
         return document.getElementById('popup').hidden;
     })()";
     assert_eq!(c.eval(js), Ok(json!(true)));
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1714,7 +1835,7 @@ fn a_stale_layout_leaves_the_cancelled_draft_closed() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -1936,7 +2057,7 @@ fn the_hint_line_keeps_the_modes_keystrokes_under_the_help() -> Result<()> {
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
     let pane = c.eval(HINT).unwrap();
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",
@@ -2938,7 +3059,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         "document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')",
     );
 
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box, with quiet submit",
@@ -2957,7 +3078,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         ),
     );
 
-    c.press(C);
+    comment_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "the comment's box",

@@ -58,7 +58,7 @@ if (window === top) {
   // A hash-routed app's route, such as `#/settings`, is a page of its own.
   const here = () => /^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0];
   const vv = visualViewport;
-  let state = null, apply = null, lastCursor, lastHl, lastLost = null, timer = 0, rect;
+  let state = null, apply = null, lastLine, lastHl, lastLost = null, timer = 0, rect;
   // The lines of the threads whose element this document has shown.
   const seen = new Set();
   // Draws the threads on this page; returns the lines of those whose element is not on the page.
@@ -76,9 +76,12 @@ if (window === top) {
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
-    if (state.cursor?.line !== lastCursor) c?.scrollIntoView({ block: "nearest" });
-    if (state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
-    lastCursor = state.cursor?.line;
+    const again = state.jump === "highlight", jump = !again && state.jump;
+    if (c && (jump || state.line !== lastLine)) lauraShow(c, jump);
+    // Once: a page that changes draws the same state again.
+    state.jump = null;
+    if (again || state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
+    lastLine = state.line;
     lastHl = state.highlight?.line;
     return lost;
   };
@@ -154,13 +157,14 @@ if (window === top) {
       const a = box(s.anchor);
       if (String(a) !== rect) reply({ rect: a });
       rect = String(a);
-      // The hovered element's tag, and the cursor's element's tag when no hover covers it.
-      const tag = el => cut(selectorOf(el), 40);
-      const cur = box(s.cur), h = box(hov);
+      // The hovered element's tag, else outside comment mode the cursor's element's tag: none for an element
+      // that is scrolled out of its own box.
+      const tag = el => (lauraInView(el) ? cut(selectorOf(el), 40) : null);
+      const cur = box(s.cur), h = s.comment ? box(hov) : null;
       const m = {
         th: s.threads.flatMap(([el, t]) => (b => (b ? [[t.line, ...b]] : []))(box(el))),
         hl: box(s.hl),
-        cur: cur && [cur, s.comment || s.cur === hov ? null : tag(s.cur)],
+        cur: cur && [cur, s.comment ? null : tag(s.cur)],
         hov: h && [h, tag(hov)],
       };
       const k = JSON.stringify(m);
@@ -168,10 +172,10 @@ if (window === top) {
       sent = k;
     });
     // In comment mode, the web app sends the pointer's moves and no press; a hover outlines the
-    // element under the pointer.
-    const hover = el => ((hov = el), sync());
-    addEventListener("mouseover", e => s?.comment && hover(real(e.target?.closest?.("body *") ?? null)), true);
-    addEventListener("mouseout", e => s?.comment && !e.relatedTarget && hover(null), true);
+    // element under the pointer. The page can get the last move before it gets comment mode.
+    const hover = el => ((hov = el), s?.comment && sync());
+    addEventListener("mouseover", e => hover(real(e.target?.closest?.("body *") ?? null)), true);
+    addEventListener("mouseout", e => !e.relatedTarget && hover(null), true);
     addEventListener("scroll", sync, true);
     addEventListener("resize", sync);
     // The page moves its elements without a scroll: a script's DOM change, an image that loads, a
@@ -183,7 +187,6 @@ if (window === top) {
     addEventListener("pageshow", e => e.persisted && ((sent = rect = ""), sync()));
     return state => {
       s = state;
-      if (!s.comment) hov = null;
       sync();
     };
   };

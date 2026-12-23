@@ -74,19 +74,23 @@ The shell's own bell also marks the workspace, for example when bash rings the b
 
 ## Review a file
 
-1. Hover a line and click **+**, or move the cursor to the line and press `c`.
+1. Point at a line and press `c`.
 2. Type the comment, then press `Enter`. Comment on as many lines as you like.
 3. Click **Submit review** or press `Shift+S`, type the review body, then press `Enter`. Laura submits the inline review into the chat.
 
 When the agent edits the file while you review it, Laura freezes the pane, so your comments stay on their lines. Submit the inline review, or click **Refresh** (`Ctrl+R`) to discard it and reload the file. See [Threads and inline reviews](navigation.md#threads-and-inline-reviews).
 
-## Comment on an HTML page
+## Comment mode
 
-1. Click the comment-mode button in the pane header. Laura outlines the element under the pointer.
-2. Click the element, type the comment, then press `Enter`. The page's own click handlers don't run.
+In comment mode, you comment with a click, in a file pane, on an HTML page or in a browser pane.
+
+1. Click the comment-mode button in the pane header. You can also press `c` while the pointer is on no line, no element and no thread. In a browser pane, `c` turns on comment mode only while the pointer is off the page. Laura outlines the line or the element under the pointer.
+2. Click the line or the element, type the comment, then press `Enter`. A click on a link opens no file, and a page's own click handlers don't run.
 3. Click **Done** or press `Esc` to turn off comment mode.
 
-`Esc` turns off comment mode from any pane except the shell and an editor pane's editor view, where `Esc` goes to the program in the pane. Laura quotes the element's start tag in the inline review. See [HTML files](navigation.md#html-files).
+`Esc` turns off comment mode from any pane except the shell and an editor pane's editor view, where `Esc` goes to the program in the pane. The diff view has no comment mode: Laura turns off comment mode when the pane shows the diff view.
+
+On an HTML page, Laura quotes the element's start tag in the inline review. See [HTML files](navigation.md#html-files).
 
 ## Show a web app in a browser pane
 
@@ -118,7 +122,7 @@ When the page doesn't load, Laura shows a notice with the error, such as `⚠ Th
 
 ### Comment on a browser pane
 
-1. Point at an element and press `c`, or turn on comment mode and click the element.
+1. Point at an element and press `c`, or turn on [comment mode](#comment-mode) and click the element.
 2. Type the comment, then press `Enter`.
 3. Press `Shift+S` to submit the inline review.
 

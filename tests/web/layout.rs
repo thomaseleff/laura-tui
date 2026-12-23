@@ -414,7 +414,11 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
     let strings = rig.until(&mut ws, "strings", |f| f.is("strings")).json();
     let group = strings["help"]
         .as_array()
-        .and_then(|gs| gs.iter().find(|g| g[0] == "Comment mode on an HTML page"))
+        .and_then(|gs| {
+            gs.iter().find(|g| {
+                g[0] == "Comment mode in a file pane, on an HTML page or in a browser pane"
+            })
+        })
         .expect("a comment mode group");
     assert!(
         group[1]
@@ -422,7 +426,44 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
             .is_some_and(|keys| keys.iter().any(|k| k[0] == "Esc"))
     );
     let layout = rig.until(&mut ws, "layout", |f| f.is("layout")).json();
-    assert!(pairs(&layout["hints"]["comment_mode"]).contains("Esc leave comment mode"));
+    for (hint, click) in [
+        ("comment_mode", "Click an element to comment"),
+        ("line_comment_mode", "Click a line to comment"),
+    ] {
+        let hint = pairs(&layout["hints"][hint]);
+        assert!(hint.contains(click), "{hint}");
+        assert!(hint.contains("Esc leave comment mode"), "{hint}");
+    }
+    Ok(())
+}
+
+/// #406: in the web app the arrows scroll a file pane, and `c` takes the pointer's line. The TUI's
+/// arrows move its cursor.
+#[test]
+fn a_file_panes_keystrokes_differ_by_front_end() -> Result<()> {
+    let keys = |web| {
+        let group = laura::view::help(web).swap_remove(1);
+        assert_eq!(group.0, "In a focused file pane");
+        group.1
+    };
+    assert!(keys(true).contains(&("↑ ↓", "Scroll the pane")));
+    assert!(keys(true).contains(&(
+        "c",
+        "Comment on the line or element under the pointer, or turn on comment mode"
+    )));
+    assert!(keys(false).contains(&("↑ ↓", "Move the cursor")));
+    assert!(keys(false).contains(&("c", "Comment on the cursor")));
+
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    layout_when(&mut rig, &mut ws, "the file pane's hint", |l| {
+        l["focus"] == 1 && pairs(&l["hints"]["pane"]).contains("↑ ↓ scroll")
+    });
+    rig.tab.web = false;
+    let tui = laura::view::hint(&rig.tab, laura::view::Hint::Pane);
+    assert_eq!(tui[0], ("↑ ↓", "move".to_string()));
     Ok(())
 }
 

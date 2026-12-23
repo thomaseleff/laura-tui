@@ -2,12 +2,13 @@
 // focused pane, the keystrokes for a browser pane's page, and the window's paste, copy and resize.
 
 import { $, act, drawerMinimized, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
+import { tooSmall } from "./head.js";
 import { fitShell, report } from "./term.js";
-import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
+import { focusPane, followFocus, pointedAt, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
-import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
-import { frameOf, setCommentMode } from "./pages.js";
+import { begin, closeDraft, confirmDraft, draftBox, paintPops, paintThreads, units } from "./review.js";
+import { frameOf, lineAt, setCommentMode } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
 import { closeMenu, go, leaving } from "./workspaces.js";
 import { ended } from "./main.js";
@@ -27,18 +28,32 @@ const browserKey = (pane, kind, e) => ({
 });
 
 const FILE_KEYS = {
-  ArrowUp: p => ({ act: "move_cursor", pane: p, delta: -1 }),
-  ArrowDown: p => ({ act: "move_cursor", pane: p, delta: 1 }),
   ArrowLeft: p => ({ act: "scroll_h", pane: p, delta: -1 }),
   ArrowRight: p => ({ act: "scroll_h", pane: p, delta: 1 }),
   d: p => ({ act: "toggle_diff", pane: p }),
   p: p => ({ act: "toggle_pause", pane: p }),
   r: p => ({ act: "toggle_thread", pane: p }),
-  n: p => ({ act: "jump_thread", pane: p, next: true }),
-  N: p => ({ act: "jump_thread", pane: p, next: false }),
+  n: p => jump(p, true),
+  N: p => jump(p, false),
   x: p => ({ act: "close", pane: p }),
   h: p => ({ act: "clear_highlight", pane: p }),
 };
+
+// `n` and `N`.
+function jump(pane, next) {
+  const el = $("p" + pane);
+  ui.found = pane;
+  // The card that comment mode hid shows again, also when the cursor is on its thread already.
+  if (el.shut) (el.shut = null), paintThreads(pane);
+  return { act: "jump_thread", pane, next };
+}
+
+// The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it. Chrome can send
+// the move into a page here too, on the page's frame. A page can miss the move out of it.
+addEventListener("pointermove", e => {
+  ui.found = null;
+  if (e.target.tagName !== "IFRAME") ui.page = null;
+}, true);
 
 // Ends a keystroke that Laura takes: the page and its other listeners don't see it.
 function take(e) {
@@ -200,38 +215,49 @@ function browserPaneKey(e, ctrl, k, id) {
   if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
-  // `c` comments on the element under the pointer; off the page, it turns on comment mode.
-  // Before `laura ready`, the pick returns the notice that asks for it.
-  if (bare && e.key === "c") {
-    take(e);
-    // On a pin, `c` comments in the pin's thread.
-    if (el.pinAt) return act({ act: "set_cursor", pane: id, line: el.pinAt }), begin(id, "comment");
-    if (!el.at && layout.agent) return setCommentMode(id);
-    const { x, y } = el.at ?? { x: -1, y: -1 };
-    return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
-  }
+  if (bare && e.key === "c") return take(e), commentKey(id);
   if (bare && e.key === "S") return take(e), begin(id, "review");
   if (bare && e.key === "Escape") return take(e), focusPane(0);
   if (bare && ["x", "n", "N", "r", "h"].includes(e.key)) return take(e), act(FILE_KEYS[e.key](id));
 }
 
+// What the pointer is on, for `c`: the line of a card's or a pin's thread, a browser pane's point, or
+// the line of a page's element or a file. `null` on none of these.
+function placeAt(id) {
+  const el = $("p" + id), fr = frameOf(id);
+  const th = el.querySelector(".card[data-th]:hover")?.dataset.th ?? el.querySelector(".mk-pin:hover")?.dataset.line;
+  if (th) return { line: +th };
+  if (pane(id).kind === "browser") return pointedAt(el);
+  // A page that opens under a still pointer reports no move, and Chrome can keep the frame's `:hover`
+  // off after the pointer comes back, so either one counts.
+  const inPage = fr && (ui.page === fr || fr.matches(":hover"));
+  const line = fr ? inPage && fr.at : lineAt(el)?.dataset.line;
+  return line ? { line: +line } : null;
+}
+
+// `c`: Laura answers the thread that `n` or `N` found, else comments on what the pointer is on, else
+// comment mode turns on (`begin`).
+function commentKey(id) {
+  if (tooSmall($("p" + id))) return;
+  const at = placeAt(id), found = ui.found === id;
+  // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
+  if (!at && !found && layout.agent && !pane(id).diff) return setCommentMode(id);
+  begin(id, "comment", { act: at && "x" in at ? "browser_pick" : "comment_at", pane: id, found, ...at });
+}
+
 function filePaneKey(e, ctrl, k, id) {
-  if (ctrl && k === "r") {
-    take(e);
-    return act({ act: "refresh", pane: id });
-  }
+  if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
   if (bare && e.key === "Escape") return take(e), focusPane(0);
-  if (bare && (e.key === "c" || e.key === "S")) {
-    take(e);
-    // A page with no element at the cursor has nothing to comment on: pick one.
-    const fr = frameOf(id);
-    if (e.key === "c" && layout.agent && fr && !fr.rect) return setCommentMode(id);
-    return begin(id, e.key === "c" ? "comment" : "review");
-  }
-  // The arrows don't move the cursor in a page, which has no rows.
+  if (bare && e.key === "c") return take(e), commentKey(id);
+  if (bare && e.key === "S") return take(e), begin(id, "review");
+  // A page has no rows for the arrows to scroll.
   if (e.key.startsWith("Arrow") && frameOf(id)) return;
+  if (bare && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    take(e);
+    return $("p" + id).querySelector(".rows").scrollBy({ top: e.key === "ArrowDown" ? 48 : -48, behavior: e.repeat ? "instant" : "smooth" });
+  }
   const make = bare && FILE_KEYS[e.key];
   if (make) {
     take(e);
@@ -275,8 +301,8 @@ addEventListener("paste", e => {
 });
 
 // Selecting copies on release, as in the TUI. A file pane copies its text without the gutter,
-// joining the wrapped rows of one line with a space, as `mouse::extract_panel` does. A selection in
-// a thread or popover copies as shown.
+// joining the wrapped rows of one line with a space, as `mouse::extract_panel` does, and with a blank
+// line above a `data-sp` block. A selection in a thread or popover copies as shown.
 addEventListener("mouseup", e => {
   const el = e.target.closest?.(".pane");
   if (!el) return;
@@ -301,7 +327,7 @@ addEventListener("mouseup", e => {
       const frag = r.cloneContents();
       frag.querySelectorAll(".g").forEach(g => g.remove());
       frag.querySelectorAll("td + td, th + th").forEach(c => c.prepend("\t"));
-      if (prev !== null) out += row.dataset.row === prev ? " " : "\n";
+      if (prev !== null) out += row.dataset.row === prev ? " " : "sp" in row.dataset ? "\n\n" : "\n";
       // ponytail: strips push_html's leading newline, and with it a code block's leading blank lines
       out += frag.textContent.replace(/^\n+/, "").trimEnd();
       prev = row.dataset.row;
