@@ -308,6 +308,15 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
              <p id=short style='height:40px; margin:0'>Short</p>
              <div style=height:2000px></div></main>",
         ),
+        // `body` scrolls by itself, not the window.
+        "/body" => (
+            0,
+            "Body",
+            "<style>html { overflow: hidden } body { margin: 0; height: 300px; overflow: auto }</style>
+             <body id=box><div style=height:380px></div>
+             <p id=short style='height:40px; margin:0'>Short</p>
+             <div style=height:2000px></div>",
+        ),
         "/rows" => (
             0,
             "Rows",

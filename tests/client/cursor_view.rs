@@ -824,17 +824,33 @@ fn a_page_shows_the_cursors_element_in_a_box() -> Result<()> {
         in_page(&mut r, &c, "the space above it", &scroll("tall")),
         json!([0, 0])
     );
-    // Below the box's end, and inside the window.
-    r.drive(&["comment", "6", "a thread", "--pane", "1"]);
-    c.focus(&mut r, 1);
-    c.press(N);
-    in_page(
-        &mut r,
-        &c,
-        "the thread's element in the middle of the box",
-        "(b => Math.abs((b.top + b.bottom) / 2 - 150) <= 1)(document.getElementById('short').getBoundingClientRect())",
+    // `body` scrolls by itself, not the window.
+    let body = html("body", "auto", 350, "height: 40px")
+        .replace("<style>", "<style>html { overflow: hidden } ")
+        .replace("<div id='box'>", "<body id='box'>")
+        .replace("</div></div>", "</div>");
+    change_page(&mut r, &c, dir.path(), &tall, &body)?;
+    assert_eq!(
+        in_page(&mut r, &c, "an element below `body`", &scroll("body")),
+        json!([90, 0])
     );
-    assert_eq!(c.errors(), json!([]));
+    // `#short` is below the box's end, and inside the window.
+    let n = |r: &mut Rig, c: &Client| {
+        r.drive(&["comment", "6", "a thread", "--pane", "1"]);
+        c.focus(r, 1);
+        c.press(N);
+        in_page(
+            r,
+            c,
+            "the thread's element in the middle of the box",
+            "(b => Math.abs((b.top + b.bottom) / 2 - 150) <= 1)(document.getElementById('short').getBoundingClientRect())",
+        );
+        assert_eq!(c.errors(), json!([]));
+    };
+    n(&mut r, &c);
+    drop((r, c, dir));
+    let (mut r, c, _dir) = with_page(&path, &tall)?;
+    n(&mut r, &c);
     Ok(())
 }
 
@@ -875,6 +891,17 @@ fn a_browser_pane_shows_the_threads_element_in_a_box() -> Result<()> {
         "layout.draft && (b => b[2] - b[0] > 300)(document.getElementById('p1').marks.cur[0])",
     );
     assert_eq!(c.eval(thread).unwrap(), before);
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/body")?;
+    r.drive(&["comment", "#short", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the thread's element in the middle of `body`",
+        "(m => m?.cur && Math.abs((m.cur[0][0] + m.cur[0][2]) / 2 - 150) <= 1)(document.getElementById('p1').marks)",
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

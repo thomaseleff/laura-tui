@@ -951,24 +951,43 @@ fn a_tag_goes_with_its_element_in_a_box() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    // `#short` is 80 px below its box's end.
+    // Each `#short` is on line 4, below its box's end and in the window.
     const TO_TOP: &str = "(document.getElementById('box').scrollTop = 0) === 0";
-    let html = format!("<!doctype html>\n{}\n", browser_rig::route("/box").2);
-    let (mut r, c, _dir) = with_page(&path, &html)?;
     const TAG: &str = "[...document.documentElement.children].some(e => e.localName === 'div' && e.style.zIndex === '2147483647' \
          && e.style.display === 'block' && e.textContent.startsWith('L4 '))";
-    r.drive(&["comment", "4", "a thread", "--pane", "1"]);
-    c.press(N);
-    in_page(&mut r, &c, "the tag", TAG);
-    in_page(&mut r, &c, "a scroll", TO_TOP);
-    in_page(
-        &mut r,
-        &c,
-        "no tag",
-        &format!("document.querySelector('#short[data-laura-cur]') && !{TAG}"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    drop((r, c));
+    const MAIN: &str = "<main id=box style='height:300px; overflow:auto";
+    const SPACE: &str = "<div style=height:380px></div>";
+    const SHORT: &str = "<p id=short style='height:40px; margin:0";
+    const END: &str = "\n<div style=height:2000px></div>";
+    let pages = [
+        browser_rig::route("/box").2.to_string(),
+        browser_rig::route("/body").2.to_string(),
+        // A `transform` makes a static box the one that holds an `absolute` element.
+        format!(
+            "{MAIN}; transform:translateX(0)'>\n\n{SHORT}; position:absolute; top:380px'>Short</p>{END}"
+        ),
+        // CSS cuts nothing off at a parent with no box of its own, or at an inline one.
+        format!(
+            "{MAIN}'>{SPACE}\n<div style='display:contents; overflow:hidden'>\n{SHORT}'>Short</p></div>{END}"
+        ),
+        format!(
+            "{MAIN}'>{SPACE}\n<span style='position:relative; overflow:hidden'>x\n{SHORT}; position:absolute; top:40px'>Short</p></span>{END}"
+        ),
+    ];
+    for html in pages {
+        let (mut r, c, _dir) = with_page(&path, &format!("<!doctype html>\n{html}\n"))?;
+        r.drive(&["comment", "4", "a thread", "--pane", "1"]);
+        c.press(N);
+        in_page(&mut r, &c, &format!("the tag: {html}"), TAG);
+        in_page(&mut r, &c, "a scroll", TO_TOP);
+        in_page(
+            &mut r,
+            &c,
+            &format!("no tag: {html}"),
+            &format!("document.querySelector('#short[data-laura-cur]') && !{TAG}"),
+        );
+        assert_eq!(c.errors(), json!([]));
+    }
 
     let (mut r, c) = with_url(&path, "/box")?;
     let tag = tag(".view .marks");

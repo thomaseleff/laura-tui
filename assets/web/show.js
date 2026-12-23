@@ -1,15 +1,23 @@
 // Whether and how a page scrolls to an element of Laura's: shared by an HTML file pane's page (page.js,
 // draw.js) and a browser pane's page (browser.js). Laura includes this file before theirs.
 
-// What cuts off `el`: the window, and each box that scrolls or hides its overflow. A `fixed` element
-// is in no box, and an `absolute` element is in none that its containing block is outside of.
+// What cuts off `el`: the window, and each box that scrolls or hides its overflow.
+// - The overflow of `body` is the window's, unless `html` has its own.
+// - A static box doesn't cut off an `absolute` element, unless it is the element's `offsetParent`, such as a
+//   box with a `transform`. A static `body` is the `offsetParent` of an element that no box holds.
+// - No box cuts off a `fixed` element.
+// shortcut: a `fixed` element in a box with a `transform`, a `clip-path` and the boxes outside a shadow root
+// are left out; add them if a user's page needs them.
 const lauraBoxes = el => {
-  const boxes = [new DOMRect(0, 0, innerWidth, innerHeight)];
-  for (let b = el, position; b && b !== document.body; b = b.parentElement) {
-    const s = getComputedStyle(b), free = position === "absolute" && s.position === "static";
-    if (b !== el && !free && s.overflow !== "visible") boxes.push(b.getBoundingClientRect());
-    if (s.position === "fixed") break;
-    if (s.position !== "static") position = s.position;
+  const boxes = [new DOMRect(0, 0, innerWidth, innerHeight)], { body, documentElement: html } = document;
+  const end = getComputedStyle(html).overflow === "visible" ? body : html;
+  for (let b = el, abs = null; b && b !== end; b = b.parentElement) {
+    const { position, overflow, display } = getComputedStyle(b);
+    const free = abs && position === "static" && (b === body || abs.offsetParent !== b);
+    const cuts = overflow !== "visible" && display !== "inline" && display !== "contents";
+    if (b !== el && !free && cuts) boxes.push(b.getBoundingClientRect());
+    if (position === "fixed") break;
+    if (!free) abs = position === "absolute" ? b : null;
   }
   return boxes;
 };
