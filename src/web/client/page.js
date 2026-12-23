@@ -82,6 +82,18 @@
   HTMLFormElement.prototype.submit = function () { if (dialog(this)) submit.call(this); };
   // Gives the keystrokes back to the workspace after a click in a text field.
   addEventListener("keydown", e => e.isTrusted && e.key === "Escape" && post({ laura: "esc" }), true);
+  // The line of the element under the pointer, or of the pin's thread, which `c` comments on. A scroll
+  // under a still pointer changes it with no `pointermove`, so only a move ends what `n` found.
+  let over = null;
+  const point = (e, moved) => {
+    const t = e.target instanceof Element ? e.target : e.target.parentElement;
+    const line = t?.closest("[data-laura-pin] > [data-line]")?.dataset.line ?? pick(t)?.dataset.lauraLine;
+    over = line ? +line : null;
+    post({ laura: "at", line: over, moved });
+  };
+  addEventListener("pointermove", e => point(e, true), true);
+  addEventListener("mouseover", e => point(e, false), true);
+  addEventListener("mouseout", e => e.relatedTarget || post({ laura: "at", line: (over = null) }), true);
   let last, lastHl;
   addEventListener("message", e => {
     if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
@@ -114,8 +126,8 @@
     // when Laura outlines it (`Panel::outlined`).
     const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
     // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
-    // was too small to show.
-    if (anchor && (e.data.again || (e.data.line !== last && (cursor != null || e.data.jump)))) {
+    // was too small to show. The element under the pointer is in view.
+    if (anchor && (e.data.again || (![last, over].includes(e.data.line) && (cursor != null || e.data.jump)))) {
       // A jump centers an element off screen, or puts its top at the top when it's taller than
       // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
       const r = anchor.getBoundingClientRect();

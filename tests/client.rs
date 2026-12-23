@@ -92,6 +92,18 @@ fn on_page(r: &mut Rig, c: &Client, sel: &str) -> (f64, f64) {
     (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
 }
 
+/// The pointer on the element that `sel` finds in the HTML page of pane 1, which starts on `line`.
+#[track_caller]
+fn point_at(r: &mut Rig, c: &Client, sel: &str, line: u32) {
+    let (x, y) = on_page(r, c, sel);
+    c.hover(x, y);
+    c.until(
+        r,
+        "the line under the pointer",
+        &format!("document.querySelector('#p1 iframe').at === {line}"),
+    );
+}
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
@@ -1478,10 +1490,8 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
-    // The page reports the cursor's element after Laura's focus; before that, `c` turns on comment mode.
-    let element = "document.querySelector('#p1 iframe').rect";
-    c.until(&mut r, "the cursor's element", element);
-
+    let point = |r: &mut Rig| point_at(r, &c, "p", 1);
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Comment", true);
     assert_eq!(
@@ -1501,6 +1511,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         "the narrow layout",
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Comment", false);
     c.press(ESCAPE);
@@ -1509,6 +1520,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(&mut r, "the wide layout", AT_COLS);
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
+    point(&mut r);
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Reply", true);
     c.type_text("Mine");

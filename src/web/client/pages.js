@@ -73,8 +73,9 @@ export function lineAt(el) {
 }
 
 // The outlines over a file pane's rows, as on a page: the cursor's line while the pane has the
-// focus and Laura outlines it (`Panel::outlined`), and in comment mode the line under the pointer. It reuses the layer's elements: a new one
-// makes Chrome compute the styles of every row again, at each scroll (the `:has()` rules in style.css).
+// focus and Laura outlines it (`Panel::outlined`), and in comment mode the line under the pointer. It
+// reuses the layer's elements: a new one makes Chrome compute the styles of every row again, at each
+// scroll (the `:has()` rules in style.css).
 export function paintLines(id) {
   const el = $("p" + id), layer = el?.querySelector(":scope > .marks"), rows = el?.querySelector(".rows");
   if (!layer) return;
@@ -195,6 +196,7 @@ export function onPage(m) {
     // The URL's query changes only with the content; its path changes with `open --panel`.
     if (f.getAttribute("src")?.split("?")[0] === m.page.split("?")[0]) reloaded(m.id);
     f.src = m.page;
+    f.at = null;
   }
   // Target "*": the frame's origin is opaque, and line numbers aren't secret.
   const threads = m.threads.map(t => ({ line: t.line, n: t.notes.length, who: pinWho(t) }));
@@ -253,8 +255,8 @@ export function place(id) {
   rows.style.setProperty("--fy", f.offsetTop + y + "px");
 }
 
-// A page's click, link, Esc or cursor element's rect. Only from a frame Laura made; the page's own
-// script can post these too, which only does what a click on the page could.
+// A page's click, link, Esc, cursor element's rect or line under the pointer. Only from a frame Laura
+// made; the page's own script can post these too, which only does what a click on the page could.
 addEventListener("message", e => {
   const f = [...root.querySelectorAll(".pane iframe")].find(f => f.contentWindow === e.source);
   const m = e.data;
@@ -266,6 +268,12 @@ addEventListener("message", e => {
     const r = [m.top, m.left, m.bottom, m.right];
     f.rect = r.every(Number.isFinite) ? r : null;
     return place(id);
+  }
+  // The line under the pointer, for `c` (`commentKey`). It opens no box, so a page's script can't.
+  if (m.laura === "at") {
+    f.at = Number.isInteger(m.line) ? m.line : null;
+    if (m.moved === true) ui.found = null;
+    return;
   }
   if (m.laura === "line" || m.laura === "esc") foldSay();
   if (draft()) return followFocus(true);

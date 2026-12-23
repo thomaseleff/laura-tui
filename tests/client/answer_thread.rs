@@ -1,5 +1,5 @@
 use super::cursor_view::{in_view, line_in_view, lines, scroll_to};
-use super::line_marks::with_file;
+use super::line_marks::{with_file, with_page};
 use super::*;
 
 /// The middle of the element that `sel` finds.
@@ -155,6 +155,103 @@ fn n_with_no_thread_leaves_c_on_the_pointer() -> Result<()> {
     hover_line(&mut r, &c, 2);
     c.press(N);
     c_opens_the_box_on(&mut r, &c, 2);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: an HTML page's `c` follows the same order: the found thread, the pin or the element under the
+/// pointer, else comment mode. No click comes first.
+#[test]
+fn c_comments_under_the_pointer_on_a_page() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>two</p>\n<p>three</p>\n<p id=four>four</p>\n",
+    )?;
+    const ON: &str = "document.getElementById('p1').classList.contains('comment-mode')";
+    point_at(&mut r, &c, "p + p", 3);
+    c_opens_the_box_on(&mut r, &c, 3);
+    let (x, y) = on_page(&mut r, &c, "p");
+    c.hover(x, y);
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "the click",
+        "!acts.length && document.getElementById('p1').line === 2",
+    );
+    c_opens_the_box_on(&mut r, &c, 2);
+
+    r.drive(&["comment", "4", "a thread", "--pane", "1"]);
+    point_at(&mut r, &c, "[data-laura-pin] > [data-line]", 4);
+    c_opens_the_box_on(&mut r, &c, 4);
+
+    // `n` finds the thread, until the pointer moves, also inside the same element.
+    let (x, y) = on_page(&mut r, &c, "p + p");
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "L3 under the pointer",
+        "document.querySelector('#p1 iframe').at === 3",
+    );
+    c.press(N);
+    c_opens_the_box_on(&mut r, &c, 4);
+    c.press(N);
+    c.until(&mut r, "the thread", "!acts.length && ui.found === 1");
+    c.hover(x + 2.0, y);
+    c.until(&mut r, "the move", "ui.found === null");
+    c_opens_the_box_on(&mut r, &c, 3);
+
+    c.hover(2.0, 2.0);
+    c.until(
+        &mut r,
+        "the pointer off the page",
+        "document.querySelector('#p1 iframe').at === null",
+    );
+    c.press(C);
+    c.until(&mut r, "comment mode", &format!("{ON} && !layout.draft"));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The element under the pointer is in view, so `c` on it doesn't scroll the page.
+#[test]
+fn c_on_a_page_keeps_its_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<div style='height: 600px'></div>\n<p style='height: 5000px'>Tall</p>\n",
+    )?;
+    in_page(
+        &mut r,
+        &c,
+        "a scroll",
+        "(scrollTo(0, 400), scrollY === 400)",
+    );
+    // The element's top is in view, and its bottom isn't.
+    let o = c
+        .eval("(b => [b.x, b.y])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+        .unwrap();
+    c.hover(
+        o[0].as_f64().unwrap() + 30.0,
+        o[1].as_f64().unwrap() + 300.0,
+    );
+    c.until(
+        &mut r,
+        "L3 under the pointer",
+        "document.querySelector('#p1 iframe').at === 3",
+    );
+    c.press(C);
+    in_page(
+        &mut r,
+        &c,
+        "the outline",
+        "document.querySelector('p[data-laura-cur]')",
+    );
+    assert_eq!(in_page(&mut r, &c, "the scroll", "scrollY"), 400);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

@@ -235,16 +235,16 @@ function answerThread(id) {
   return !!card;
 }
 
-// `c` on a file pane: a thread's answer, a comment on the line under the pointer, or comment mode with
-// no line there. On a page, the cursor's element, or comment mode with no element there.
+// `c` on a file pane or an HTML page: a thread's answer, a comment on the line or element under the
+// pointer, or comment mode with neither there.
 function commentKey(id) {
   const el = $("p" + id), fr = frameOf(id);
-  if (!fr && tooSmall(el)) return;
+  if (tooSmall(el)) return;
   // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
-  if (!layout.agent || fr?.rect || pane(id).diff) return begin(id, "comment");
+  if (!layout.agent || pane(id).diff) return begin(id, "comment");
   if (answerThread(id)) return;
-  const t = !fr && lineAt(el);
-  if (t) beginAt(id, +t.dataset.line);
+  const line = fr ? fr.at : lineAt(el)?.dataset.line;
+  if (line) beginAt(id, +line);
   else setCommentMode(id);
 }
 

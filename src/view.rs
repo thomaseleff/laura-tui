@@ -414,7 +414,7 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             ("Esc", "close"),
         ],
         Hint::Page => [
-            vec![("", "Click an element")],
+            vec![("", "Point at an element")],
             when(tab.agent || tab.web, vec![("c", "comment")]),
             vec![("n N", "threads")],
             when(tab.agent || tab.web, vec![("Shift+S", "submit")]),
@@ -640,7 +640,7 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 if web {
                     (
                         "c",
-                        "Comment on the line under the pointer or a page's selected element, or turn on comment mode",
+                        "Comment on the line or element under the pointer, or turn on comment mode",
                     )
                 } else {
                     ("c", "Comment on the cursor")

@@ -81,7 +81,7 @@ fn an_html_pane_shows_its_page() -> Result<()> {
     let hint = |arrows: bool| {
         move |f: &Frame| {
             matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1
-                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓" } else { "Click an element" }))
+                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓" } else { "Point at an element" }))
         }
     };
     rig.until(&mut ws, "hint without arrows", hint(false));

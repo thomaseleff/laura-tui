@@ -221,7 +221,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `↑` `↓` | — | Scrolls the pane. |
 | `n` `N` | — | Goes to the next or previous thread, and outlines its line or element. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line and no thread, turns on [comment mode](workspace.md#comment-mode). On an HTML page, see [HTML files](#html-files). |
+| `c` | Comment mode | Comments on the line or the element under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line, no element and no thread, turns on [comment mode](workspace.md#comment-mode). |
 | `r` | **–** | Collapses or expands the outlined thread, or every thread when Laura outlines no thread. Laura brings the outlined thread into view when you expand it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
@@ -354,7 +354,6 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 - Laura loads the page's stylesheets, scripts, images and fonts by relative path from the page's folder or below it, outside hidden folders. Laura doesn't load a path that starts with `/`, such as `/style.css`.
 - The page can't show `alert()` dialogs or keep data in browser storage or cookies.
 - Laura shows a pin on each element with a thread. Click the pin to go to the thread.
-- Click an element, then press `c` to comment on the element. When the cursor is on no element, press `c` to turn on [comment mode](workspace.md#comment-mode).
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.

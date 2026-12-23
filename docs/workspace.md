@@ -84,7 +84,7 @@ When the agent edits the file while you review it, Laura freezes the pane, so yo
 
 In comment mode, you comment with a click, in a file pane, on an HTML page or in a browser pane.
 
-1. Click the comment-mode button in the pane header. In a file pane or a browser pane, you can also press `c` while the pointer is on no line, no element and no thread. For `c` on an HTML page, see [HTML files](navigation.md#html-files). Laura outlines the line or the element under the pointer.
+1. Click the comment-mode button in the pane header. You can also press `c` while the pointer is on no line, no element and no thread. Laura outlines the line or the element under the pointer.
 2. Click the line or the element, type the comment, then press `Enter`. A click on a link opens no file, and a page's own click handlers don't run.
 3. Click **Done** or press `Esc` to turn off comment mode.
 

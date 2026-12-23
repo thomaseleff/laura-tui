@@ -448,7 +448,7 @@ fn a_file_panes_keystrokes_differ_by_front_end() -> Result<()> {
     assert!(keys(true).contains(&("↑ ↓", "Scroll the pane")));
     assert!(keys(true).contains(&(
         "c",
-        "Comment on the line under the pointer or a page's selected element, or turn on comment mode"
+        "Comment on the line or element under the pointer, or turn on comment mode"
     )));
     assert!(keys(false).contains(&("↑ ↓", "Move the cursor")));
     assert!(keys(false).contains(&("c", "Comment on the cursor")));
