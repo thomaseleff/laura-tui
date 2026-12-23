@@ -222,7 +222,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `n` `N` | — | Moves the cursor to the next or previous thread. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line and no thread, turns on [comment mode](workspace.md#comment-mode). |
-| `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
+| `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. Laura brings the cursor's thread into view when the user expands it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
 | `d` | Diff | Shows or hides the inline diff view against git `HEAD`. When the cursor's line is then off screen, Laura puts the line in the middle of the pane. |

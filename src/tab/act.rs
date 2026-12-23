@@ -83,6 +83,9 @@ impl Tab {
                 }
                 if p.cursor_thread().is_some() {
                     p.toggle_collapsed(p.cursor);
+                    if p.cursor_thread().is_some_and(|t| !t.collapsed) {
+                        p.show_cursor();
+                    }
                 } else {
                     let any_open = p.threads.iter().any(|t| !t.collapsed);
                     p.set_all_collapsed(any_open);

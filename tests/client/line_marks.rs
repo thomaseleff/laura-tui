@@ -563,8 +563,7 @@ fn a_line_out_of_view_has_no_tag() -> Result<()> {
     };
     let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
     let (mut r, c, _dir) = with_file(&path, "a.txt", &text)?;
-    c.eval("act({ act: 'set_cursor', pane: 1, line: 60 })")
-        .unwrap();
+    cursor_view::cursor(&mut r, &c, 60);
     let shown = format!("!acts.length && {TAGS}.join() === 'L60'");
     c.until(&mut r, "L60", &shown);
     // `edge`: how far the line's top is below the top of the pane's rows, in px.

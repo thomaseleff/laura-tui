@@ -4,6 +4,7 @@ use super::*;
 
 const D: Keystroke = ("d", "KeyD", 68, 0, "d");
 const P: Keystroke = ("p", "KeyP", 80, 0, "p");
+const R: Keystroke = ("r", "KeyR", 82, 0, "r");
 const CTRL_L: Keystroke = ("l", "KeyL", 76, 2, "");
 
 pub(super) fn lines(name: &str) -> String {
@@ -31,10 +32,14 @@ pub(super) fn scroll_to(c: &Client, top: u32) {
     .unwrap();
 }
 
+/// The user scrolls to `line` and clicks it: the cursor moves, and the pane doesn't scroll by itself.
 #[track_caller]
-fn cursor(r: &mut Rig, c: &Client, line: u32) {
+pub(super) fn cursor(r: &mut Rig, c: &Client, line: u32) {
+    let row = format!("document.querySelector('#p1 .rows > [data-line=\"{line}\"]')");
+    c.until(r, "the line", &row);
     c.eval(&format!(
-        "act({{ act: 'set_cursor', pane: 1, line: {line} }})"
+        "{row}.scrollIntoView({{ block: 'center', behavior: 'instant' }}); \
+         act({{ act: 'set_cursor', pane: 1, line: {line} }})"
     ))
     .unwrap();
     c.until(
@@ -247,6 +252,186 @@ fn a_flip_to_the_file_view_shows_the_cursors_line() -> Result<()> {
         "L100 in the file view",
         &format!("{} && {}", kind("file"), line_in_view(100)),
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The first line in view in pane 1, which the user reads. A card that goes above it changes the
+/// scroll's offset, but not this line.
+fn top_line(c: &Client) -> Value {
+    c.eval(
+        "(v => +[...document.querySelectorAll('#p1 .rows > [data-line]')] \
+           .find(e => e.getBoundingClientRect().bottom > v.top + 1).dataset.line) \
+         (document.querySelector('#p1 .rows').getBoundingClientRect())",
+    )
+    .unwrap()
+}
+
+/// The final review of PR 413: a scroll away from the cursor's open thread stays when the pane loses
+/// and gets the focus, when the thread collapses, and when the user submits.
+#[test]
+fn a_pane_keeps_its_scroll_when_its_cursor_stays() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    r.drive(&["comment", "9", "a thread", "--pane", "1"]);
+    let on = "!acts.length && document.querySelector('#p1 .card.on')";
+    let off = "!acts.length && !document.querySelector('#p1 .card.on')";
+    c.press(N);
+    c.until(&mut r, "the thread", on);
+    scroll_to(&c, 1500);
+    let top = top_line(&c);
+    assert!(top.as_u64() > Some(20), "{top}");
+
+    c.press(ESCAPE);
+    c.until(&mut r, "the shell's focus", off);
+    assert_eq!(top_line(&c), top, "Esc");
+    c.eval("document.querySelector('#p1 .head [data-act=cm]').click()")
+        .unwrap();
+    c.until(&mut r, "the focus again", on);
+    assert_eq!(top_line(&c), top, "the comment-mode button");
+    c.press(ESCAPE); // comment mode off
+
+    let folded = "document.querySelector('#p1 .card.shut')";
+    c.press(R);
+    c.until(
+        &mut r,
+        "the collapsed thread",
+        &format!("!acts.length && {folded}"),
+    );
+    assert_eq!(top_line(&c), top, "a collapse");
+    c.press(R);
+    c.until(
+        &mut r,
+        "the expanded thread",
+        &format!("!acts.length && !{folded} && {}", line_in_view(9)),
+    );
+
+    scroll_to(&c, 1500);
+    let top = top_line(&c);
+    c.press(SHIFT_S);
+    c.until(
+        &mut r,
+        "the review body",
+        "!acts.length && layout.draft?.kind === 'review' && document.activeElement?.matches('textarea')",
+    );
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the submit",
+        "!acts.length && !layout.draft && !document.querySelector('#p1 .card')",
+    );
+    assert_eq!(top_line(&c), top, "a submit");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+#[test]
+fn a_reload_that_adds_lines_above_keeps_the_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let text: String = (1..=200).map(|n| format!("line {n}\n\n")).collect();
+    let (mut r, c, dir) = with_file(&path, "a.md", &text)?;
+    cursor(&mut r, &c, 21);
+    scroll_to(&c, 3000);
+    std::fs::write(
+        dir.path().join("a.md"),
+        format!("added\nabove\nthe cursor\n\n{text}"),
+    )?;
+    c.until(
+        &mut r,
+        "the reload",
+        "document.querySelector('#p1 .rows').textContent.includes('above')",
+    );
+    let top = top_line(&c);
+    assert!(top.as_u64() > Some(60), "{top}");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// `r` on a line at the bottom edge shows the card that it expands.
+#[test]
+fn r_shows_the_thread_it_expands() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
+    let card = ".card[data-th=\"100\"]";
+    let folded = "document.querySelector('#p1 .card.shut')";
+    c.press(N);
+    c.until(
+        &mut r,
+        "the thread",
+        &format!("!acts.length && {}", in_view(card)),
+    );
+    c.press(R);
+    c.until(
+        &mut r,
+        "the collapsed thread",
+        &format!("!acts.length && {folded}"),
+    );
+    c.eval(&format!(
+        "(rows => rows.scrollBy({{ behavior: 'instant', top: document.querySelector('#p1 .rows {card}') \
+           .getBoundingClientRect().bottom - rows.getBoundingClientRect().bottom + 4 }}))(document.querySelector('#p1 .rows'))"
+    ))
+    .unwrap();
+    c.press(R);
+    c.until(
+        &mut r,
+        "the whole card",
+        &format!(
+            "!acts.length && !{folded} && {} && {}",
+            in_view(card),
+            line_in_view(100)
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+#[test]
+fn a_follow_pane_shows_new_output_after_a_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, lines("line"))?;
+    r.drive(&["open", "--follow", &file.to_string_lossy()]);
+    c.until(&mut r, "the last line", &line_in_view(200));
+    scroll_to(&c, 0);
+    std::fs::write(&file, lines("line") + "new\n")?;
+    c.until(&mut r, "the new line", &line_in_view(201));
+    // An edit that adds no line keeps the scroll.
+    scroll_to(&c, 0);
+    std::fs::write(&file, lines("edited") + "new\n")?;
+    c.until(
+        &mut r,
+        "the edit",
+        "document.querySelector('#p1 .rows').textContent.includes('edited 1')",
+    );
+    assert_eq!(top_line(&c), json!(1));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A new view, as after a reload of the browser tab, has no scroll to keep, so it shows the
+/// cursor's line.
+#[test]
+fn a_new_view_shows_the_cursors_line() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    cursor(&mut r, &c, 150);
+    drop(c);
+    let c = Client::open(&mut r, &path);
+    c.until(&mut r, "L150 in the new view", &line_in_view(150));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

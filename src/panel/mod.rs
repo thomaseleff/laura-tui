@@ -1118,15 +1118,16 @@ impl Panel {
         self.sig = sig;
         // Keep the scroll offset unless the new content is now too narrow to reach it.
         self.h_offset = self.h_offset.min(self.max_nowrap_width().saturating_sub(1));
-        self.cursor = if self.follow {
-            self.line_count() - 1 // autoscroll: newest line stays selected, so it renders at the bottom
-        } else {
-            self.cursor.min(self.line_count() - 1)
-        };
+        let last = self.line_count() - 1;
+        // Autoscroll: the newest line stays selected, and a new one comes into view.
+        if self.follow && self.cursor != last {
+            self.cursor = last;
+            self.show_cursor();
+        }
+        self.cursor = self.cursor.min(last);
         // Clamp a stored highlight so a shrunk file doesn't strand it past EOF, and clear one that no
         // longer shows: it would dim every block.
         if let Some((lo, hi)) = self.highlight {
-            let last = self.line_count() - 1;
             match self.trim_to_blocks(lo.min(last), hi.min(last)) {
                 None => self.clear_highlight(),
                 rows => self.highlight = rows,

@@ -7,19 +7,13 @@ import { tooSmall } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { addMark, emuFit, pinWho } from "./browser-pane.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
-import { begin, goThread, keepDraft, paintThreads, reveal, units } from "./review.js";
+import { begin, goThread, keepDraft, paintThreads, units } from "./review.js";
 
 // A row's or block's text, without its gutter.
 function unitText(u) {
   const c = u.cloneNode(true);
   c.querySelectorAll(".g").forEach(g => g.remove());
   return c.textContent;
-}
-
-// The cursor's open thread, row or block, or the line inside the block that the cursor is on.
-function cursorEl(rows) {
-  const unit = units(rows)[rows.dataset.cursor];
-  return rows.querySelector(".card.on:not(.draft)") ?? unit?.querySelector(".md .cur") ?? unit;
 }
 
 // The cursor's line, never its thread: the line inside the block that the cursor is on, else its row
@@ -135,18 +129,10 @@ export function onPane(m) {
     }
     reloaded(m.id);
   }
+  // Only Laura asks a pane to scroll. A pane drawn for the first time has no scroll to keep yet.
+  const first = rows.dataset.cursor === undefined;
   rows.dataset.cursor = String(m.cursor);
-  // The line, not the unit's index: a thread or a row above the cursor must not scroll back a pane
-  // that the user scrolled.
-  const cur = cursorEl(rows), key = cur?.dataset.line ?? "L" + cur?.dataset.th;
-  if (m.recenter) toHighlight(m.id, m.recenter === "line");
-  else if (key !== rows.dataset.key) {
-    reveal(cur, "nearest");
-    // The cursor's row stays in view above its tall thread.
-    const u = units(rows)[rows.dataset.cursor];
-    if (u?.classList.contains("row")) reveal(u, "nearest");
-  }
-  rows.dataset.key = key;
+  if (m.recenter || first) toHighlight(m.id, m.recenter !== "highlight");
   goThread(m.id);
   paintLines(m.id);
 }
@@ -155,9 +141,10 @@ export function onPane(m) {
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
 // Scrolls the pane to its highlight; a page's frame scrolls itself. A `jump` (a frame's
-// `recenter: "line"`, from `Panel::show_cursor`) centers the cursor's line, also the line inside
-// a markdown block, only when that line is off screen. A page gets the jump in `page`'s `jump`,
-// and `again` with the frame that brings the jump, or when its pane grows after a jump.
+// `recenter: "line"`, from `Panel::show_cursor`, or the pane's first frame) centers the cursor's
+// line, also the line inside a markdown block, only when that line is off screen. A page gets the
+// jump in `page`'s `jump`, and `again` with the frame that brings the jump, or when its pane grows
+// after a jump.
 export function toHighlight(id, jump) {
   // Page input gets no `acted` reply (`web.rs`), so `send`, not `act`.
   if (pane(id)?.kind === "browser") return send({ act: "browser_reveal", pane: id });
