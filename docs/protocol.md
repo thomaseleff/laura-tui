@@ -426,7 +426,7 @@ Mark the workspace as hosting an agent, which enables commenting and submitting 
 <dt><code>agent</code> · string | null · <em>default: <code>null</code></em></dt>
 <dd>Attributes journal events, and the agent's comments, to this name.</dd>
 <dt><code>title</code> · string | null · <em>default: <code>null</code></em></dt>
-<dd>Sets the session label: a short name for the task, such as <code>flat elevation profile</code>.</dd>
+<dd>Sets the session label: a short name for the task, such as <code>Flat elevation profile</code>.</dd>
 </dl>
 
 </td>
@@ -438,7 +438,7 @@ Mark the workspace as hosting an agent, which enables commenting and submitting 
   "type": "ready",
   "session": "demo",
   "agent": "claude",
-  "title": "flat elevation profile"
+  "title": "Flat elevation profile"
 }
 </pre>
 

@@ -1,6 +1,9 @@
 # Laura
 
-Laura is a workspace that gives your agent an **API over the UI**, so your agent can tile panes while you pair-program.
+Laura is a runtime for pair-programming with your coding agent. You run your agent and your local apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and running apps in panes, and you can comment on any of them within the workspace. While you work, Laura keeps a journal of the session, linked to your agent's chat.
+
+> [!NOTE]
+> New to Laura? Read [About Laura](about.md): how you and your agent work together in Laura, and how Laura compares to the tools that you use now.
 
 ![Laura demo](assets/laura-demo.gif)
 
@@ -54,6 +57,8 @@ laura -- claude "/laura:demo"
 
 Laura starts one workspace in this folder and opens the workspace in your web browser. The workspace runs until you [quit](workspace.md#quit) the workspace or your agent exits. See [Start Laura](workspace.md#start-laura).
 
+To use Laura in your terminal instead, run `laura --tui -- claude`. See [Navigating the TUI](tui-navigation.md).
+
 **4. Run more workspaces** (optional). Start the Laura server, one address that lists your workspaces and starts new ones:
 
 - Run `laura --shortcut` one time, then select the Laura icon on your desktop or in your app menu. See [Start Laura from a desktop icon](workspace.md#start-laura-from-a-desktop-icon).
@@ -66,6 +71,10 @@ The workspace switcher at the left of the top bar switches between the workspace
 Laura reloads a file pane when its file changes. Laura shows [markdown as rendered markdown](navigation.md#markdown-files) and other files with syntax colours. Laura [tints the lines changed](navigation.md#changed-lines) since git `HEAD`.
 
 ## Where to go next
+
+**Explanation**
+
+- **[About Laura](about.md)** How you and your agent work together in Laura, and how Laura compares to the tools that you use now.
 
 **Tutorial**
 

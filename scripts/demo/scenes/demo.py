@@ -97,8 +97,9 @@ async def scene(user, agent, camera, other):
     await user.press("Enter")
     await agent.laura("ready", "--session", "demo", "--agent", "claude", "--title", "Laura demo")
     await agent.say(
-        "**Laura** is a workspace that gives your agent an API over the UI, allowing your agent "
-        "to tile panes while you pair-program.\n\nThe open workspace contains a brief `Hello World` Python "
+        "**Laura** is a runtime for pair-programming with your coding agent. You run your agent and your local "
+        "apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and "
+        "running apps in panes, and you can comment on any of them within the workspace.\n\nThe open workspace contains a brief `Hello World` Python "
         "tutorial that I will walk you through to showcase how to work with your agent with **Laura**. Send "
         "**Next** to get started."
     )

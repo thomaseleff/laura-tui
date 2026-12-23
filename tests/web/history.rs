@@ -86,9 +86,9 @@ fn each_command_gets_a_row() -> Result<()> {
         c["rows"][0]["kind"] == "ready"
     });
     assert_ne!(h["rows"][0]["replay"], true, "{h}");
-    rig.drive(&["ready", "--session", &name, "--title", "flat profile"]);
+    rig.drive(&["ready", "--session", &name, "--title", "Flat profile"]);
     let h = history_when(&mut rig, &mut ws, "the session label", |c| {
-        c["rows"][0]["title"] == "flat profile" && count(c) == 1
+        c["rows"][0]["title"] == "Flat profile" && count(c) == 1
     });
     assert_eq!(h["from"], 0, "a new label sends the whole History: {h}");
 
@@ -172,7 +172,7 @@ fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-clear");
-    rig.drive(&["ready", "--session", &name, "--title", "clear label"]);
+    rig.drive(&["ready", "--session", &name, "--title", "Clear label"]);
     let (_a, a) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &a, "--no-focus"]);
     history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
@@ -184,12 +184,12 @@ fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
     let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
     assert_eq!(verbs(&h), ["ready"], "{h}");
     assert_eq!(
-        h["rows"][0]["title"], "clear label",
+        h["rows"][0]["title"], "Clear label",
         "the ready row keeps the label: {h}"
     );
     let readies = events(&next, "ready");
     assert!(
-        readies.iter().any(|e| e["title"] == "clear label"),
+        readies.iter().any(|e| e["title"] == "Clear label"),
         "the new journal's ready keeps the label: {readies:?}"
     );
     rig.drive(&["say", "A new chat"]);

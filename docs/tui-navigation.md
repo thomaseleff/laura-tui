@@ -1,14 +1,38 @@
 # Navigating the TUI
 
-Laura started as a TUI workspace, and the TUI is still supported. To show the workspace in the terminal, run `laura --tui`. The TUI uses the keystrokes in [Navigating the workspace](navigation.md). This page lists what is different.
+To show the workspace in the terminal, run `laura --tui`. In the TUI, Laura uses the keystrokes in [Navigating the workspace](navigation.md). This page compares the web app and the TUI, then describes what is different in the TUI.
 
-In the TUI, `laura open <url>` returns `browser panes need the web app: start Laura without --tui`. See [Browser panes](cli.md#browser-panes).
+## The web app and the TUI
 
-In the TUI, a click on a file path in the shell doesn't open the file. To open the file, run `laura open <path>`.
+You can use a workspace in two ways: in the web app, which opens in your browser, or in the TUI, which runs in your terminal. Your agent works the same way in both, with the same `laura` CLI and skills. The web app can also show rendered pages and running apps. The TUI is useful when you work over SSH or prefer to stay in the terminal.
 
-The TUI has no drawer and no start canvas. The TUI starts with the shell as the only pane, and shows the shell as a pane beside the other panes.
+This table shows what is the same in both, then what is different.
 
-The TUI does not show when the agent [waits for you](workspace.md#know-when-the-agent-waits). The workspace switcher, the pane selector and the Laura server's page do not list a TUI workspace.
+| Capability | Web app (`laura`) | TUI (`laura --tui`) |
+|---|---|---|
+| **The same in both** | | |
+| Any coding agent CLI in the shell | Yes | Yes |
+| File panes that reload when the file changes | Yes | Yes |
+| Diff view and changed lines | Yes | Yes |
+| Tail panes | Yes | Yes |
+| Comments, threads and inline reviews | Yes | Yes |
+| Highlights from your agent | Yes | Yes |
+| Editor panes (experimental) | Yes | Yes |
+| Resize panes with the mouse | Yes | Yes |
+| The journal | Yes | Yes |
+| **Different** | | |
+| Where you use the workspace | A browser on the same computer, or over SSH with a forwarded port | A terminal, also over SSH |
+| [Browser panes](cli.md#browser-panes) | Yes, with Chrome or Edge installed | No |
+| HTML files | The rendered page, and you can comment on an element | The source, and you can comment on a line |
+| Markdown files | Rendered, with images | Formatted text, without images |
+| Submit one thread at once | Yes, with `Ctrl+Enter` | No, you submit the whole inline review |
+| Your agent's say | On the shell button, with a Reply field | The first line, as a notice for 10 seconds |
+| [The drawer](navigation.md#the-drawer), the History and the start canvas | Yes | No, the shell is always a pane |
+| Open a file yourself | From the pane selector, or a path in the shell | With `laura open <path>` in the shell |
+| See when your agent [waits for you](workspace.md#know-when-the-agent-waits) | Yes | No |
+| Listed in the workspace switcher, the pane selector and the Laura server's page | Yes | No |
+
+In the TUI, `laura open <url>` returns `browser panes need the web app: start Laura without --tui`.
 
 ## Pane borders
 
