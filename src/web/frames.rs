@@ -269,9 +269,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
                 .iter()
                 .zip(&lines)
                 .enumerate()
-                .filter(|(j, (row, _))| {
-                    !row.comment || *j <= layout.starts[row.line] || layout.eof.contains(j)
-                })
+                .filter(|(j, _)| !layout.is_card(*j))
                 .map(|(_, rl)| rl)
                 .collect();
             // The row `panel_lines` draws the band on.
@@ -416,7 +414,7 @@ fn label(p: &Panel, t: &Thread) -> Option<String> {
             _ => format!("<{name}>"),
         });
     }
-    let html = p.blocks().iter().find(|b| b.rows.contains(&t.line))?.html();
+    let html = p.block_at(t.line)?.html();
     let tag = html.strip_prefix('<')?;
     let tag = &tag[..tag.find(|c: char| !c.is_ascii_alphanumeric())?];
     Some(

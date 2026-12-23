@@ -20,6 +20,10 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
+/// The space between a markdown pane's blocks, and a copy across them (#407).
+#[path = "client/markdown_blocks.rs"]
+mod markdown_blocks;
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;

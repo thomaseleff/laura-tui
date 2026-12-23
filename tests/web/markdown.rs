@@ -102,7 +102,7 @@ fn a_comment_on_a_block_lands_on_its_first_line() -> Result<()> {
 }
 
 #[test]
-fn arrow_keys_reach_every_row_of_a_markdown_pane() -> Result<()> {
+fn arrow_keys_reach_every_block_of_a_markdown_pane() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file(
@@ -114,7 +114,7 @@ fn arrow_keys_reach_every_row_of_a_markdown_pane() -> Result<()> {
     let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     assert_eq!(acted["ok"], true, "{acted}");
     let mut lines = vec![];
-    for delta in [1, 1, 1, 1, 1, -1, -1, -1, -1] {
+    for delta in [1, 1, 1, -1, -1, -1, -1] {
         let acted = rig.act(
             &mut ws,
             json!({"act": "move_cursor", "pane": 1, "delta": delta}),
@@ -124,7 +124,7 @@ fn arrow_keys_reach_every_row_of_a_markdown_pane() -> Result<()> {
         let draft = rig.draft();
         lines.push(draft["line"].clone());
     }
-    assert_eq!(lines, [5, 7, 8, 9, 9, 8, 7, 5, 4], "{lines:?}");
+    assert_eq!(lines, [5, 8, 8, 5, 4, 1, 1], "{lines:?}");
     Ok(())
 }
 
@@ -217,9 +217,7 @@ fn an_unclosed_fence_keeps_its_trailing_blank_lines_out_of_the_box() -> Result<(
         code.contains("<span data-line=\"2\">code</span>\n</code></pre>"),
         "{code}"
     );
-    // The gap-fill rows show the blank lines.
-    assert!(html.contains(r#"data-line="3""#), "{html}");
-    assert!(html.contains(r#"data-line="4""#), "{html}");
+    assert_eq!(rows(&html), [], "a blank line has a row: {html}");
     Ok(())
 }
 
@@ -440,7 +438,7 @@ fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file(
         "doc.md",
-        "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nafter\n",
+        "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nafter\n\nlast\n",
     )?;
     rig.drive(&["open", &path]);
     rig.drive(&["ready"]);
@@ -508,8 +506,21 @@ fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
     assert!(t.contains(r#"<tr data-line="3">"#), "{t}");
     assert!(t.contains(r#"<tr data-line="4" class="cur">"#), "{t}");
 
-    // On a blank line, `r` collapses every thread, as in the TUI.
+    // The cursor on a blank line belongs to the next block, and `r` collapses its thread.
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
+    rig.act(&mut ws, toggle.clone());
+    let (_, collapsed) = view(&mut rig, &mut ws);
+    assert_eq!(
+        collapsed,
+        [
+            ("t1".into(), false),
+            ("t2".into(), true),
+            ("out".into(), true)
+        ]
+    );
+
+    // On a block with no thread, `r` collapses every thread, as in the TUI.
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 8}));
     rig.act(&mut ws, toggle);
     assert!(view(&mut rig, &mut ws).1.iter().all(|(_, c)| *c));
     Ok(())
@@ -696,7 +707,7 @@ fn arrow_up_from_an_inner_row_leaves_the_block() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
     let draft = rig.draft();
-    assert_eq!(draft["line"], 2, "{draft}");
+    assert_eq!(draft["line"], 1, "{draft}");
     Ok(())
 }
 
@@ -727,7 +738,7 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
         let draft = rig.draft();
         lines.push(draft["line"].clone());
     }
-    assert_eq!(lines, [5, 6, 8, 6], "{lines:?}");
+    assert_eq!(lines, [5, 6, 9, 6], "{lines:?}");
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
     rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
     let draft = rig.draft();
@@ -850,5 +861,167 @@ fn a_nested_item_is_its_own_unit() -> Result<()> {
         .unwrap_or("")
         .to_string();
     assert!(html.contains(r#"<li data-line="2" class="cur">"#), "{html}");
+    Ok(())
+}
+
+/// #407: the web app gets no row for a line that belongs to no block, and `data-sp` on the unit
+/// below it. A line with a thread, a deletion between blocks and one at the end of the file keep
+/// their rows.
+#[test]
+fn blank_lines_between_blocks_send_no_rows() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = changed_file(
+        "doc.md",
+        "# T\n\n- a\n- b\n\n- c\n\n[x]: y\n\ngone\n\nend\n\nlast\n",
+        "# T\n\n- a\n- b\n\n- c\n\n[x]: y\n\nend\n",
+    )?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    let html = |v: &Value| v["html"].as_str().unwrap_or_default().to_string();
+    let first = html(&pane_frame(&mut rig, &mut ws, 1));
+    // Each unit's line, with `sp` below a blank line and `gap` for removed lines.
+    let units = |html: &str| -> Vec<String> {
+        html.split(r#"<div class=""#)
+            .skip(1)
+            .filter(|u| u.starts_with("row") || u.starts_with("blk"))
+            .map(|u| {
+                let tag = u.split('>').next().unwrap_or("");
+                let line = tag
+                    .split(r#"data-line=""#)
+                    .nth(1)
+                    .and_then(|s| s.split('"').next());
+                let gap = if tag.starts_with("row gap") {
+                    "gap "
+                } else {
+                    ""
+                };
+                let sp = if tag.contains(" data-sp ") { "sp " } else { "" };
+                format!("{gap}{sp}{}", line.unwrap_or("?"))
+            })
+            .collect()
+    };
+    assert_eq!(
+        units(&first),
+        ["1", "sp 3", "4", "sp 6", "gap sp 10", "10", "gap 10"],
+        "{first}"
+    );
+
+    rig.drive(&["comment", "2", "on a blank line", "--pane", "1"]);
+    rig.until(&mut ws, "the blank line's row", |f| {
+        matches!(f, Frame::Json(v) if v["id"] == 1
+            && (v["t"] == "rows" && v["len"] == 8 || units(&html(v)).get(1).is_some_and(|u| u == "2")))
+    });
+    Ok(())
+}
+
+/// #407: a changed line that belongs to no block keeps its tinted row, and `↓` stops on it. An
+/// added blank line has no row.
+#[test]
+fn a_changed_line_outside_the_blocks_keeps_its_tint() -> Result<()> {
+    for (what, old, new, want) in [
+        (
+            "a changed definition",
+            "a [x]\n\n[x]: http://a\n\nend\n",
+            "a [x]\n\n[x]: http://b\n\nend\n",
+            vec![(3, "modified")],
+        ),
+        (
+            "an added definition",
+            "a [x]\n\nend\n",
+            "a [x]\n\n[x]: http://b\n\nend\n",
+            vec![(3, "added")],
+        ),
+        (
+            "an added empty code block",
+            "a\n\nend\n",
+            "a\n\n```\n```\n\nend\n",
+            vec![(3, "added"), (4, "added")],
+        ),
+        ("an added blank line", "a\n\nend\n", "a\n\n\nend\n", vec![]),
+    ] {
+        let mut rig = Rig::new()?;
+        let mut ws = rig.connect();
+        let (_dir, path) = changed_file("doc.md", old, new)?;
+        rig.drive(&["open", &path]);
+        let html = pane_frame(&mut rig, &mut ws, 1)["html"].to_string();
+        let html = html.replace(r#"\""#, r#"""#);
+        let lines: Vec<u32> = rows(&html).into_iter().map(|(line, _)| line).collect();
+        let want_lines: Vec<u32> = want.iter().map(|&(line, _)| line).collect();
+        assert_eq!(lines, want_lines, "{what}: {html}");
+        for (line, change) in &want {
+            let row = html
+                .split(r#"<div class="row"#)
+                .find(|r| r.contains(&format!(r#"data-line="{line}""#)))
+                .and_then(|r| r.split('>').next())
+                .unwrap_or_default();
+            let tint = format!(r#"data-change="{change}""#);
+            assert!(row.contains(&tint), "{what}, line {line}: {row}");
+        }
+        // `↓` from the first block stops on each row, then on the last block.
+        let last = new.lines().count() as u32;
+        for line in want_lines.into_iter().chain([last]) {
+            rig.act(
+                &mut ws,
+                json!({"act": "move_cursor", "pane": 1, "delta": 1}),
+            );
+            assert_eq!(rig.tab.panels[&1].cursor_line(), line, "{what}");
+        }
+    }
+    Ok(())
+}
+
+/// #407: the cursor on a line without a row belongs to the next block, or to the last one below it.
+#[test]
+fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("doc.md", "one\n\ntwo\n\nthree\n\n[x]: y\n")?;
+    rig.drive(&["open", &path]);
+    pane_frame(&mut rig, &mut ws, 1);
+    for (line, unit) in [(2, 1), (4, 2), (1, 0), (7, 2)] {
+        rig.act(
+            &mut ws,
+            json!({"act": "set_cursor", "pane": 1, "line": line}),
+        );
+        rig.until(&mut ws, &format!("the cursor of line {line}"), |f| {
+            matches!(f, Frame::Json(v) if v["t"] == "rows" && v["id"] == 1 && v["cursor"] == unit)
+        });
+        // The unit shows the cursor, and `c` comments on its line.
+        ws = rig.connect();
+        let html = pane_frame(&mut rig, &mut ws, 1)["html"].to_string();
+        let cur = format!(r#"<div class=\"blk cur\" data-line=\"{}\""#, 2 * unit + 1);
+        let sp = cur.replace(" data-line", " data-sp data-line");
+        assert!(html.contains(&cur) || html.contains(&sp), "{html}");
+    }
+    rig.drive(&["ready"]);
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 2}));
+    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    assert_eq!(rig.draft()["line"], 3);
+    Ok(())
+}
+
+/// #407: `↑` and `↓` move one block per keystroke: a line without a row takes no keystroke, and a
+/// blank line with a thread takes one.
+#[test]
+fn a_step_skips_the_blank_lines_without_a_row() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("doc.md", "\none\n\n\ntwo\n\n\nthree\n\n[x]: y\n")?;
+    rig.drive(&["open", &path]);
+    rig.drive(&["ready"]);
+    rig.drive(&["comment", "--pane", "1", "6", "between"]);
+    let mut line = |delta: i32| {
+        rig.act(
+            &mut ws,
+            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
+        );
+        rig.tab.panels[&1].cursor_line()
+    };
+    // The cursor starts on the blank line 1, which belongs to `one`.
+    let down: Vec<u32> = (0..4).map(|_| line(1)).collect();
+    assert_eq!(down, [5, 6, 8, 8]);
+    let up: Vec<u32> = (0..4).map(|_| line(-1)).collect();
+    assert_eq!(up, [6, 5, 2, 2]);
     Ok(())
 }

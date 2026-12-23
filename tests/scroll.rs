@@ -77,7 +77,7 @@ fn stepping_past_a_comment_card_holds_the_view() -> Result<()> {
 #[test]
 fn stepping_past_a_highlight_holds_the_view() -> Result<()> {
     let (_f, mut panel) = fixture(80)?;
-    panel.set_highlight(50, 52);
+    panel.set_highlight(50, 52)?;
     panel.scroll_offset(&panel.layout(80), VIEW); // consume the one-time recenter
     trace(&mut panel, 1, 40);
     trace(&mut panel, -1, 85);

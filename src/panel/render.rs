@@ -46,9 +46,9 @@ pub(crate) struct Rendered {
     pub(crate) source_lines: Vec<String>,
     /// Terse read error (stderr-bound), set only when the file couldn't be read. `None` on success.
     pub(crate) error: Option<String>,
-    /// Markdown only: each top-level block (or list item) for the web app (#89). Empty otherwise,
-    /// and on a degraded render.
-    pub(crate) blocks: Vec<Block>,
+    /// Markdown's top-level blocks (or list items), which the web app shows (#89): `Some` and empty
+    /// when the file shows nothing. `None` for any other file, and on a degraded render.
+    pub(crate) blocks: Option<Vec<Block>>,
 }
 
 /// A rendered markdown block: the `styled` rows it covers, its source and, unless it's code or
@@ -56,8 +56,8 @@ pub(crate) struct Rendered {
 pub(crate) struct Block {
     pub(crate) rows: Range<usize>,
     md: String,
-    /// The slice's first 0-based source line.
-    l0: usize,
+    /// The slice's first 0-based source line, a code block's hidden opening fence too.
+    pub(crate) l0: usize,
     /// Each 0-based source line a row maps to alone, with its first row.
     own: Vec<(usize, usize)>,
     defs: Option<Arc<str>>,
@@ -160,7 +160,7 @@ pub(crate) fn plain(content: String) -> Rendered {
         source,
         source_lines,
         error: None,
-        blocks: vec![],
+        blocks: None,
     }
 }
 
@@ -201,7 +201,7 @@ fn render_diff(raw: &str) -> Rendered {
         source,
         source_lines,
         error: None,
-        blocks: vec![],
+        blocks: None,
     }
 }
 
@@ -227,7 +227,7 @@ fn render_code(raw: &str, ext: &str) -> Rendered {
                 source,
                 source_lines,
                 error: None,
-                blocks: vec![],
+                blocks: None,
             }
         }
         _ => plain(raw.to_string()),
@@ -307,7 +307,10 @@ pub fn nord_hex(scope: &str) -> String {
 /// ponytail: a footnote whose definition is in another block shows as `[^n]` after slicing.
 fn render_markdown(md: &str) -> Rendered {
     let source_lines: Vec<String> = md.lines().map(str::to_string).collect();
-    let assembled = guarded(|| assemble_markdown(md));
+    let assembled = guarded(|| {
+        let (styled, source, blocks) = assemble_markdown(md);
+        (styled, source, Some(blocks))
+    });
     let (styled, source, blocks) = assembled.unwrap_or_else(|_| {
         // Degrade to raw text with identity ranges: rendered row i == source line i.
         let styled: Vec<Line<'static>> = md
@@ -315,7 +318,7 @@ fn render_markdown(md: &str) -> Rendered {
             .map(|l| Line::from(Span::raw(l.to_string())))
             .collect();
         let source = (0..styled.len()).map(|i| (i, i)).collect();
-        (styled, source, vec![])
+        (styled, source, None)
     });
     let content = styled.iter().map(line_text).collect::<Vec<_>>().join("\n");
     let nowrap = classify_nowrap(&styled);
@@ -815,6 +818,7 @@ pub(crate) fn markdown_html(md: &str) -> String {
     let html: String = render_markdown(md)
         .blocks
         .iter()
+        .flatten()
         .filter(|b| !b.is_html())
         // A relative image's route: a say has no file, so the image stays a broken link.
         .map(|b| b.html().replace('\0', ""))
