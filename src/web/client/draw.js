@@ -5,7 +5,7 @@
 // `onRect(box)` takes the cursor's element's box, and `onPin(line)` a click on a thread's pin.
 // Returns `apply`, which draws one state.
 const lauraDraw = ({ label, pick, onRect, onPin }) => {
-  let comment = false, hov = null, anchor = null, cur = null, pins = [], raf = 0;
+  let comment = false, over = null, hov = null, anchor = null, cur = null, pins = [], raf = 0;
   // The hovered element's and the cursor's element's name, above their outlines.
   const mkTag = () => {
     const t = document.createElement("div");
@@ -41,7 +41,7 @@ const lauraDraw = ({ label, pick, onRect, onPin }) => {
   const sync = () => raf ||= requestAnimationFrame(() => {
     raf = 0;
     place(tag, hov);
-    place(curTag, comment || cur === hov ? null : cur);
+    place(curTag, comment ? null : cur);
     for (const [el, pin] of pins) {
       const h = box(el);
       pin.style.display = h ? "flex" : "none";
@@ -51,14 +51,19 @@ const lauraDraw = ({ label, pick, onRect, onPin }) => {
     }
     onRect(box(anchor));
   });
-  const hover = el => {
+  // `over`: the element under the pointer, outlined only in comment mode. The page can get the last move
+  // before it gets comment mode.
+  const hover = (el = over) => {
+    over = el;
+    el = comment ? el : null;
+    if (el === hov) return;
     hov?.removeAttribute("data-laura-hov");
     hov = el;
     el?.setAttribute("data-laura-hov", "");
     sync();
   };
-  addEventListener("mouseover", e => comment && hover(pick(e.target)), true);
-  addEventListener("mouseout", e => comment && !e.relatedTarget && hover(null), true);
+  addEventListener("mouseover", e => hover(pick(e.target)), true);
+  addEventListener("mouseout", e => !e.relatedTarget && hover(null), true);
   addEventListener("scroll", sync, true);
   addEventListener("resize", sync);
   // The page moves its elements without a scroll: a script's DOM change, an image that loads, a
@@ -91,7 +96,7 @@ const lauraDraw = ({ label, pick, onRect, onPin }) => {
   return state => {
     comment = state.comment;
     document.documentElement.toggleAttribute("data-laura-cm", comment);
-    if (!comment && hov) hover(null);
+    hover();
     for (const el of document.querySelectorAll("[data-laura-cur], [data-laura-th], [data-laura-hl]")) {
       el.removeAttribute("data-laura-cur");
       el.removeAttribute("data-laura-th");

@@ -157,14 +157,14 @@ if (window === top) {
       const a = box(s.anchor);
       if (String(a) !== rect) reply({ rect: a });
       rect = String(a);
-      // The hovered element's tag, and the cursor's element's tag when no hover covers it: none for an
-      // element that is scrolled out of its own box.
+      // The hovered element's tag, else outside comment mode the cursor's element's tag: none for an element
+      // that is scrolled out of its own box.
       const tag = el => (lauraInView(el) ? cut(selectorOf(el), 40) : null);
-      const cur = box(s.cur), h = box(hov);
+      const cur = box(s.cur), h = s.comment ? box(hov) : null;
       const m = {
         th: s.threads.flatMap(([el, t]) => (b => (b ? [[t.line, ...b]] : []))(box(el))),
         hl: box(s.hl),
-        cur: cur && [cur, s.comment || s.cur === hov ? null : tag(s.cur)],
+        cur: cur && [cur, s.comment ? null : tag(s.cur)],
         hov: h && [h, tag(hov)],
       };
       const k = JSON.stringify(m);
@@ -172,10 +172,10 @@ if (window === top) {
       sent = k;
     });
     // In comment mode, the web app sends the pointer's moves and no press; a hover outlines the
-    // element under the pointer.
-    const hover = el => ((hov = el), sync());
-    addEventListener("mouseover", e => s?.comment && hover(real(e.target?.closest?.("body *") ?? null)), true);
-    addEventListener("mouseout", e => s?.comment && !e.relatedTarget && hover(null), true);
+    // element under the pointer. The page can get the last move before it gets comment mode.
+    const hover = el => ((hov = el), s?.comment && sync());
+    addEventListener("mouseover", e => hover(real(e.target?.closest?.("body *") ?? null)), true);
+    addEventListener("mouseout", e => !e.relatedTarget && hover(null), true);
     addEventListener("scroll", sync, true);
     addEventListener("resize", sync);
     // The page moves its elements without a scroll: a script's DOM change, an image that loads, a
@@ -187,7 +187,6 @@ if (window === top) {
     addEventListener("pageshow", e => e.persisted && ((sent = rect = ""), sync()));
     return state => {
       s = state;
-      if (!s.comment) hov = null;
       sync();
     };
   };

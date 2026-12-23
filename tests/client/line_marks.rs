@@ -40,10 +40,11 @@ const ON: &str = "document.getElementById('p1').classList.contains('comment-mode
 /// Comment mode on in pane 1, with its **Comment mode** button.
 #[track_caller]
 pub(super) fn comment_mode(r: &mut Rig, c: &Client) {
-    c.eval("document.querySelector('#p1 .head [data-act=cm]').click()")
-        .expect("the button");
+    c.eval(CM).expect("the button");
     c.until(r, "comment mode", &format!("!acts.length && {ON}"));
 }
+
+const CM: &str = "document.querySelector('#p1 .head [data-act=cm]').click()";
 
 /// A client on pane 1, focused, with `text` in `name`, after `laura ready`.
 pub(super) fn with_file(
@@ -1016,6 +1017,39 @@ fn a_click_in_comment_mode_comments_in_a_browser_pane() -> Result<()> {
         &format!("!acts.length && !layout.draft && document.getElementById('p1').threads.length === 1 && !{hov}"),
     );
     assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a pointer that is already on the page when comment mode turns on gets its outline with no more
+/// moves: the page can get the last move before it gets comment mode.
+#[test]
+fn comment_mode_outlines_the_element_already_under_the_pointer() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    let at = c
+        .eval("(b => [b.right - 60, b.y + 100])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")
+        .unwrap();
+    c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.until(
+        &mut r,
+        "the pointer on the page",
+        "!acts.length && (p => p.at && !p.raf)(document.getElementById('p1'))",
+    );
+    comment_mode(&mut r, &c);
+    let hov = "document.getElementById('p1').marks?.hov";
+    c.until(&mut r, "the outline in a browser pane", hov);
+    c.eval(CM).unwrap();
+    c.until(&mut r, "no outline in a browser pane", &format!("!{hov}"));
+
+    let (mut r, c, _dir) = with_page(&path, "<!doctype html>\n<p>two</p>\n")?;
+    point_at(&mut r, &c, "p", 2);
+    comment_mode(&mut r, &c);
+    let hov = "document.querySelector('p').matches('[data-laura-hov]')";
+    in_page(&mut r, &c, "the outline on an HTML page", hov);
+    c.eval(CM).unwrap();
+    in_page(&mut r, &c, "no outline on an HTML page", &format!("!{hov}"));
     Ok(())
 }
 
