@@ -51,7 +51,7 @@ fn a_collapsed_thread_says_so() -> Result<()> {
     let acted = rig.act(&mut ws, json!({"act": "toggle_thread", "pane": 1}));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.until(&mut ws, "a collapsed thread", |f| {
-        matches!(f, Frame::Json(v) if v["id"] == 1 && v["threads"][0]["collapsed"] == true && v["card"].is_null())
+        matches!(f, Frame::Json(v) if v["id"] == 1 && v["threads"][0]["collapsed"] == true && v["card"] == 2)
     });
     // The rows show no caret, and not the TUI's minimized card: the browser draws its own.
     let mut ws = rig.connect();
@@ -94,10 +94,10 @@ fn a_thread_in_a_block_toggles_alone() -> Result<()> {
         json!({"act": "toggle_thread", "pane": 1, "line": 3}),
     );
     assert_eq!(collapsed(&rig), [true, false, false]);
-    // `r` on the block toggles every thread in the block.
+    // `r` on the block's first line toggles that line's thread alone.
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
     rig.act(&mut ws, json!({"act": "toggle_thread", "pane": 1}));
-    assert_eq!(collapsed(&rig), [true, true, true]);
+    assert_eq!(collapsed(&rig), [false, false, false]);
     Ok(())
 }
 
@@ -133,7 +133,7 @@ fn a_thread_list_click_expands_a_collapsed_thread() -> Result<()> {
         matches!(f, Frame::Json(v) if v["id"] == 1 && v["threads"][0]["collapsed"] == false && v["card"] == 2)
     });
 
-    // In a block, where `r` toggles each of the block's threads, the row's thread expands alone.
+    // In a block, the row's thread expands alone.
     let (_dir, path) = file("q.md", "# T\n\n> one\n>\n> two\n")?;
     rig.drive(&["open", &path]);
     for line in ["3", "5"] {

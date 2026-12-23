@@ -313,9 +313,8 @@ addEventListener("mousedown", e => {
   }
 }, true);
 
-// A thread's collapse button or a collapsed thread toggles that thread alone, even on a block's
-// first line, where `r` toggles the block's threads. **Reply…** comments on the thread's line, as `c`;
-// **Delete** saves the user's last comment empty, which deletes it.
+// A thread's collapse button or a collapsed thread toggles that thread. **Reply…** comments on the
+// thread's line, as `c`; **Delete** saves the user's last comment empty, which deletes it.
 export function cardClick(id, e) {
   const c = e.target.closest(".card[data-th]"), b = e.target.closest("[data-act]");
   if (!c || !b) return;

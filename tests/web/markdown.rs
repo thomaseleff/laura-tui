@@ -295,7 +295,7 @@ fn a_thread_on_an_inner_line_shows_under_its_block() -> Result<()> {
 }
 
 #[test]
-fn a_comment_beside_a_collapsed_thread_goes_on_the_blocks_first_line() -> Result<()> {
+fn c_answers_a_collapsed_thread_in_a_block() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "# T\n\n> a\n>\n> b\n")?;
@@ -311,7 +311,7 @@ fn a_comment_beside_a_collapsed_thread_goes_on_the_blocks_first_line() -> Result
     }
     rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
     let draft = rig.draft();
-    assert_eq!(draft["line"], 3, "{draft}");
+    assert_eq!(draft["line"], 5, "{draft}");
     Ok(())
 }
 
@@ -389,7 +389,7 @@ fn jump_thread_between_threads_in_one_block_moves_to_its_card() -> Result<()> {
 }
 
 #[test]
-fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
+fn r_toggles_the_outlined_thread_or_every_thread() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file(
@@ -420,17 +420,10 @@ fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
     };
     let toggle = json!({"act": "toggle_thread", "pane": 1});
 
-    // The cursor starts on the table's block.
+    // The cursor starts on the table's block, on no thread.
     rig.act(&mut ws, toggle.clone());
     let (t, collapsed) = view(&mut rig, &mut ws);
-    assert_eq!(
-        collapsed,
-        [
-            ("t1".into(), true),
-            ("t2".into(), true),
-            ("out".into(), false)
-        ]
-    );
+    assert!(collapsed.iter().all(|(_, c)| *c), "{collapsed:?}");
     // A stop with a thread carries no class, and no caret shows.
     assert!(t.contains(r#"<tr data-line="3">"#), "{t}");
     assert!(t.contains(r#"<tr data-line="4">"#), "{t}");

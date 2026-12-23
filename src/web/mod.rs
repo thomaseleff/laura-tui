@@ -26,7 +26,7 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::cursor::{cursor_block, on_card, on_stop, toggle_block_threads};
+use crate::panel::cursor::{cursor_block, on_stop};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
@@ -681,9 +681,6 @@ impl WebServer {
             snap_to_block(tab, pane);
         }
         let handled = match a {
-            UserAction::ToggleThread { pane, line: None } => {
-                toggle_block_threads(tab.panel_mut(pane)?)
-            }
             UserAction::DrawerHeight { percent } => {
                 self.drawer = save_drawer(percent);
                 // The web app showed the user's height before Laura took it: send the layout even
@@ -803,12 +800,13 @@ fn act_reply(res: Result<Option<String>, Error>) -> Value {
     }
 }
 
-/// A new comment goes on the block's first line; on a stop, on that line; on a thread's card, it
-/// joins that thread.
+/// A new comment goes on the block's first line; on a stop, on that line; with a thread at the cursor,
+/// in that thread.
 fn snap_to_block(tab: &mut Tab, pane: PaneId) {
     if let Ok(p) = tab.panel_mut(pane)
+        && p.cursor_thread().is_none()
         && let Some(start) = cursor_block(p)
-            .filter(|b| !on_card(p, b) && !on_stop(p, b))
+            .filter(|b| !on_stop(p, b))
             .map(|b| b.rows.start)
     {
         p.cursor = start;
