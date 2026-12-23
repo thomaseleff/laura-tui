@@ -3,7 +3,7 @@ use super::line_marks::{with_file, with_page};
 use super::*;
 
 pub(super) const D: Keystroke = ("d", "KeyD", 68, 0, "d");
-const P: Keystroke = ("p", "KeyP", 80, 0, "p");
+pub(super) const P: Keystroke = ("p", "KeyP", 80, 0, "p");
 const R: Keystroke = ("r", "KeyR", 82, 0, "r");
 const CTRL_L: Keystroke = ("l", "KeyL", 76, 2, "");
 

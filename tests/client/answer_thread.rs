@@ -1,5 +1,5 @@
-use super::cursor_view::{in_view, line_in_view, lines, scroll_to};
-use super::line_marks::{with_file, with_page};
+use super::cursor_view::{P, in_view, line_in_view, lines, scroll_to};
+use super::line_marks::{comment_mode, with_file, with_page};
 use super::*;
 
 /// The middle of the element that `sel` finds.
@@ -177,6 +177,13 @@ fn n_with_no_thread_leaves_c_on_the_pointer() -> Result<()> {
     let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
     hover_line(&mut r, &c, 2);
     c.press(N);
+    // Also when the agent comments on another line before `c`.
+    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the agent's thread",
+        &format!("!acts.length && document.querySelector('{CARD}')"),
+    );
     c_opens_the_box_on(&mut r, &c, 2);
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -544,5 +551,69 @@ fn c_keeps_the_scroll_on_an_element_that_shows_elsewhere() -> Result<()> {
     c_opens_the_box_on(&mut r, &c, 4);
     assert_eq!(in_page(&mut r, &c, "the scroll", "[scrollY]"), json!([0]));
     assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: `p` moves Laura's position to the last line, so `c` doesn't answer the thread that `n` found.
+#[test]
+fn c_after_a_resume_comments_under_the_pointer() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, lines("line"))?;
+    r.drive(&["open", "--follow", &file.to_string_lossy()]);
+    c.until(&mut r, "the last line", &line_in_view(200));
+    c.focus(&mut r, 1);
+    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
+    let paused = "layout.panes.find(p => p.id === 1).paused";
+    c.press(P);
+    c.until(&mut r, "paused", &format!("!acts.length && {paused}"));
+    scroll_to(&c, 0);
+    hover_line(&mut r, &c, 2);
+    n_finds_l100(&mut r, &c);
+    c.press(P);
+    c.until(
+        &mut r,
+        "the last line, and a line near it under the pointer",
+        &format!(
+            "!acts.length && !{paused} && {} && {UNDER} > 100",
+            line_in_view(200)
+        ),
+    );
+    let under = c.eval(UNDER).unwrap().as_u64().expect("a line") as u32;
+    assert_ne!(under, 200);
+    c_opens_the_box_on(&mut r, &c, under);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// `n` shows the card that comment mode hid, also when Laura's position is on it already.
+#[test]
+fn n_shows_the_card_that_comment_mode_hid() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let shows = |r: &mut Rig, c: &Client, sel: &str| {
+        r.drive(&["comment", sel, "a thread", "--pane", "1"]);
+        c.press(N);
+        let card = "document.querySelector('#p1 .card[data-th]:not(.shut)')";
+        c.until(r, "the card", card);
+        comment_mode(r, c);
+        c.press(ESCAPE);
+        c.until(r, "no card", &format!("!acts.length && !{card}"));
+        c.press(N);
+        c.until(r, "the card again", card);
+        assert_eq!(c.errors(), json!([]));
+    };
+    let (mut r, c, _dir) = with_page(&path, "<!doctype html>\n<p>two</p>\n<p>three</p>\n")?;
+    shows(&mut r, &c, "3");
+    drop((r, c));
+    let (mut r, c) = with_url(&path, "/rows")?;
+    shows(&mut r, &c, "#b");
     Ok(())
 }

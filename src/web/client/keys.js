@@ -7,7 +7,7 @@ import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, pointedAt, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
-import { begin, beginAt, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
+import { begin, beginAt, closeDraft, confirmDraft, draftBox, paintPops, paintThreads, units } from "./review.js";
 import { frameOf, lineAt, setCommentMode } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
 import { closeMenu, go, leaving } from "./workspaces.js";
@@ -31,7 +31,7 @@ const FILE_KEYS = {
   ArrowLeft: p => ({ act: "scroll_h", pane: p, delta: -1 }),
   ArrowRight: p => ({ act: "scroll_h", pane: p, delta: 1 }),
   d: p => ({ act: "toggle_diff", pane: p }),
-  p: p => ({ act: "toggle_pause", pane: p }),
+  p: p => pause(p),
   r: p => ({ act: "toggle_thread", pane: p }),
   n: p => jump(p, true),
   N: p => jump(p, false),
@@ -39,9 +39,19 @@ const FILE_KEYS = {
   h: p => ({ act: "clear_highlight", pane: p }),
 };
 
+// `n` and `N`. With no thread to find, `c` stays on what the pointer is on.
 function jump(pane, next) {
-  ui.found = pane;
+  const el = $("p" + pane);
+  ui.found = el.threads?.some(t => !t.lost) ? pane : null;
+  // The card that comment mode hid shows again, also when the cursor is on its thread already.
+  if (el.shut) (el.shut = null), paintThreads(pane);
   return { act: "jump_thread", pane, next };
+}
+
+// A resume moves the cursor to the last line, off the thread that `n` found.
+function pause(pane) {
+  ui.found = null;
+  return { act: "toggle_pause", pane };
 }
 
 // Discards the threads, so `c` has none to answer.

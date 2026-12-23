@@ -39,7 +39,7 @@ const ON: &str = "document.getElementById('p1').classList.contains('comment-mode
 
 /// Comment mode on in pane 1, with its **Comment mode** button.
 #[track_caller]
-fn comment_mode(r: &mut Rig, c: &Client) {
+pub(super) fn comment_mode(r: &mut Rig, c: &Client) {
     c.eval("document.querySelector('#p1 .head [data-act=cm]').click()")
         .expect("the button");
     c.until(r, "comment mode", &format!("!acts.length && {ON}"));
