@@ -1,46 +1,28 @@
 # About Laura
 
-Laura is a pair-programming operating system for you and your coding agent. Laura runs as an app in your browser or your terminal. Your agent opens your code, diffs and running app beside the chat, and you review them where they are.
+Laura is a runtime for pair-programming with your coding agent. You run your agent and your local apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and running apps in panes, and you can comment on any of them within the workspace. While you work, Laura keeps a journal of the session, linked to your agent's chat.
 
-Read this page to learn where Laura started, what Laura is now, where Laura is going, and how Laura differs from the tools you use now.
+## Look at the work together
 
-## What Laura is
+Coding agents can write code faster than you can follow it, so more of your time goes to understanding and reviewing their work. That is hard to do from a chat transcript, or across an editor, a terminal and a browser. Laura brings the code, the diff and the running app into one workspace, so you and your agent can discuss the work while you look at it together.
 
-Laura runs your coding agent in a shell, and shows the panes that your agent opens beside the shell. In each pane, Laura shows a file, a diff, a log or a page of your running app. You comment on a pane, and submit the inline review into the chat.
+- **Your agent arranges the workspace.** Unlike in an agentic development environment (ADE) or a terminal multiplexer, you do not arrange the panes yourself. Your agent opens, sizes and closes the panes as the task changes.
+- **You review the work within the workspace.** Instead of switching to a pull request or a separate review tool, you can comment in file panes and browser panes, and submit an inline review into the chat.
+- **You see the work as it happens.** While a chat transcript mixes the changes with your agent's commands, a pane shows only the work. Your agent can open a file or a diff, highlight the lines that matter and summarize the change with a say.
+- **You start with the result.** Unlike in an editor, where you start with the code, you can start with the running app. You can use the app in a browser pane and comment on its elements, then open the code when you need the detail.
 
-A workspace is one instance of Laura: one folder, one shell and the shell's panes. You can run many workspaces at the same time. See [Use the workspace](workspace.md).
+## Run your agent and your apps in Laura
 
-## Where Laura started
+Laura runs your agent's CLI in the shell, a terminal on your own machine, so you can keep the agent that you already use. When you build an app, your agent can start the dev server from the shell and open the app in a browser pane, where you can click and type as you would in any browser. See [Show a web app in a browser pane](workspace.md#show-a-web-app-in-a-browser-pane).
 
-Laura started as a TUI: a program in the terminal that tiles panes beside the agent's chat while you pair-program. Your agent opened a file or a diff in a pane with the `laura` CLI, and you reviewed the file in the terminal.
+Laura started as a TUI, a workspace in the terminal, and now opens as a web app in your browser. You can still use the TUI. To compare the two, see [The web app and the TUI](tui-navigation.md#the-web-app-and-the-tui).
 
-The TUI is still part of Laura. To use Laura in your terminal, see [Navigating the TUI](tui-navigation.md).
+## Share a workspace with your agent
 
-## What Laura is now
+A workspace starts with only the shell. As you work together, your agent will build the workspace around the task: opening files, diffs, logs and web pages in panes, and closing the panes that you no longer need. You can comment on a line in a file pane or an element in a browser pane. When you submit your inline review, your agent will receive each comment in the chat with its line or element. See [Use the workspace](workspace.md).
 
-When you run `laura`, Laura starts the web app in your browser. In the web app, Laura adds:
+Each workspace has its own folder and its own shell. To work on several tasks at once, you can run multiple workspaces and switch between them from the Laura server. See [The Laura server](workspace.md#the-laura-server).
 
-- HTML files shown as rendered pages, with their scripts running, and comment mode, where you click an element on the page to comment on the element. See [HTML files](navigation.md#html-files).
-- Browser panes, which show your dev server's page, or any web page, live beside the chat. See [Show a web app in a browser pane](workspace.md#show-a-web-app-in-a-browser-pane).
-- The shell button, which shows your agent's latest say, and the History, which lists what your agent did through Laura. See [The drawer](navigation.md#the-drawer).
-- The Laura server, which starts workspaces and lists the running workspaces at one address. See [The Laura server](workspace.md#the-laura-server).
+## Keep a journal of your work
 
-## Where Laura is going
-
-Today, you read the chat in the shell to follow your agent's work. Laura's next goal is that you and your agent work together on the panes, and you rarely read the shell:
-
-- Your agent shows its work on the panes with motions: marks across panes that your agent plays one step at a time.
-- You reply on the panes, in place of an inline review, with the mouse or the keyboard.
-- Laura records each motion in the journal, so that you can play a motion again later.
-
-To read about the motions, see the GitHub issues [#265](https://github.com/thomaseleff/laura-tui/issues/265), [#266](https://github.com/thomaseleff/laura-tui/issues/266), [#267](https://github.com/thomaseleff/laura-tui/issues/267), [#268](https://github.com/thomaseleff/laura-tui/issues/268) and [#269](https://github.com/thomaseleff/laura-tui/issues/269).
-
-## How Laura differs
-
-| Tool | What the tool is built around | What Laura does in its place |
-|---|---|---|
-| An IDE with an agent | The editor. The IDE puts the agent in a panel inside the editor. | Laura puts your code, pages and apps beside your agent's chat. |
-| An agent chat app | The conversation. The chat app shows the agent's words. | Laura shows your agent's work in panes: the files, diffs and pages that your agent changes. |
-| A terminal multiplexer | Terminals. The multiplexer tiles the terminals that you arrange. | Laura tiles the files, pages and apps that your agent opens, and you comment on each one with inline reviews. |
-
-Laura works with every coding agent CLI, because Laura runs your agent in a plain shell. You keep your agent, and Laura adds the panes.
+Laura records the panes that your agent opens, the lines that it highlights and each say, along with your replies and each inline review that you submit. Every event in the journal carries your agent's session id, so you can later match the events in the workspace to the conversation in the chat. The journal stays on your machine. See [Journal](cli.md#journal).
