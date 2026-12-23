@@ -8,7 +8,7 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 
 use crate::panel::PanelLayout;
-use crate::panel::cursor::{on_card, on_stop};
+use crate::panel::cursor::{cursor_block, has_unit, on_card, on_stop};
 use crate::render::{Block, escape};
 use crate::view::GUTTER_SPANS;
 use crate::{ChangeKind, Panel, PanelRow};
@@ -169,14 +169,14 @@ pub(super) fn block_units(
     focused: bool,
     base: &str,
 ) -> (Vec<String>, Option<usize>) {
-    let mut units = vec![];
-    let mut cursor = None;
+    let mut units = Units::default();
+    let cursor = cursor_block(panel).map(|b| b.rows.start);
     let mut next = 0;
     for b in panel.blocks() {
         let Some(&first) = layout.starts.get(b.rows.start) else {
             continue;
         };
-        between_blocks(panel, layout, lines, next..first, &mut units, &mut cursor);
+        between_blocks(panel, layout, lines, next..first, &mut units);
         // The EOF gap tags the last line but shows below the last block, from the tail call.
         let end = layout.rows[first..]
             .iter()
@@ -186,39 +186,58 @@ pub(super) fn block_units(
         for j in (first..end).filter(|&j| layout.rows[j].comment && !layout.is_card(j)) {
             units.push(row_html(panel, &layout.rows[j], &lines[j]));
         }
-        if b.rows.contains(&panel.cursor) {
-            cursor = Some(units.len());
-        }
         let rows = &layout.rows[first..end];
-        units.push(block_html(
-            panel,
-            b,
-            rows,
-            &lines[first..end],
-            focused,
-            base,
-        ));
+        let cur = cursor == Some(b.rows.start);
+        if cur {
+            units.cursor = Some(units.html.len());
+        }
+        let html = block_html(panel, b, rows, &lines[first..end], focused && cur, base);
+        units.push(html);
         next = end;
     }
     let tail = next..layout.rows.len();
-    between_blocks(panel, layout, lines, tail, &mut units, &mut cursor);
-    (units, cursor)
+    between_blocks(panel, layout, lines, tail, &mut units);
+    (units.html, units.cursor)
 }
 
-/// The rows of `span`, which sits between two blocks or after the last one, without the thread
-/// cards.
+/// A markdown pane's units, in order.
+#[derive(Default)]
+struct Units {
+    html: Vec<String>,
+    /// The unit of the panel's cursor.
+    cursor: Option<usize>,
+    /// Laura left out a blank line above the next unit.
+    spaced: bool,
+}
+
+impl Units {
+    /// Add a unit. `data-sp` marks one below a blank line, which the list spacing and a copy read.
+    fn push(&mut self, html: String) {
+        self.html.push(if std::mem::take(&mut self.spaced) {
+            html.replacen(" data-line=", " data-sp data-line=", 1)
+        } else {
+            html
+        });
+    }
+}
+
+/// The rows of `span`, which sits between two blocks or after the last one: the removed-lines rows
+/// and the lines with a thread. The other lines are blank, and the blocks' own padding spaces them.
 fn between_blocks(
     panel: &Panel,
     layout: &PanelLayout,
     lines: &[Line],
     span: Range<usize>,
-    units: &mut Vec<String>,
-    cursor: &mut Option<usize>,
+    units: &mut Units,
 ) {
     for j in span.filter(|&j| !layout.is_card(j)) {
         let row = &layout.rows[j];
+        if !row.comment && !has_unit(panel, row.line) {
+            units.spaced = true;
+            continue;
+        }
         if !row.comment && row.line == panel.cursor {
-            *cursor = Some(units.len());
+            units.cursor = Some(units.html.len());
         }
         units.push(row_html(panel, row, &lines[j]));
     }
@@ -227,13 +246,13 @@ fn between_blocks(
 /// Block `b`'s unit, from its layout `rows` and their `lines`. Its `data-line` is its first source
 /// line, and each of its [`Block::stops`] carries its own `data-line`. An `hl` block's `data-at`
 /// places the highlight within it, as a fraction of its rows. Its `data-row` starts with `b`, so
-/// copy never joins it to a row.
+/// copy never joins it to a row. `cursor`: the block shows the cursor.
 fn block_html(
     panel: &Panel,
     b: &Block,
     rows: &[PanelRow],
     lines: &[Line],
-    focused: bool,
+    cursor: bool,
     base: &str,
 ) -> String {
     let mut gutter: Vec<Span> = lines[0].spans.iter().take(GUTTER_SPANS).cloned().collect();
@@ -251,7 +270,7 @@ fn block_html(
         change = std::cmp::max_by_key(change, row.change, |k| k.map(ChangeKind::rank));
     }
     let md = mark_cursor_stop(panel, b, b.html().replace('\0', base));
-    let cur = focused && b.rows.contains(&panel.cursor) && !on_card(panel, b) && !on_stop(panel, b);
+    let cur = cursor && !on_card(panel, b) && !on_stop(panel, b);
     let hl = panel
         .highlight
         .is_some_and(|(lo, hi)| lo < b.rows.end && hi >= b.rows.start);

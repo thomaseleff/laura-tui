@@ -4,6 +4,7 @@
 mod common;
 
 use std::io::Write;
+use std::process::Output;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -23,6 +24,17 @@ fn area() -> Rect {
 
 /// Run `laura <args>` against a real tab, draining (and replying) until it exits; return trimmed stdout.
 fn drive(tab: &mut Tab, args: &[&str]) -> String {
+    let out = run(tab, args);
+    assert!(
+        out.status.success(),
+        "laura {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+/// [`drive`]'s output, whatever the exit code.
+fn run(tab: &mut Tab, args: &[&str]) -> Output {
     let name = tab.socket.clone();
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (tx, rx) = mpsc::channel();
@@ -45,12 +57,7 @@ fn drive(tab: &mut Tab, args: &[&str]) -> String {
         thread::sleep(Duration::from_millis(5));
     };
     h.join().unwrap();
-    assert!(
-        out.status.success(),
-        "laura {args:?} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    String::from_utf8_lossy(&out.stdout).trim().to_string()
+    out
 }
 
 #[test]
@@ -186,5 +193,166 @@ fn open_highlight_points_on_open() -> Result<()> {
     // Single-line form: end defaults to start.
     let id2: u64 = drive(&mut tab, &["open", &p, "--no-focus", "--highlight", "2"]).parse()?;
     assert_eq!(tab.panels[&id2].highlight, Some((1, 1)));
+    Ok(())
+}
+
+/// A markdown file with a blank line 2, a paragraph on 3 and 4, a reference definition on 6, and
+/// its last block on 8.
+const BLOCKS: &str = "one\n\ntwo\nmore\n\n[x]: y\n\nend\n";
+
+/// #407: lines that belong to no block return an error, and leave the highlight, the cursor and the
+/// journal as they were. A range loses such lines at both ends.
+#[test]
+fn a_highlight_that_shows_nothing_is_an_error() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let md = dir.path().join("doc.md");
+    std::fs::write(&md, BLOCKS)?;
+    let md = md.to_str().unwrap();
+    let mut tab = spawn_tab()?;
+    let session = format!("highlight-nothing-{}", std::process::id());
+    let ready = drive(&mut tab, &["ready", "--session", &session]);
+    let ready: serde_json::Value = serde_json::from_str(&ready)?;
+    let journal = ready["journal"].as_str().expect("the journal").to_string();
+    let highlights = || -> Result<usize> {
+        let text = std::fs::read_to_string(&journal)?;
+        Ok(text.matches(r#""type":"highlight""#).count())
+    };
+
+    // A blank line opens the pane with no highlight, and warns.
+    let out = run(&mut tab, &["open", md, "--no-focus", "--highlight", "2"]);
+    assert!(out.status.success());
+    let nothing =
+        |lines: &str| format!("pane #1 shows nothing on {lines}: highlight a line of a block");
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.contains(&nothing("line 2")), "{err}");
+    assert_eq!(tab.panels[&1].highlight, None);
+    assert_eq!(
+        highlights()?,
+        0,
+        "a highlight that never showed is in the journal"
+    );
+
+    // From a blank line into the paragraph, and past it: the paragraph's rows alone.
+    drive(&mut tab, &["highlight", "2", "6", "--pane", "1"]);
+    let lit = (tab.panels[&1].highlight, tab.panels[&1].cursor);
+    assert_eq!(tab.panels[&1].highlight_lines(), Some([3, 4]));
+    assert_eq!(lit.0.map(|(lo, _)| lo), Some(lit.1), "the cursor's row");
+    assert_eq!(highlights()?, 1);
+
+    for (args, lines) in [
+        (&["highlight", "2", "--pane", "1"][..], "line 2"),
+        (&["highlight", "6", "--pane", "1"], "line 6"),
+        (&["highlight", "7", "5", "--pane", "1"], "lines 5–7"),
+    ] {
+        let out = run(&mut tab, args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(&nothing(lines)), "{err}");
+        assert_eq!((tab.panels[&1].highlight, tab.panels[&1].cursor), lit);
+    }
+    assert_eq!(highlights()?, 1);
+
+    // A code file highlights a blank line.
+    let rs = dir.path().join("a.rs");
+    std::fs::write(&rs, "fn a() {}\n\nfn b() {}\n")?;
+    let out = run(
+        &mut tab,
+        &["open", rs.to_str().unwrap(), "--highlight", "2"],
+    );
+    assert!(out.status.success());
+    assert_eq!(tab.panels[&2].highlight, Some((1, 1)));
+    assert_eq!(highlights()?, 2);
+    Ok(())
+}
+
+/// #407: a reload that leaves the highlight on no block clears it, or Laura would dim every block.
+#[test]
+fn a_reload_that_empties_the_highlight_clears_it() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let md = dir.path().join("doc.md");
+    std::fs::write(&md, BLOCKS)?;
+    let mut tab = spawn_tab()?;
+    drive(
+        &mut tab,
+        &["open", md.to_str().unwrap(), "--highlight", "3"],
+    );
+    let panel = tab.panels.get_mut(&1).expect("the pane");
+    assert_eq!(panel.highlight_lines(), Some([3, 4]));
+    std::fs::write(&md, "one\n\n\n\nend, below three blank lines\n")?;
+    assert!(panel.reload_if_changed());
+    assert_eq!(panel.highlight, None);
+
+    // Also when the file then shows no block at all.
+    panel.set_highlight(1, 1)?;
+    std::fs::write(&md, "\n\n\n")?;
+    assert!(panel.reload_if_changed());
+    assert_eq!(panel.highlight, None);
+    Ok(())
+}
+
+/// The final review of PR 413: markdown that shows nothing returns the error for each line, on open
+/// too, and a code file with only blank lines still highlights one.
+#[test]
+fn a_highlight_on_markdown_that_shows_nothing_is_an_error() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut tab = spawn_tab()?;
+    for (id, text) in [(1, "\n\n\n"), (2, "[x]: y\n[z]: w\n")] {
+        let md = dir.path().join(format!("{id}.md"));
+        std::fs::write(&md, text)?;
+        let md = md.to_str().unwrap();
+        let nothing = format!("pane #{id} shows nothing on line 2: highlight a line of a block");
+        let out = run(&mut tab, &["open", md, "--no-focus", "--highlight", "2"]);
+        assert!(out.status.success());
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(&nothing), "{err}");
+        let out = run(&mut tab, &["highlight", "2", "--pane", &id.to_string()]);
+        assert_eq!(out.status.code(), Some(1), "{text:?}");
+        let err = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert!(err.contains(&nothing), "{err}");
+        assert_eq!(tab.panels[&id].highlight, None);
+    }
+    let rs = dir.path().join("a.rs");
+    std::fs::write(&rs, "\n\n\n")?;
+    drive(
+        &mut tab,
+        &["open", rs.to_str().unwrap(), "--highlight", "2"],
+    );
+    assert_eq!(tab.panels[&3].highlight, Some((1, 1)));
+    Ok(())
+}
+
+/// A code block hides its fences: the opening one highlights the first code line, and the closing one
+/// the last. The fences of an empty code block show nothing.
+#[test]
+fn a_fence_highlights_the_code_beside_it() -> Result<()> {
+    // A blank line, text, and the end of the file below a closing fence.
+    let text =
+        "text above\n```\na\nb\n```\n\n```\nc\nd\n```\ntext below\n\n```\n```\n\n```\ne\nf\n```\n";
+    let dir = tempfile::tempdir()?;
+    let md = dir.path().join("doc.md");
+    std::fs::write(&md, text)?;
+    let mut tab = spawn_tab()?;
+    drive(&mut tab, &["open", md.to_str().unwrap()]);
+    for (args, lines) in [
+        (&["2"][..], [3, 3]),
+        (&["5"], [4, 4]),
+        (&["5", "6"], [4, 4]),
+        (&["6", "7"], [8, 8]),
+        (&["10"], [9, 9]),
+        (&["16"], [17, 17]),
+        (&["19"], [18, 18]),
+        (&["2", "5"], [3, 4]),
+        (&["99"], [18, 18]),
+    ] {
+        let args = [&["highlight"][..], args, &["--pane", "1"]].concat();
+        drive(&mut tab, &args);
+        assert_eq!(tab.panels[&1].highlight_lines(), Some(lines), "{args:?}");
+    }
+    for args in [&["13"][..], &["14"], &["12", "15"]] {
+        let args = [&["highlight"][..], args, &["--pane", "1"]].concat();
+        let out = run(&mut tab, &args);
+        assert_eq!(out.status.code(), Some(1), "{args:?}");
+        assert_eq!(tab.panels[&1].highlight_lines(), Some([18, 18]), "{args:?}");
+    }
     Ok(())
 }

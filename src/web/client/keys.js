@@ -275,8 +275,8 @@ addEventListener("paste", e => {
 });
 
 // Selecting copies on release, as in the TUI. A file pane copies its text without the gutter,
-// joining the wrapped rows of one line with a space, as `mouse::extract_panel` does. A selection in
-// a thread or popover copies as shown.
+// joining the wrapped rows of one line with a space, as `mouse::extract_panel` does, and with a blank
+// line above a `data-sp` block. A selection in a thread or popover copies as shown.
 addEventListener("mouseup", e => {
   const el = e.target.closest?.(".pane");
   if (!el) return;
@@ -301,7 +301,7 @@ addEventListener("mouseup", e => {
       const frag = r.cloneContents();
       frag.querySelectorAll(".g").forEach(g => g.remove());
       frag.querySelectorAll("td + td, th + th").forEach(c => c.prepend("\t"));
-      if (prev !== null) out += row.dataset.row === prev ? " " : "\n";
+      if (prev !== null) out += row.dataset.row === prev ? " " : "sp" in row.dataset ? "\n\n" : "\n";
       // ponytail: strips push_html's leading newline, and with it a code block's leading blank lines
       out += frag.textContent.replace(/^\n+/, "").trimEnd();
       prev = row.dataset.row;

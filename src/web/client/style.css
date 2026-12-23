@@ -230,7 +230,7 @@ a.brand[href]:hover .logo { opacity: .75; }
 .gcard h3 .lnk:hover { text-decoration: underline; }
 /* The README card is a smaller file pane: zoom keeps the pane's proportions at 14 px, as the base .md margins are px. */
 .gcard .md { font: 16px/1.5 var(--sans); zoom: .875; overflow-wrap: anywhere; }
-/* The card's blocks share one .md, with no .blk padding, so a heading gets the pane's space above it. */
+/* The card's blocks share one .md, with no .blk padding, so a heading has a margin above it. */
 .gcard .md > :is(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-top: 24px; }
 .frow {
   display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; width: 100%; box-sizing: border-box;
@@ -616,13 +616,14 @@ kbd {
 .cmhint button { padding: 2px 8px; border: 0; border-radius: 12px; background: #3a3f4a; font-size: 12px; color: inherit; cursor: pointer; }
 
 /* A rendered markdown block: the gutter on the grid, the block in a proportional font beside it.
-   Blocks are spaced as on GitHub (github-markdown-css). Each block is its own unit, so the spacing
-   is the block's padding, which keeps the gutter's number on the first line. */
+   Blocks are spaced as on a docs site: 16px apart, and 40px above a heading. Each block is its own
+   unit, so the spacing is the block's padding, which keeps the gutter's number on the first line. */
 .blk { position: relative; display: flex; width: calc(var(--cw) * (var(--w) - 2)); cursor: default; --blk: var(--pane); padding-block: 8px; }
-.blk:has(> .md > :is(h1, h2, h3, h4, h5, h6)) { padding-top: 24px; }
-/* A list's items are blocks of their own, closer together. */
-.blk:has(> .md > :is(ul, ol)):has(+ .blk > .md > :is(ul, ol)) { padding-bottom: 0; }
-.blk:has(> .md > :is(ul, ol)) + .blk:has(> .md > :is(ul, ol)) { padding-top: 4px; }
+.blk:has(> .md > h1) { padding-top: 24px; }
+.blk:has(> .md > :is(h2, h3, h4, h5, h6)) { padding-top: 32px; }
+/* A tight list's items are blocks of their own, closer together. `data-sp`: a blank line above. */
+.blk:has(> .md > :is(ul, ol)):has(+ .blk:not([data-sp]) > .md > :is(ul, ol)) { padding-bottom: 0; }
+.blk:has(> .md > :is(ul, ol)) + .blk:not([data-sp]):has(> .md > :is(ul, ol)) { padding-top: 4px; }
 /* A markdown pane's text column (#327): a cap on a line's length, as on GitHub, and a left margin
    that grows with the pane, from one cell to six. Past the cap, the column sits in the middle of
    the space beside the gutter (`--gx`), with equal space on both sides. The threads start at the

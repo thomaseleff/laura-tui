@@ -36,7 +36,7 @@ mod report;
 mod status;
 mod turn;
 mod wait;
-pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, PAGE_NOT_READY};
+pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, NOTHING_SHOWN, PAGE_NOT_READY};
 use mode::DrawerView;
 pub use mode::{Draft, Mode, Overlay};
 pub use report::overflow_warning;

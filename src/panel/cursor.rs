@@ -5,12 +5,22 @@
 use super::Panel;
 use crate::render::Block;
 
-/// The markdown block holding the cursor; `None` in diff view or between blocks.
+/// Whether the web app shows rendered line `row` of a markdown file: a block's line, or a line between
+/// blocks with a thread. The blocks' own padding spaces the other lines.
+pub(crate) fn has_unit(p: &Panel, row: usize) -> bool {
+    p.blocks().iter().any(|b| b.rows.contains(&row)) || p.threads.iter().any(|t| t.line == row)
+}
+
+/// The markdown block holding the cursor; `None` in diff view or on a thread's line between blocks.
+/// The cursor on a line that has no unit belongs to the next block, else to the last one.
 pub(crate) fn cursor_block(p: &Panel) -> Option<&Block> {
     if p.diff_view {
         return None;
     }
-    p.blocks().iter().find(|b| b.rows.contains(&p.cursor))
+    let blocks = p.blocks();
+    let next = blocks.iter().find(|b| p.cursor < b.rows.end);
+    let b = next.or(blocks.last())?;
+    (b.rows.contains(&p.cursor) || !has_unit(p, p.cursor)).then_some(b)
 }
 
 /// Whether the cursor is on one of block `b`'s [`Block::stops`].
@@ -31,8 +41,8 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
         .map(|t| p.thread_source(t).0 + 1)
 }
 
-/// `↑`/`↓` in rendered markdown: one block, stop, card or blank row per keystroke. False in diff
-/// view or for a file without blocks, so `Tab::act` moves the cursor.
+/// `↑`/`↓` in rendered markdown: one block, stop, card or thread between blocks per keystroke. False
+/// in diff view or for a file without blocks, so `Tab::act` moves the cursor.
 pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
     if p.diff_view || p.blocks().is_empty() {
         return false;
@@ -65,13 +75,21 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
         }
         p.cursor = if delta > 0 { rows.end - 1 } else { rows.start };
     }
-    p.move_cursor(delta);
-    // A move into a block goes to its first row, or `↑` to its last stop; at either end of the
-    // file, the cursor keeps its row.
+    loop {
+        let at = p.cursor;
+        p.move_cursor(delta);
+        // At either end of the file, the cursor keeps its row.
+        if p.cursor == at {
+            p.cursor = before;
+            return true;
+        }
+        if has_unit(p, p.cursor) {
+            break;
+        }
+    }
+    // A move into a block goes to its first row, or `↑` to its last stop.
     if let Some(b) = cursor_block(p) {
-        p.cursor = if b.rows.contains(&before) {
-            before
-        } else if delta < 0 {
+        p.cursor = if delta < 0 {
             b.stops().last().map_or(b.rows.start, |&(row, _)| row)
         } else {
             b.rows.start

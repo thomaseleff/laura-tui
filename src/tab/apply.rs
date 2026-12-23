@@ -33,7 +33,7 @@ impl Tab {
     ) -> Vec<String> {
         // A file in a browser pane's place closes its page.
         self.browsers.remove(&id);
-        let mut diff_warning = None;
+        let (mut diff_warning, mut highlight_warning) = (None, None);
         let panel = if browser::is_url(path) {
             Panel::page(path.to_string())
         } else {
@@ -41,8 +41,10 @@ impl Tab {
             panel.set_follow(follow);
             // `set_highlight` after `set_follow` so an explicit highlight range
             // wins the *first* frame's viewport over tail-follow when both are set.
-            if let Some((start, end)) = highlight {
-                panel.set_highlight(start, end);
+            if let Some((start, end)) = highlight
+                && panel.set_highlight(start, end).is_err()
+            {
+                highlight_warning = Some(shows_nothing(id, start, end));
             }
             // Open-into-diff: refusal (no git / nothing to diff) becomes a warning.
             diff_warning = diff.then(|| panel.set_diff_view(true).err()).flatten();
@@ -63,9 +65,8 @@ impl Tab {
                 "diff markers unavailable — install `git` to see the changed lines tinted".into(),
             );
         }
-        if let Some(w) = diff_warning {
-            warnings.push(w);
-        }
+        warnings.extend(highlight_warning);
+        warnings.extend(diff_warning);
         let report = self.report(area);
         if let Some(w) = report
             .panes
@@ -359,7 +360,8 @@ impl Tab {
             replaced: false,
             edit,
         });
-        if let Some((start, end)) = highlight {
+        // The History shows only a highlight that the pane took.
+        if let Some((start, end)) = highlight.filter(|_| self.panels[&new].highlight.is_some()) {
             self.log_event(Event::Highlight {
                 pane: new,
                 start: Some(start),
@@ -620,7 +622,11 @@ impl Tab {
                 ),
             };
         }
-        panel.set_highlight(start, end);
+        if panel.set_highlight(start, end).is_err() {
+            return Response::Error {
+                message: shows_nothing(target, start, end),
+            };
+        }
         let paused = panel.paused;
         self.log_event(Event::Highlight {
             pane: target,
@@ -890,5 +896,21 @@ impl Tab {
         (1..=50)
             .find(|&r| rect(r).is_some_and(|rc| rc.height as usize >= need))
             .unwrap_or(50)
+    }
+}
+
+/// The agent's text for a highlight on lines that belong to no block.
+fn shows_nothing(pane: PaneId, start: u32, end: u32) -> String {
+    let lines = line_words(start, end);
+    format!("pane #{pane} shows nothing on {lines}: highlight a line of a block")
+}
+
+/// `line 12`, or `lines 12–13` for a range, which the agent can give in either order.
+pub(super) fn line_words(start: u32, end: u32) -> String {
+    let (lo, hi) = (start.min(end), start.max(end));
+    if lo == hi {
+        format!("line {lo}")
+    } else {
+        format!("lines {lo}–{hi}")
     }
 }
