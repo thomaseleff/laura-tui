@@ -363,6 +363,9 @@ fn c_answers_a_thread_in_a_browser_pane() -> Result<()> {
         "the card",
         &format!("document.querySelector('{card}')"),
     );
+    // The closed comment box makes the card smaller, and the card takes its new place in the next frame.
+    c.eval("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        .unwrap();
     let (cx, cy) = middle(&c, card);
     c.hover(cx, cy);
     c.until(

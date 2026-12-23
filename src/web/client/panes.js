@@ -370,9 +370,10 @@ export function onLayout(m) {
   }
   unseen.delete(m.focus);
   // Comment mode ends with the view it is for: the diff view takes no comment.
-  const cm = ui.commentMode !== null && pane(ui.commentMode)?.kind;
+  const was = pane(ui.commentMode)?.kind;
   setLayout(m);
-  if (cm && pane(ui.commentMode) && (pane(ui.commentMode).diff || pane(ui.commentMode).kind !== cm)) setCommentMode(null);
+  const now = pane(ui.commentMode);
+  if (was && now && (now.diff || now.kind !== was)) setCommentMode(null);
   // Laura's modes: the draft's box, the help and the pane selector.
   followDraft();
   paintOverlays();
