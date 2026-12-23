@@ -29,7 +29,7 @@ export const ui = {
   // The pane whose thread list is open, and the pane whose **More** is open.
   listOpen: null,
   moreOpen: null,
-  // The page's pane in comment mode, where a click on the page picks an element to comment on.
+  // The pane in comment mode, where a click picks a line or an element to comment on.
   commentMode: null,
   // The pane whose thread `n` or `N` found last, until the pointer moves: `c` answers that thread.
   found: null,

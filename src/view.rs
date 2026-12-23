@@ -640,7 +640,7 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 if web {
                     (
                         "c",
-                        "Comment on the line under the pointer, or turn on comment mode",
+                        "Comment on the line under the pointer or a page's selected element, or turn on comment mode",
                     )
                 } else {
                     ("c", "Comment on the cursor")
