@@ -210,7 +210,7 @@ Each motion is a common sequence of `laura` commands, with when to use it.
 3. Run `laura highlight` again to move the highlight as the conversation moves on.
 4. Run `laura highlight --off [--pane <id>]` to clear the highlight (or your partner presses `h` on the focused pane).
    - On a frozen pane, `laura highlight` returns an error, but `--off` still clears the highlight.
-   - If `laura highlight` returns `pane #N shows nothing on line 12: highlight a line of a block`, read the markdown file and highlight a line with text. `laura open --highlight` prints the same text as a warning.
+   - If `laura highlight` returns `pane #N shows nothing on line 12: highlight a line of a block`, read the markdown file and highlight a line of a paragraph, heading, list, table or code block. `laura open --highlight` prints the same text as a warning.
 5. In a browser pane, run `laura highlight '<selector>' --pane <id>` to highlight an element. Laura outlines the element and scrolls the page to it.
 
 **Use when** you want to show a reference while you explain with `laura say`, or when your partner asks you to explain something step by step.
