@@ -169,6 +169,8 @@ pub struct Thread {
     pub root: Note,
     /// Newest last, one level deep.
     pub replies: Vec<Note>,
+    /// `n` or `N` found this thread last (`Panel::on_found_thread`).
+    found: bool,
 }
 
 impl Thread {
@@ -178,6 +180,7 @@ impl Thread {
             collapsed: false,
             root,
             replies: vec![],
+            found: false,
         }
     }
 
@@ -804,7 +807,7 @@ impl Panel {
             .threads
             .iter()
             .map(|t| t.line)
-            .filter(|&l| !self.anchors.get(l).is_some_and(|a| a.lost));
+            .filter(|&l| !self.lost(l));
         if fwd {
             lines
                 .clone()
@@ -818,6 +821,29 @@ impl Panel {
                 .max()
                 .or_else(|| lines.max())
         }
+    }
+
+    /// `n` or `N`: the cursor on the thread that `thread_jump` finds, which is the found thread now.
+    pub(crate) fn jump_thread(&mut self, fwd: bool) {
+        let found = self.thread_jump(fwd);
+        for t in &mut self.threads {
+            t.found = Some(t.line) == found;
+        }
+        if let Some(row) = found {
+            self.cursor = row;
+            self.show_cursor();
+        }
+    }
+
+    /// The cursor is still on the thread that `n` or `N` found last, and the page still has its element.
+    pub(crate) fn on_found_thread(&self) -> bool {
+        self.cursor_thread()
+            .is_some_and(|t| t.found && !self.lost(t.line))
+    }
+
+    /// The page lost the element of row `line`, in a browser pane.
+    fn lost(&self, line: usize) -> bool {
+        self.anchors.get(line).is_some_and(|a| a.lost)
     }
 
     /// `Shift+S`: build the review, hand it to `send`, and clear the threads only once it's sent —

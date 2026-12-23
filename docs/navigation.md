@@ -221,7 +221,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `↑` `↓` | — | Scrolls the pane. |
 | `n` `N` | — | Goes to the next or previous thread, and outlines its line or element. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | Comment mode | Comments on the line or the element under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line, no element and no thread, turns on [comment mode](workspace.md#comment-mode). |
+| `c` | Comment mode | Comments on the line or the element under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, comments in that thread. After `n` or `N`, comments in the thread that Laura found, while Laura still outlines the thread and until you move the pointer. When the pointer is on no line, no element and no thread, turns on [comment mode](workspace.md#comment-mode). |
 | `r` | **–** | Collapses or expands the outlined thread, or every thread when Laura outlines no thread. Laura brings the outlined thread into view when you expand it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |

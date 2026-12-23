@@ -6,7 +6,7 @@ import { $, act, draft, esc, layout, pane, patchModes, ui } from "./state.js";
 import { headClick, ic, tip, TOOLS } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { clearRetryNotice, paintHint, paintStatus } from "./bottom.js";
-import { frameOf, paintLines } from "./pages.js";
+import { frameOf, paintLines, setCommentMode } from "./pages.js";
 import { strings } from "./main.js";
 
 // The comment's box (`draft()`).
@@ -329,16 +329,14 @@ export function cardClick(id, e) {
 }
 
 // A comment on `line`: the cursor goes there, and the comment box opens.
-export function beginAt(id, line) {
-  act({ act: "set_cursor", pane: id, line });
-  begin(id, "comment");
-}
+export const beginAt = (id, line) => begin(id, "comment", { act: "comment_at", pane: id, line });
 
-// `msg`: the act that starts the draft, when not `begin_comment` or `begin_review`, such as a
-// browser pane's `browser_pick`. Laura opens the draft, and its layout frame shows it (`followDraft`).
+// `msg`: the act that starts a comment. Laura opens the draft, and its layout frame shows it
+// (`followDraft`). A comment's reply with no text has no draft: Laura found nothing to comment on.
 export function begin(id, kind, msg) {
-  act(msg ?? { act: kind === "comment" ? "begin_comment" : "begin_review", pane: id }, r => {
+  act(msg ?? { act: "begin_review", pane: id }, r => {
     if (!r.ok) return;
+    if (kind === "comment" && r.text === null) return setCommentMode(id);
     ui.listOpen = null;
     ui.box = { text: r.text ?? "", busy: false, failed: false };
   });
@@ -374,8 +372,6 @@ export function confirmDraft(now = false) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
         // An empty comment has no card.
         if (a.act === "comment" && box.text.trim()) $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
-        // The thread is gone, so `c` doesn't answer it.
-        if (a.act !== "comment" || !box.text.trim()) ui.found = null;
         endDraft(d.pane);
         return goThread(d.pane);
       }

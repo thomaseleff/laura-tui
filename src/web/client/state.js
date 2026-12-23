@@ -31,7 +31,8 @@ export const ui = {
   moreOpen: null,
   // The pane in comment mode, where a click picks a line or an element to comment on.
   commentMode: null,
-  // The pane whose thread `n` or `N` found last, until the pointer moves: `c` answers that thread.
+  // The pane of the last `n` or `N`, until the pointer moves. Laura knows the thread that it found, and
+  // whether `c` answers it (`Tab::comment_at`).
   found: null,
   // The HTML page (its `iframe`) that the pointer is in: `c` comments on the element under it.
   page: null,

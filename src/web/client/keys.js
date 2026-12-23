@@ -7,7 +7,7 @@ import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, pointedAt, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
-import { begin, beginAt, closeDraft, confirmDraft, draftBox, paintPops, paintThreads, units } from "./review.js";
+import { begin, closeDraft, confirmDraft, draftBox, paintPops, paintThreads, units } from "./review.js";
 import { frameOf, lineAt, setCommentMode } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
 import { closeMenu, go, leaving } from "./workspaces.js";
@@ -31,7 +31,7 @@ const FILE_KEYS = {
   ArrowLeft: p => ({ act: "scroll_h", pane: p, delta: -1 }),
   ArrowRight: p => ({ act: "scroll_h", pane: p, delta: 1 }),
   d: p => ({ act: "toggle_diff", pane: p }),
-  p: p => pause(p),
+  p: p => ({ act: "toggle_pause", pane: p }),
   r: p => ({ act: "toggle_thread", pane: p }),
   n: p => jump(p, true),
   N: p => jump(p, false),
@@ -39,25 +39,13 @@ const FILE_KEYS = {
   h: p => ({ act: "clear_highlight", pane: p }),
 };
 
-// `n` and `N`. With no thread to find, `c` stays on what the pointer is on.
+// `n` and `N`.
 function jump(pane, next) {
   const el = $("p" + pane);
-  ui.found = el.threads?.some(t => !t.lost) ? pane : null;
+  ui.found = pane;
   // The card that comment mode hid shows again, also when the cursor is on its thread already.
   if (el.shut) (el.shut = null), paintThreads(pane);
   return { act: "jump_thread", pane, next };
-}
-
-// A resume moves the cursor to the last line, off the thread that `n` found.
-function pause(pane) {
-  ui.found = null;
-  return { act: "toggle_pause", pane };
-}
-
-// Discards the threads, so `c` has none to answer.
-function refresh(pane) {
-  ui.found = null;
-  return { act: "refresh", pane };
 }
 
 // The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it. Chrome can send
@@ -224,56 +212,41 @@ function browserPaneKey(e, ctrl, k, id) {
     return take(e), act({ act: "browser_history", pane: id, delta: e.key === "ArrowLeft" ? -1 : 1 });
   }
   if (!mods(e) && SCROLL_KEYS.includes(e.key)) return take(e), toPage(id, e);
-  if (ctrl && k === "r") return take(e), act(refresh(id));
+  if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
-  // `c` answers a thread first, then comments on the element under the pointer; off the page, it turns
-  // on comment mode.
-  // Before `laura ready`, the pick returns the notice that asks for it.
-  if (bare && e.key === "c") {
-    take(e);
-    if (layout.agent && answerThread(id)) return;
-    // On a pin, `c` comments in the pin's thread.
-    const pin = el.querySelector(".mk-pin:hover"), at = pointedAt(el);
-    if (pin) return beginAt(id, +pin.dataset.line);
-    if (!at && layout.agent) return setCommentMode(id);
-    const { x, y } = at ?? { x: -1, y: -1 };
-    return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
-  }
+  if (bare && e.key === "c") return take(e), commentKey(id);
   if (bare && e.key === "S") return take(e), begin(id, "review");
   if (bare && e.key === "Escape") return take(e), focusPane(0);
   if (bare && ["x", "n", "N", "r", "h"].includes(e.key)) return take(e), act(FILE_KEYS[e.key](id));
 }
 
-// `c` answers a thread before it reads the pointer's line or element: the thread that `n` or `N` found,
-// else the thread whose card is under the pointer. Laura takes the acts in order, so its cursor is on
-// the found thread by then. True when there is such a thread.
-function answerThread(id) {
-  const el = $("p" + id);
-  if (ui.found === id && el.threads?.some(t => !t.lost)) return begin(id, "comment"), true;
-  const card = el.querySelector(".card[data-th]:hover");
-  if (card) beginAt(id, +card.dataset.th);
-  return !!card;
-}
-
-// `c` on a file pane or an HTML page: a thread's answer, a comment on the line or element under the
-// pointer, or comment mode with neither there.
-function commentKey(id) {
+// What the pointer is on, for `c`: the line of a card's or a pin's thread, a browser pane's point, or
+// the line of a page's element or a file. `null` on none of these.
+function placeAt(id) {
   const el = $("p" + id), fr = frameOf(id);
-  if (tooSmall(el)) return;
-  // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
-  if (!layout.agent || pane(id).diff) return begin(id, "comment");
-  if (answerThread(id)) return;
+  const th = el.querySelector(".card[data-th]:hover")?.dataset.th ?? el.querySelector(".mk-pin:hover")?.dataset.line;
+  if (th) return { line: +th };
+  if (pane(id).kind === "browser") return pointedAt(el);
   // A page that opens under a still pointer reports no move, and Chrome can keep the frame's `:hover`
   // off after the pointer comes back, so either one counts.
   const inPage = fr && (ui.page === fr || fr.matches(":hover"));
   const line = fr ? inPage && fr.at : lineAt(el)?.dataset.line;
-  if (line) beginAt(id, +line);
-  else setCommentMode(id);
+  return line ? { line: +line } : null;
+}
+
+// `c`: Laura answers the thread that `n` or `N` found, else comments on what the pointer is on, else
+// comment mode turns on (`begin`).
+function commentKey(id) {
+  if (tooSmall($("p" + id))) return;
+  const at = placeAt(id), found = ui.found === id;
+  // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
+  if (!at && !found && layout.agent && !pane(id).diff) return setCommentMode(id);
+  begin(id, "comment", { act: at && "x" in at ? "browser_pick" : "comment_at", pane: id, found, ...at });
 }
 
 function filePaneKey(e, ctrl, k, id) {
-  if (ctrl && k === "r") return take(e), act(refresh(id));
+  if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
   if (bare && e.key === "Escape") return take(e), focusPane(0);

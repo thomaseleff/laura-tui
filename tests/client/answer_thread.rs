@@ -591,6 +591,21 @@ fn c_after_a_resume_comments_under_the_pointer() -> Result<()> {
     let under = c.eval(UNDER).unwrap().as_u64().expect("a line") as u32;
     assert_ne!(under, 200);
     c_opens_the_box_on(&mut r, &c, under);
+
+    // `p` that pauses leaves the position on the thread, and the pane header's button resumes too.
+    back_to_l2(&mut r, &c);
+    n_finds_l100(&mut r, &c);
+    c.press(P);
+    c.until(&mut r, "paused", &format!("!acts.length && {paused}"));
+    c_opens_the_box_on(&mut r, &c, 100);
+    c.eval("document.querySelector('#p1 .head [data-act=toggle_pause]').click()")
+        .unwrap();
+    c.until(
+        &mut r,
+        "the last line",
+        &format!("!acts.length && !{paused} && {}", line_in_view(200)),
+    );
+    c_opens_the_box_under_the_pointer(&mut r, &c, "Resume");
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -618,5 +633,228 @@ fn n_shows_the_card_that_comment_mode_hid() -> Result<()> {
     drop((r, c));
     let (mut r, c) = with_url(&path, "/rows")?;
     shows(&mut r, &c, "#b");
+    Ok(())
+}
+
+/// Laura's position on L2, with the pointer on that line at the top of the pane.
+#[track_caller]
+fn back_to_l2(r: &mut Rig, c: &Client) {
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 2 })")
+        .unwrap();
+    c.until(r, "the cursor", "!acts.length");
+    scroll_to(c, 0);
+    hover_line(r, c, 2);
+}
+
+/// `c` opens the comment box on the line under the pointer, which no step moved.
+#[track_caller]
+fn c_opens_the_box_under_the_pointer(r: &mut Rig, c: &Client, what: &str) {
+    let under = c.eval(UNDER).unwrap().as_u64().expect(what) as u32;
+    assert!(![2, 100].contains(&under), "{what}: L{under}");
+    c_opens_the_box_on(r, c, under);
+}
+
+/// #406: `c` leaves the thread that `n` found when the thread goes or Laura's position moves, whatever
+/// did it and with no move of the pointer. A keystroke that changes neither keeps the thread.
+#[test]
+fn c_follows_lauras_position_after_n() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = threads(&path)?;
+    n_finds_l100(&mut r, &c);
+    c.press(P); // this pane can't pause
+    c_opens_the_box_on(&mut r, &c, 100);
+
+    back_to_l2(&mut r, &c);
+    n_finds_l100(&mut r, &c);
+    r.drive(&["highlight", "130", "--pane", "1"]);
+    c.until(&mut r, "the highlight", &line_in_view(130));
+    c_opens_the_box_under_the_pointer(&mut r, &c, "the agent's highlight");
+
+    // The History's row of the agent's comment, clicked from the keyboard.
+    r.drive(&["comment", "180", "a thread", "--pane", "1"]);
+    const ROW: &str = "[...document.querySelectorAll('#p0 .te.hr[data-i]')].at(-1)";
+    c.until(
+        &mut r,
+        "the History row",
+        &format!("{ROW}?.textContent.includes('180')"),
+    );
+    back_to_l2(&mut r, &c);
+    n_finds_l100(&mut r, &c);
+    c.eval(&format!("{ROW}.click()")).unwrap();
+    c.until(
+        &mut r,
+        "L180",
+        &format!("!acts.length && {}", line_in_view(180)),
+    );
+    c_opens_the_box_under_the_pointer(&mut r, &c, "a History row");
+
+    back_to_l2(&mut r, &c);
+    n_finds_l100(&mut r, &c);
+    c.eval(&format!(
+        "document.querySelector('{CARD} [data-act=delete]').click()"
+    ))
+    .unwrap();
+    c.until(
+        &mut r,
+        "no thread on L100",
+        &format!("!acts.length && !document.querySelector('{CARD}')"),
+    );
+    c_opens_the_box_under_the_pointer(&mut r, &c, "Delete");
+
+    // A new thread on the line of a discarded one is not the thread that `n` found.
+    back_to_l2(&mut r, &c);
+    c.press(N);
+    c.until(
+        &mut r,
+        "L150",
+        &format!("!acts.length && {} && {UNDER} > 100", line_in_view(150)),
+    );
+    c.eval("document.querySelector('#p1 .head [data-act=refresh]').click()")
+        .unwrap();
+    c.until(
+        &mut r,
+        "no threads",
+        "!acts.length && !document.querySelector('#p1 .rows .card')",
+    );
+    r.drive(&["comment", "150", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the new thread",
+        "document.querySelector('#p1 .rows .card[data-th=\"150\"]')",
+    );
+    c_opens_the_box_under_the_pointer(&mut r, &c, "Refresh");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: Laura decides what `c` comments on, so a frame that the web app didn't get yet changes nothing.
+#[test]
+fn c_needs_no_new_frame() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    const NO_THREADS: &str = "document.getElementById('p1').threads = []";
+    let (mut r, c, _dir) = threads(&path)?;
+    c.eval(NO_THREADS).unwrap();
+    c.press(N);
+    c_opens_the_box_on(&mut r, &c, 100);
+    for old in [
+        "layout.agent = false",
+        "layout.panes.find(p => p.id === 1).diff = true",
+    ] {
+        back_to_l2(&mut r, &c);
+        hover_line(&mut r, &c, 5);
+        c.eval(old).unwrap();
+        c_opens_the_box_on(&mut r, &c, 5);
+    }
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/tall")?;
+    r.drive(&["comment", "#end", "a thread", "--pane", "1"]);
+    let line = c.until(
+        &mut r,
+        "the thread",
+        "document.getElementById('p1').threads?.[0]?.line",
+    );
+    let (x, y) = middle(&c, "#p1 .view canvas");
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "the pointer on the page",
+        "document.getElementById('p1').at",
+    );
+    c.eval(NO_THREADS).unwrap();
+    c.press(N);
+    c_opens_the_box_on(&mut r, &c, line.as_u64().expect("a line") as u32);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: `n` that finds no thread leaves nothing for `c` to answer, also when Laura's position is on a
+/// thread that the user starts later.
+#[test]
+fn n_that_finds_nothing_marks_no_later_thread() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    const ON: &str = "document.getElementById('p1').classList.contains('comment-mode')";
+    c.hover(2.0, 2.0);
+    c.press(N);
+    c.press(C);
+    c.until(&mut r, "comment mode", &format!("{ON} && !layout.draft"));
+    c.press(ESCAPE);
+    c.until(&mut r, "comment mode off", &format!("!{ON}"));
+
+    hover_line(&mut r, &c, 2);
+    c.press(N);
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment box",
+        "!acts.length && layout.draft?.line === 2 && document.activeElement?.matches('textarea')",
+    );
+    c.type_text("mine");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the thread",
+        "!acts.length && !layout.draft && document.querySelector('#p1 .card[data-th=\"2\"]')",
+    );
+    scroll_to(&c, 1500);
+    c.until(
+        &mut r,
+        "another line under the pointer",
+        &format!("{UNDER} > 2 && {UNDER} !== 100"),
+    );
+    c_opens_the_box_under_the_pointer(&mut r, &c, "a scroll");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a browser pane that is too small to show its page takes no `c`, as a file pane.
+#[test]
+fn c_does_nothing_in_a_small_browser_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, "a\n")?;
+    let file = file.to_string_lossy();
+    r.drive(&[
+        "open",
+        &file,
+        "--split",
+        "1",
+        "--dir",
+        "v",
+        "--ratio",
+        "88",
+        "--no-focus",
+    ]);
+    c.until(
+        &mut r,
+        "a small pane",
+        "document.querySelector('#p1 .narrow').offsetHeight > 0 && layout.focus === 1",
+    );
+    c.hover(2.0, 2.0);
+    c.press(C);
+    // Laura takes the keystrokes in order, so `c` is done when the help shows.
+    c.eval("act({ act: 'overlay', overlay: 'help' })").unwrap();
+    c.until(
+        &mut r,
+        "the help",
+        "!acts.length && layout.modes.includes('help')",
+    );
+    assert_eq!(
+        c.eval("[ui.commentMode, layout.draft ?? null]"),
+        Ok(json!([null, null]))
+    );
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }

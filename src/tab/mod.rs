@@ -200,6 +200,16 @@ pub enum UserAction {
     BeginComment {
         pane: PaneId,
     },
+    /// `c` in the web app, and a click in comment mode: a comment's draft, as `BeginComment`, in the
+    /// thread that `n` or `N` found, else on `line`. `Ok(None)` with neither. `found`: the pointer has
+    /// not moved since `n` or `N`. `line`: the 1-based line under the pointer.
+    CommentAt {
+        pane: PaneId,
+        #[serde(default)]
+        found: bool,
+        #[serde(default)]
+        line: Option<u32>,
+    },
     /// `Shift+S`: `Ok` opens the review body's draft.
     BeginReview {
         pane: PaneId,
@@ -371,9 +381,11 @@ pub enum UserAction {
         pane: PaneId,
         url: String,
     },
-    /// Start a comment on the element at the point, in CSS px from the canvas's top left.
+    /// `CommentAt` with the element at the point, in CSS px from the canvas's top left.
     BrowserPick {
         pane: PaneId,
+        #[serde(default)]
+        found: bool,
         x: f64,
         y: f64,
     },

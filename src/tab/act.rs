@@ -54,7 +54,8 @@ fn sends(bytes: &[u8]) -> bool {
 }
 
 impl Tab {
-    /// Apply one user action. `Ok(Some(text))` only from `BeginComment`; `Err` carries the notice.
+    /// Apply one user action. `Ok(Some(text))` only from an action that opens a comment's draft; `Err`
+    /// carries the notice.
     /// Every field is untrusted.
     pub fn act(&mut self, action: UserAction) -> Result<Option<String>, Error> {
         use UserAction as A;
@@ -93,17 +94,14 @@ impl Tab {
                 }
             }
             A::JumpThread { pane, next } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(row) = p.thread_jump(next) {
-                    p.cursor = row;
-                    p.show_cursor();
-                }
+                self.panel_mut(pane)?.jump_thread(next);
             }
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
             A::SetCursor { pane, line } => self.panel_mut(pane)?.set_cursor_line(line),
             A::OpenLink { pane, href } => self.open_link(pane, &href)?,
             A::OpenPath { path, line, diff } => self.open_path(&path, line, diff)?,
             A::BeginComment { pane } => return self.begin_comment(pane).map(Some),
+            A::CommentAt { pane, found, line } => return self.comment_at(pane, found, line),
             A::Comment { pane, line, text } => self.comment(pane, line, text)?,
             A::BeginReview { pane } => self.begin_review(pane)?,
             A::Submit { pane, body, after } => self.submit(pane, &body, after)?,
@@ -179,7 +177,9 @@ impl Tab {
                 let url = browser::address(&url)?;
                 self.navigate(pane, url)?;
             }
-            A::BrowserPick { pane, x, y } => return self.pick(pane, x, y).map(Some),
+            A::BrowserPick { pane, found, x, y } => {
+                return self.pick(pane, found, x, y).map(Some);
+            }
             A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
             A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
@@ -227,9 +227,28 @@ impl Tab {
         Ok(self.open_comment(pane))
     }
 
-    /// A click in comment mode: the comment's draft on the element at the point.
-    fn pick(&mut self, pane: PaneId, x: f64, y: f64) -> Result<String, Error> {
-        self.comment_gate(pane)?;
+    /// `CommentAt`.
+    fn comment_at(
+        &mut self,
+        pane: PaneId,
+        found: bool,
+        line: Option<u32>,
+    ) -> Result<Option<String>, Error> {
+        let p = self.comment_gate(pane)?;
+        if !(found && p.on_found_thread()) {
+            let Some(line) = line else {
+                return Ok(None);
+            };
+            p.set_cursor_line(line);
+        }
+        self.begin_comment(pane).map(Some)
+    }
+
+    /// `BrowserPick`.
+    fn pick(&mut self, pane: PaneId, found: bool, x: f64, y: f64) -> Result<String, Error> {
+        if self.comment_gate(pane)?.on_found_thread() && found {
+            return self.begin_comment(pane);
+        }
         let (selector, quote, url) = self.page(pane)?.pick(x, y)?.ok_or(browser::NO_ELEMENT)?;
         let p = self.panel_mut(pane)?;
         p.cursor = p.anchor(&selector, &quote, &url);

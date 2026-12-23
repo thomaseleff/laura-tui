@@ -7,7 +7,7 @@ import { tooSmall } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { addMark, emuFit, pinWho } from "./browser-pane.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
-import { begin, goThread, keepDraft, paintThreads, units } from "./review.js";
+import { beginAt, goThread, keepDraft, paintThreads, units } from "./review.js";
 
 // A row's or block's text, without its gutter.
 function unitText(u) {
@@ -328,12 +328,12 @@ addEventListener("message", e => {
   if (m.laura === "line") {
     if (m.pin === true) return pinClick(id, m.line);
     focusPane(id);
-    if (Number.isInteger(m.line)) act({ act: "set_cursor", pane: id, line: m.line });
+    // Only in comment mode, so a page's script can't open a comment box.
+    const pick = m.pick === true && ui.commentMode === id;
+    if (Number.isInteger(m.line)) pick ? beginAt(id, m.line) : act({ act: "set_cursor", pane: id, line: m.line });
     // A text field or a selection keeps the keystrokes; anything else gives them back to Laura.
     if (!m.editable) root.focus({ preventScroll: true });
     paintHint();
-    // Only in comment mode, so a page's script can't open a comment box.
-    if (m.pick === true && ui.commentMode === id && Number.isInteger(m.line)) begin(id, "comment");
   } else if (m.laura === "esc") {
     // The field takes `Esc` first: comment mode stays on until the next `Esc`.
     root.focus({ preventScroll: true });

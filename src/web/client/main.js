@@ -148,9 +148,9 @@ export function connect() {
 // Not the user's move, so not `focusPane`: `layout` is still the old frame here.
 function reopenDraft(m, d) {
   act({ act: "focus", pane: d.pane });
-  if (d.kind === "comment") act({ act: "set_cursor", pane: d.pane, line: d.line });
+  const comment = d.kind === "comment";
   // Laura's notice shows a failed begin; the box closes with it.
-  act({ act: d.kind === "comment" ? "begin_comment" : "begin_review", pane: d.pane }, r => r.ok || (patchModes(null, "draft"), onLayout(layout)));
+  act({ act: comment ? "comment_at" : "begin_review", pane: d.pane, ...(comment && { line: d.line }) }, r => r.ok || (patchModes(null, "draft"), onLayout(layout)));
   Object.assign(m, { focus: d.pane, draft: d, modes: [...m.modes, "draft"] });
   ui.box.busy = false;
 }
