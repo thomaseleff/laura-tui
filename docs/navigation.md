@@ -146,7 +146,7 @@ When Laura can't show a command again, Laura changes nothing and shows one of th
 - `⚠ No element matches <selector> in pane #<n>.` when the element is gone from the page.
 - `⚠ The page in pane #<n> isn't ready. Try again once it has loaded.` while the page loads or shows a dialog.
 - `⚠ Pane #<n> is frozen. Submit or refresh its inline review first.` when the pane is frozen.
-- `⚠ Pane #<n> shows nothing on line <n> now.` when the file changed and a `highlight` row's lines are now blank lines between blocks. For more than one line, the notice names the range, such as `lines 12–13`.
+- `⚠ Pane #<n> shows nothing on line <n> now.` when the file changed and a `highlight` row's lines now show nothing, such as a blank line between two blocks. For more than one line, the notice names the range, such as `lines 12–13`.
 - `⚠ Pane #<n> is an editor pane, which shows no highlight or diff.` when an editor pane shows the file of a `highlight` row of lines or a `diff` row.
 - `⚠ To start Laura's browser again, press Ctrl+R in a browser pane.` when Laura's browser exited.
 
@@ -329,7 +329,7 @@ Laura shows a markdown file as rendered markdown.
 - Press `↑` or `↓` to move the cursor one block at a time: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, the cursor moves one code line, table row or nested list item at a time.
 - When you comment on one of those lines, Laura puts the comment on that line. Anywhere else in a block, Laura puts the comment on the block's first line.
 - When the agent highlights a line in a block, Laura highlights the whole block.
-- In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks. Laura shows a row for a link's reference definition, such as `[setup]: setup.md`, only when the definition changed since git `HEAD`: a tinted line number with no text.
+- In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks. Laura shows a line number with no text for a line outside the blocks in two cases: the line has a thread, or the line has text that changed since git `HEAD`, such as the link's reference definition `[setup]: setup.md`.
 - Scroll a wide table or code block sideways with the mouse or trackpad.
 - Press `d` to see the changes as source lines.
 - Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane. Laura opens an `http` or `https` link in a new browser tab.
