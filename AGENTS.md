@@ -155,6 +155,21 @@ For prose in `README.md`, `docs/`, and skills.
 - **Use the glossary terms exactly.** When citing an error or notice, copy its exact text.
 - **Experimental means early, not unsafe.** Describe an experimental feature as a minimal implementation of a pattern that's still evolving, not as a warning.
 
+### User-facing docs
+
+These rules add to the rules above for the docs that introduce or teach Laura: `README.md`, `docs/about.md`, `docs/index.md`, `docs/tutorial.md`, `docs/workspace.md`, and the introduction of each reference page. `docs/about.md` is the example to follow. The reference sections, `docs/protocol.md`, `docs/agent-reference.md` and the skills use only the rules above.
+
+- **Start from the reader's problem**, in terms that a developer knows: "Coding agents can write code faster than you can follow it." Don't open with a metaphor or a list of features.
+- **Contrast Laura with the tools the reader uses:** "Unlike in a terminal multiplexer, you do not arrange the panes yourself." Name the kind of tool, not a product.
+- **Use natural verb forms.** Use "can" for what the reader or the agent may do, and "will" for what follows from it. Use the simple present for what Laura does: "Laura records", not "Laura is recording".
+- **Join related actions in one sentence**, also with an "-ing" form: "your agent will build the workspace around the task: opening files in panes, and closing the panes that you no longer need."
+- **Let a part of Laura be the subject** of what it is, has or shows: "A workspace starts with only the shell." Laura, the user or the agent still does each action.
+- **Name the part of Laura** with its glossary term, not a description: "within the workspace", not "right where they are". Explain the term in a few words at its first use.
+- **Stay professional.** Don't end a sentence with a preposition, and don't use idioms or filler. Use the plural for more than one: "run multiple workspaces", not "run a workspace for each".
+- **Introduce a table** with what it compares and when each choice is useful. List what is the same, then what is different.
+- **Describe only what Laura does today.** Plans stay in the issues.
+- **Keep the request out of the text.** An instruction or a comment from the user tells you what to change. Don't repeat its words, examples or reasons in the doc.
+
 ## Glossary
 
 The following glossary defines the vocabulary for Laura's components and interactions.
