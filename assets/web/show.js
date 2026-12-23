@@ -14,6 +14,12 @@ const lauraBoxes = el => {
   return boxes;
 };
 
+// Whether some of `el` is in view.
+const lauraInView = el => {
+  const r = el.getBoundingClientRect();
+  return lauraBoxes(el).every(b => r.bottom > b.top && r.top < b.bottom && r.right > b.left && r.left < b.right);
+};
+
 // Scrolls to `el` when it is not in view. A `jump` puts it in the middle, or its top at the top when it
 // is taller than a box. Without a jump, an element that is larger than a box and starts in view shows
 // already: `nearest` would cut off the space before it. For an element that fits, `nearest` only

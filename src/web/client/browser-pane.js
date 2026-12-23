@@ -200,7 +200,7 @@ const add = (layer, cls, style, text) => {
 
 // An outline around `box`, in px from `layer`'s top left, with its `tag`, which it returns. The tag goes
 // above the outline; with no room there, after the outline's right edge, at most at the layer's. An
-// outline out of view has no tag. `place` in draw.js, which runs in a page, follows the same rule.
+// outline out of view has no tag. `place` in draw.js puts an HTML page's tags in the same place.
 export function addMark(layer, cls, box, tag) {
   add(layer, "mk " + cls, { left: box.left + "px", top: box.top + "px", width: box.width + "px", height: box.height + "px" });
   if (!tag || box.bottom <= 0 || box.top >= layer.clientHeight) return null;

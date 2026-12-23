@@ -19,9 +19,9 @@ const lauraDraw = ({ label, pick, onRect, onPin }) => {
   // An element's box, or null when it shows nowhere, such as inside a closed `<dialog>`.
   const box = el => (el?.getClientRects().length ? el.getBoundingClientRect() : null);
   // Above the outline, else after its right edge, at most at the view's; none for an outline out of
-  // view. `addMark` in browser-pane.js follows the same rule, which a page's script can't import.
+  // view, also out of its own box. `addMark` in browser-pane.js puts a browser pane's tags in the same place.
   const place = (t, el) => {
-    const h = box(el), shows = !!h && h.bottom > 0 && h.top < innerHeight;
+    const h = box(el), shows = !!h && lauraInView(el);
     t.style.display = shows ? "block" : "none";
     if (!shows) return;
     t.textContent = label(el);

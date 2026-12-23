@@ -914,3 +914,46 @@ fn a_browser_pane_s_tag_covers_no_text_at_the_top() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #406: an element that is scrolled out of its own box is in the window and has no tag, which would
+/// cover other content.
+#[test]
+fn a_tag_goes_with_its_element_in_a_box() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    // `#short` is 80 px below its box's end.
+    const TO_TOP: &str = "(document.getElementById('box').scrollTop = 0) === 0";
+    let html = format!("<!doctype html>\n{}\n", browser_rig::route("/box").2);
+    let (mut r, c, _dir) = with_page(&path, &html)?;
+    const TAG: &str = "[...document.documentElement.children].some(e => e.localName === 'div' && e.style.zIndex === '2147483647' \
+         && e.style.display === 'block' && e.textContent.startsWith('L4 '))";
+    r.drive(&["comment", "4", "a thread", "--pane", "1"]);
+    c.press(N);
+    in_page(&mut r, &c, "the tag", TAG);
+    in_page(&mut r, &c, "a scroll", TO_TOP);
+    in_page(
+        &mut r,
+        &c,
+        "no tag",
+        &format!("document.querySelector('#short[data-laura-cur]') && !{TAG}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/box")?;
+    let tag = tag(".view .marks");
+    r.drive(&["comment", "#short", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(&mut r, "the tag", &format!("{tag}?.[0] === '#short'"));
+    let url = c.eval("document.querySelector('#p1 .url').value").unwrap();
+    let mut tools = browser_rig::Tools::attach(&mut r, url.as_str().expect("a URL"));
+    tools.call(&mut r, "Runtime.evaluate", json!({"expression": TO_TOP}));
+    c.until(
+        &mut r,
+        "no tag",
+        &format!("document.querySelector('#p1 .view .mk.cur') && !{tag}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

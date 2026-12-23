@@ -160,8 +160,9 @@ if (window === top) {
       const a = box(s.anchor);
       if (String(a) !== rect) reply({ rect: a });
       rect = String(a);
-      // The hovered element's tag, and the cursor's element's tag when no hover covers it.
-      const tag = el => cut(selectorOf(el), 40);
+      // The hovered element's tag, and the cursor's element's tag when no hover covers it: none for an
+      // element that is scrolled out of its own box.
+      const tag = el => (lauraInView(el) ? cut(selectorOf(el), 40) : null);
       const cur = box(s.cur), h = box(hov);
       const m = {
         th: s.threads.flatMap(([el, t]) => (b => (b ? [[t.line, ...b]] : []))(box(el))),
