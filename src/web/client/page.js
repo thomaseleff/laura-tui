@@ -126,8 +126,9 @@
     // when Laura outlines it (`Panel::outlined`).
     const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
     // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
-    // was too small to show. The element under the pointer is in view.
-    if (anchor && (e.data.again || (![last, over].includes(e.data.line) && (cursor != null || e.data.jump)))) {
+    // was too small to show. The element under the pointer is in view. A page that just loaded has no
+    // scroll to keep, so its first message shows Laura's position.
+    if (anchor && (e.data.again || (![last, over].includes(e.data.line) && (cursor != null || e.data.jump || last === undefined)))) {
       // A jump centers an element off screen, or puts its top at the top when it's taller than
       // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
       const r = anchor.getBoundingClientRect();

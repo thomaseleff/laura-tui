@@ -229,6 +229,22 @@ fn a_link_flashes_its_line() -> Result<()> {
     Ok(())
 }
 
+/// The file of pane 1's HTML page changes on disk, and the frame gets the changed page's URL: until
+/// then, `in_page` runs in the old page.
+fn change_page(r: &mut Rig, c: &Client, dir: &std::path::Path, from: &str, to: &str) -> Result<()> {
+    let src = c
+        .eval("document.querySelector('#p1 iframe').src")
+        .expect("the page's URL");
+    let page = dir.join("page.html");
+    std::fs::write(&page, std::fs::read_to_string(&page)?.replace(from, to))?;
+    c.until(
+        r,
+        "the changed page",
+        &format!("document.querySelector('#p1 iframe').src !== {src}"),
+    );
+    Ok(())
+}
+
 #[test]
 fn a_link_flashes_its_element_on_a_page() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -654,6 +670,40 @@ fn a_new_view_shows_the_cursors_line() -> Result<()> {
     drop(c);
     let c = Client::open(&mut r, &path);
     c.until(&mut r, "L150 in the new view", &line_in_view(150));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A page that loads has no scroll to keep either: a new view and a changed file show the cursor's
+/// element, which has no outline.
+#[test]
+fn a_page_shows_the_cursors_element_when_it_loads() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>Top</p>\n<div style='height: 5000px'></div>\n<p id='end'>End</p>\n",
+    )?;
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 4 })")
+        .unwrap();
+    c.until(
+        &mut r,
+        "the cursor",
+        "!acts.length && document.getElementById('p1').line === 4",
+    );
+    drop(c);
+    let c = Client::open(&mut r, &path);
+    let shown = |text: &str| {
+        format!(
+            "(e => e?.textContent === '{text}' && (b => b.top >= -1 && b.bottom <= innerHeight + 1)(e.getBoundingClientRect()))\
+             (document.getElementById('end')) && !document.querySelector('[data-laura-cur]')"
+        )
+    };
+    in_page(&mut r, &c, "the element in the new view", &shown("End"));
+
+    change_page(&mut r, &c, dir.path(), "End", "The end")?;
+    in_page(&mut r, &c, "the element after a change", &shown("The end"));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
