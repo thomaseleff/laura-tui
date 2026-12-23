@@ -73,12 +73,13 @@ export function lineAt(el) {
 }
 
 // The outlines over a file pane's rows, as on a page: the cursor's line while the pane has the
-// focus, and in comment mode the line under the pointer.
+// focus, and in comment mode the line under the pointer. It reuses the layer's elements: a new one
+// makes Chrome compute the styles of every row again, at each scroll (the `:has()` rules in style.css).
 export function paintLines(id) {
   const el = $("p" + id), layer = el?.querySelector(":scope > .marks"), rows = el?.querySelector(".rows");
   if (!layer) return;
-  layer.replaceChildren();
-  if (pane(id)?.kind !== "file" || frameOf(id)) return;
+  if (pane(id)?.kind !== "file" || frameOf(id)) return layer.replaceChildren();
+  layer.spare = [...layer.children];
   const o = layer.getBoundingClientRect(), on = ui.commentMode === id;
   const mark = (cls, t, tag) => {
     const b = t && lineBox(t);
@@ -86,10 +87,12 @@ export function paintLines(id) {
     const l = addMark(layer, cls, new DOMRect(b.left - o.left, b.top - o.top, b.width, b.height), tag && "L" + t.dataset.line);
     // No room above or after a line that fills the width: a tag would hide the line's text.
     const r = l?.getBoundingClientRect();
-    if (r && r.bottom > b.top && r.left < b.right) l.remove();
+    // Stripped, not removed, so the next scroll has an element to reuse.
+    if (r && r.bottom > b.top && r.left < b.right) l.className = l.style.cssText = l.textContent = "";
   };
   if (layout.focus === id) mark("cur", cursorLine(rows), !on);
   if (on) mark("hov", lineAt(el), true);
+  for (const d of layer.spare.splice(0)) d.remove();
 }
 
 export function onPane(m) {

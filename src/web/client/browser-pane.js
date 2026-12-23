@@ -188,12 +188,13 @@ export function onShot(m) {
 // A pin's authors: each one's initial, and whether it's an agent.
 export const pinWho = t => [...new Set(authors(t))].map(a => [([...who(a)][0] ?? "?").toUpperCase(), a !== null]);
 
+// A `div` in `layer`: the first one left in `layer.spare`, from the layer's last paint, else a new one.
 const add = (layer, cls, style, text) => {
-  const d = document.createElement("div");
+  const d = layer.spare?.shift() ?? layer.appendChild(document.createElement("div"));
   d.className = cls;
+  d.style.cssText = "";
   Object.assign(d.style, style);
-  if (text) d.textContent = text;
-  layer.append(d);
+  if (d.textContent !== (text ?? "")) d.textContent = text ?? "";
   return d;
 };
 

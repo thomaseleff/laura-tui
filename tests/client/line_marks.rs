@@ -188,6 +188,43 @@ fn arrow_keys_scroll_a_file_pane() -> Result<()> {
     Ok(())
 }
 
+/// The final review of PR 413: a scroll moves the outline's element and its tag's. New elements make
+/// Chrome compute the styles of every row again, which is slow in a long file.
+#[test]
+fn a_scroll_keeps_the_outlines_elements() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &text)?;
+    cursor_view::cursor(&mut r, &c, 60);
+    let on_line = format!(
+        "{} && {TAGS}.join() === 'L60'",
+        same(&mark("cur"), &text_box("> [data-line=\"60\"]"))
+    );
+    c.until(&mut r, "the outline", &on_line);
+    let marks = "[...document.querySelectorAll('#p1 > .marks > *')]";
+    c.eval(&format!(
+        "window.before = {{ marks: {marks}, at: {} }}; \
+         document.querySelector('#p1 .rows').scrollBy({{ top: 48, behavior: 'instant' }})",
+        mark("cur")
+    ))
+    .unwrap();
+    c.until(
+        &mut r,
+        "the outline in its new place",
+        &format!("before.at[1] - {}[1] > 40 && {on_line}", mark("cur")),
+    );
+    assert_eq!(
+        c.eval(&format!(
+            "before.marks.length === 2 && {marks}.every((m, i) => m === before.marks[i])"
+        )),
+        Ok(json!(true))
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn a_thread_above_the_cursor_does_not_scroll_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
