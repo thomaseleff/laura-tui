@@ -169,6 +169,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **start canvas** | The page the web app shows beside the shell while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
 | **shell button** | The button in the middle of the web app's bottom line that opens and closes the drawer, and shows the agent's latest say while the drawer is closed. | chip, pill |
 | **History** | The list in the web app's drawer of what the agent did through Laura in its session: one row for each `laura` command, each say, each submitted inline review and each reply to a say. A click on a row shows its command again. | chat, timeline, feed, log |
+| **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply and each submitted inline review. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |
 | **file pane** | A pane rendering a file (`open`, `diff`). | panel, doc pane |
 | **tail pane** | A file pane opened by `laura tail`. | log pane |
@@ -195,7 +196,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **snapshot** | The content of a pane with an unsubmitted inline review. | reviewed content |
 | **highlight** (n., v.) | Lines marked by `laura highlight`. | spotlight |
 | **theme** | Laura's colors and gutter in editor panes, chosen in the startup wizard. | look |
-| **Laura** | A pair-programming operating system that runs as the web app or the TUI, for the user and the agent. A workspace is one instance of Laura. | IDE, terminal (alone), API over the UI |
+| **Laura** | A runtime for pair-programming with a coding agent. The agent and the user's local apps run inside Laura, and the user and the agent work together in a workspace, in the web app or the TUI. A workspace is one instance of Laura. | operating system, IDE, terminal (alone), API over the UI |
 | **workspace** | The panes Laura shows, in the web app or the TUI. | — |
 | **session label** | A short name for the task in a workspace, set by the agent with `laura ready --title`. | tab name, title (in prose) |
 | **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces in a workspace's own browser tab. | dropdown, chips |

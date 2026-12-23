@@ -1,6 +1,6 @@
 ---
 name: laura
-description: Open code, diffs and running apps in panes beside the chat while you pair-program with `laura`, the CLI of Laura, a pair-programming operating system.
+description: Open code, diffs and running apps in panes with the `laura` CLI while you pair-program in Laura, a runtime for pair-programming with a coding agent.
 when_to_use: You are running inside a Laura workspace, or a "[laura review · …]" block arrives in your input.
 user-invocable: true
 argument-hint: [path | prompt]
@@ -8,7 +8,7 @@ argument-hint: [path | prompt]
 
 # laura
 
-Laura is a pair-programming operating system for you and your partner. Laura runs as an app in your partner's browser or terminal. You open your partner's code, diffs and running app in panes beside the chat, and your partner reviews them where they are. Use this skill for the CLI reference, the common motions, and the workflow skills for longer sessions.
+Laura is a runtime for pair-programming with your partner. You and your partner's local apps run inside Laura, and you work together in a shared workspace. You open code, diffs and running apps in panes, and your partner comments on them within the workspace. While you work, Laura keeps a journal of the session, linked to your chat. Use this skill for the CLI reference, the common motions, and the workflow skills for longer sessions.
 
 Pair-programming is two people at one workstation. The **driver** writes the code. The **navigator** reviews as the driver works and guides the strategic direction, such as edge cases, conventions and future problems. The navigator frees the driver to focus on the tactical task. You and your partner collaborate, learn, riff and improvise throughout.
 

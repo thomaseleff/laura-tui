@@ -1,9 +1,9 @@
 # Laura
 
-Laura is a pair-programming operating system for you and your coding agent. Laura runs as an app in your browser or your terminal. Your agent opens your code, diffs and running app beside the chat, and you review them where they are.
+Laura is a runtime for pair-programming with your coding agent. You run your agent and your local apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and running apps in panes, and you can comment on any of them within the workspace. While you work, Laura keeps a journal of the session, linked to your agent's chat.
 
 > [!NOTE]
-> New to Laura? Read [About Laura](about.md): where Laura started, where Laura is going, and how Laura differs from the tools you use now.
+> New to Laura? Read [About Laura](about.md): how you and your agent work together in Laura, and how Laura compares to the tools that you use now.
 
 ![Laura demo](assets/laura-demo.gif)
 
@@ -74,7 +74,7 @@ Laura reloads a file pane when its file changes. Laura shows [markdown as render
 
 **Explanation**
 
-- **[About Laura](about.md)** Where Laura started, where Laura is going, and how Laura differs from the tools you use now.
+- **[About Laura](about.md)** How you and your agent work together in Laura, and how Laura compares to the tools that you use now.
 
 **Tutorial**
 
