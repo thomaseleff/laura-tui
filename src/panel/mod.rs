@@ -416,8 +416,8 @@ impl Panel {
     /// The first and last row that a highlight of source lines `start..=end` (1-based) lights:
     /// *every* rendered row whose source range intersects the request, so a collapsed block
     /// (table/list/alert — many rows sharing one range) lights whole, not just its first row.
-    /// When no row is left, a hidden fence at either end lights the code line beside it, and a request
-    /// past the end of the file lights the last row.
+    /// A hidden fence at either end adds the code line beside it, and a request past the end of the
+    /// file lights the last row.
     pub(crate) fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
         let s0 = start.min(end).saturating_sub(1) as usize;
         let s1 = start.max(end).saturating_sub(1) as usize;
@@ -427,13 +427,15 @@ impl Panel {
         let hit = |&(a, b): &(usize, usize)| a <= s1 && b >= s0;
         let rows = self.source.iter().position(hit);
         let last = self.line_count() - 1;
-        rows.zip(self.source.iter().rposition(hit))
+        let text = rows
+            .zip(self.source.iter().rposition(hit))
             .or_else(|| (s0 >= self.source_lines.len()).then_some((last, last)))
-            .and_then(|(lo, hi)| self.trim_to_blocks(lo, hi))
-            .or_else(|| {
-                let r = self.fence_row(s0).or_else(|| self.fence_row(s1))?;
-                Some((r, r))
-            })
+            .and_then(|(lo, hi)| self.trim_to_blocks(lo, hi));
+        let [open, close] = [s0, s1].map(|s| self.fence_row(s).map(|r| (r, r)));
+        [text, open, close]
+            .into_iter()
+            .flatten()
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
             .ok_or(Error::NothingToHighlight)
     }
 
