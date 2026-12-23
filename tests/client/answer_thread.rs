@@ -209,6 +209,18 @@ fn c_comments_under_the_pointer_on_a_page() -> Result<()> {
         "the pointer off the page",
         "document.querySelector('#p1 iframe').at === null",
     );
+    // The page can miss the move out of it, or report an element again when it scrolls.
+    in_page(
+        &mut r,
+        &c,
+        "a report with no move",
+        "(parent.postMessage({ laura: 'at', line: 3, moved: false }, '*'), true)",
+    );
+    c.until(
+        &mut r,
+        "the old element",
+        "document.querySelector('#p1 iframe').at === 3",
+    );
     c.press(C);
     c.until(&mut r, "comment mode", &format!("{ON} && !layout.draft"));
     assert_eq!(c.errors(), json!([]));

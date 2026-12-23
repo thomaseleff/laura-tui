@@ -306,7 +306,10 @@ addEventListener("message", e => {
   // The line under the pointer, for `c` (`commentKey`). It opens no box, so a page's script can't.
   if (m.laura === "at") {
     f.at = Number.isInteger(m.line) ? m.line : null;
-    if (m.moved === true) ui.found = null;
+    if (m.moved === true) {
+      ui.found = null;
+      ui.page = f;
+    }
     return;
   }
   if (m.laura === "line" || m.laura === "esc") foldSay();

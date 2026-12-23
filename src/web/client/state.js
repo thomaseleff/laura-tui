@@ -33,6 +33,8 @@ export const ui = {
   commentMode: null,
   // The pane whose thread `n` or `N` found last, until the pointer moves: `c` answers that thread.
   found: null,
+  // The HTML page (its `iframe`) that the pointer is in: `c` comments on the element under it.
+  page: null,
   // The user's last keystroke or mouse press, for the wait rule below `overlayOpen`.
   press: null,
   // The user drags a resize handle (`dragger`).

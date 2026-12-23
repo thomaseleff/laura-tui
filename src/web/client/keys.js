@@ -44,8 +44,12 @@ function jump(pane, next) {
   return { act: "jump_thread", pane, next };
 }
 
-// The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it.
-addEventListener("pointermove", () => (ui.found = null), true);
+// The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it. Chrome can send
+// the move into a page here too, on the page's frame. A page can miss the move out of it.
+addEventListener("pointermove", e => {
+  ui.found = null;
+  if (e.target.tagName !== "IFRAME") ui.page = null;
+}, true);
 
 // Ends a keystroke that Laura takes: the page and its other listeners don't see it.
 function take(e) {
@@ -243,7 +247,7 @@ function commentKey(id) {
   // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
   if (!layout.agent || pane(id).diff) return begin(id, "comment");
   if (answerThread(id)) return;
-  const line = fr ? fr.at : lineAt(el)?.dataset.line;
+  const line = fr ? ui.page === fr && fr.at : lineAt(el)?.dataset.line;
   if (line) beginAt(id, +line);
   else setCommentMode(id);
 }
