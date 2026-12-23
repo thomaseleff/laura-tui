@@ -26,7 +26,6 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::cursor::{cursor_block, on_stop};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
@@ -665,21 +664,14 @@ impl WebServer {
         ok
     }
 
-    /// Apply `a`, the web app's way where it has one: the seed of a comment's draft. The layout
-    /// frame's `draft` names its line and element.
+    /// Apply `a`, here for the drawer's height, else in the workspace. Returns the seed of a comment's
+    /// draft. The layout frame's `draft` names its line and element.
     fn apply_act(
         &mut self,
         v: &mut View,
         tab: &mut Tab,
         a: UserAction,
     ) -> Result<Option<String>, Error> {
-        let comment = match a {
-            UserAction::BeginComment { pane } | UserAction::BrowserPick { pane, .. } => Some(pane),
-            _ => None,
-        };
-        if let Some(pane) = comment {
-            snap_to_block(tab, pane);
-        }
         let handled = match a {
             UserAction::DrawerHeight { percent } => {
                 self.drawer = save_drawer(percent);
@@ -797,19 +789,6 @@ fn act_reply(res: Result<Option<String>, Error>) -> Value {
             json!({"t": "acted", "ok": false, "text": e.to_string(), "retry": true})
         }
         Err(e) => json!({"t": "acted", "ok": false, "text": e.to_string()}),
-    }
-}
-
-/// A new comment goes on the block's first line; on a stop, on that line; with a thread at the cursor,
-/// in that thread.
-fn snap_to_block(tab: &mut Tab, pane: PaneId) {
-    if let Ok(p) = tab.panel_mut(pane)
-        && p.cursor_thread().is_none()
-        && let Some(start) = cursor_block(p)
-            .filter(|b| !on_stop(p, b))
-            .map(|b| b.rows.start)
-    {
-        p.cursor = start;
     }
 }
 

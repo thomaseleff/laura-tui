@@ -7,6 +7,7 @@ use anyhow::Result;
 
 use crate::browser::{self, Page};
 use crate::layout::{Layout, all_panes_fit, pane_fits, resize_fits, split_rect};
+use crate::panel::cursor::snap_to_block;
 use crate::panel::{Panel, bracketed_paste};
 use crate::protocol::{Dir, PTY_PANE, PaneId, Response};
 
@@ -203,8 +204,8 @@ impl Tab {
         Ok(())
     }
 
-    /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
-    fn begin_comment(&mut self, pane: PaneId) -> Result<String, Error> {
+    /// Pane `pane`'s file pane while it takes a comment: after `laura ready`, and not in the diff view.
+    fn comment_gate(&mut self, pane: PaneId) -> Result<&mut Panel, Error> {
         if !self.agent {
             return Err(NEEDS_READY.into());
         }
@@ -212,15 +213,23 @@ impl Tab {
         if p.diff_view {
             return Err(NO_COMMENT_IN_DIFF.into());
         }
+        Ok(p)
+    }
+
+    /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
+    fn begin_comment(&mut self, pane: PaneId) -> Result<String, Error> {
+        let web = self.web;
+        let p = self.comment_gate(pane)?;
+        if web {
+            snap_to_block(p);
+        }
         p.set_cursor_line(p.cursor_line()); // snaps to a markdown block's first row
         Ok(self.open_comment(pane))
     }
 
     /// A click in comment mode: the comment's draft on the element at the point.
     fn pick(&mut self, pane: PaneId, x: f64, y: f64) -> Result<String, Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
+        self.comment_gate(pane)?;
         let (selector, quote, url) = self.page(pane)?.pick(x, y)?.ok_or(browser::NO_ELEMENT)?;
         let p = self.panel_mut(pane)?;
         p.cursor = p.anchor(&selector, &quote, &url);
@@ -242,13 +251,7 @@ impl Tab {
 
     /// `Enter` on a comment, or **Delete** on the user's own: `text` on `line`, then the draft closes.
     fn comment(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
-        let p = self.panel_mut(pane)?;
-        if p.diff_view {
-            return Err(NO_COMMENT_IN_DIFF.into());
-        }
+        let p = self.comment_gate(pane)?;
         p.set_cursor_line(line);
         p.author_note(text);
         self.close_draft();

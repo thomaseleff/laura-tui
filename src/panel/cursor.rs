@@ -5,7 +5,7 @@ use super::Panel;
 use crate::render::Block;
 
 /// The markdown block holding the cursor; `None` in diff view or between blocks.
-pub(crate) fn cursor_block(p: &Panel) -> Option<&Block> {
+fn cursor_block(p: &Panel) -> Option<&Block> {
     if p.diff_view {
         return None;
     }
@@ -13,7 +13,7 @@ pub(crate) fn cursor_block(p: &Panel) -> Option<&Block> {
 }
 
 /// Whether the cursor is on one of block `b`'s [`Block::stops`].
-pub(crate) fn on_stop(p: &Panel, b: &Block) -> bool {
+fn on_stop(p: &Panel, b: &Block) -> bool {
     b.stops().iter().any(|&(row, _)| row == p.cursor)
 }
 
@@ -24,4 +24,16 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
     p.cursor_thread()
         .filter(|_| !on_block)
         .map(|t| p.thread_source(t).0 + 1)
+}
+
+/// A new comment goes on the block's first line; on a stop, on that line; with a thread at the cursor,
+/// in that thread.
+pub(crate) fn snap_to_block(p: &mut Panel) {
+    if p.cursor_thread().is_none()
+        && let Some(start) = cursor_block(p)
+            .filter(|b| !on_stop(p, b))
+            .map(|b| b.rows.start)
+    {
+        p.cursor = start;
+    }
 }
