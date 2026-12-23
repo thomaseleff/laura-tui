@@ -303,9 +303,10 @@ addEventListener("mouseup", e => {
       frag.querySelectorAll("td + td, th + th").forEach(c => c.prepend("\t"));
       // ponytail: strips push_html's leading newline, and with it a code block's leading blank lines
       const text = frag.textContent.replace(/^\n+/, "").trimEnd();
-      // A triple-click ends at the start of the next block, with none of its text.
+      // A triple-click ends at the start of the next row, with none of its text: in a markdown pane, a
+      // copy leaves that row out.
       const edge = row.contains(range.startContainer) || row.contains(range.endContainer);
-      if (!text && edge && row.matches(".blk")) continue;
+      if (!text && edge && rows.matches(":has(> .blk)")) continue;
       if (prev !== null) out += row.dataset.row === prev ? " " : "sp" in row.dataset ? "\n\n" : "\n";
       out += text;
       prev = row.dataset.row;
