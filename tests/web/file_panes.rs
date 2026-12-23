@@ -80,14 +80,15 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
         json!({"act": "open_path", "path": path, "line": 250}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 250);
+    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["line"] == 250);
     assert_eq!(frame["jump"], true, "{frame}");
+    assert_eq!(frame["cursor"], Value::Null, "no outline: {frame}");
     // A click on the page moves the cursor, not the view.
     rig.act(
         &mut ws,
         json!({"act": "set_cursor", "pane": 1, "line": 260}),
     );
-    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 260);
+    let frame = page_frame(&mut rig, &mut ws, 1, |v| v["line"] == 260);
     assert_eq!(frame["jump"], false, "{frame}");
     Ok(())
 }

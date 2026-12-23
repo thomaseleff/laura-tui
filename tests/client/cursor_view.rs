@@ -2,7 +2,7 @@ use super::browser_rig::Keystroke;
 use super::line_marks::{with_file, with_page};
 use super::*;
 
-const D: Keystroke = ("d", "KeyD", 68, 0, "d");
+pub(super) const D: Keystroke = ("d", "KeyD", 68, 0, "d");
 const P: Keystroke = ("p", "KeyP", 80, 0, "p");
 const R: Keystroke = ("r", "KeyR", 82, 0, "r");
 const CTRL_L: Keystroke = ("l", "KeyL", 76, 2, "");
@@ -152,6 +152,36 @@ fn n_shows_the_thread_again_on_a_page() -> Result<()> {
     c.press(N);
     c.press(N);
     in_page(&mut r, &c, "the thread again", shown);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #243: a page keeps its scroll when the pane gets the focus back.
+#[test]
+fn a_page_keeps_its_scroll_when_the_focus_comes_back() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>Top</p>\n<div style='height: 5000px'></div>\n",
+    )?;
+    // Also with the cursor's thread, whose element has the outline.
+    r.drive(&["comment", "2", "a thread", "--pane", "1"]);
+    c.press(N);
+    const CUR: &str = "document.querySelector('[data-laura-cur]')";
+    in_page(&mut r, &c, "the outline", CUR);
+    in_page(
+        &mut r,
+        &c,
+        "a scroll",
+        "(scrollTo(0, 2000), scrollY === 2000)",
+    );
+    c.focus(&mut r, 0);
+    in_page(&mut r, &c, "no focus", &format!("!{CUR}"));
+    c.focus(&mut r, 1);
+    in_page(&mut r, &c, "the focus again", CUR);
+    assert_eq!(in_page(&mut r, &c, "the scroll", "scrollY"), 2000);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

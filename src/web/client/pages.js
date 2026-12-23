@@ -73,7 +73,7 @@ export function lineAt(el) {
 }
 
 // The outlines over a file pane's rows, as on a page: the cursor's line while the pane has the
-// focus, and in comment mode the line under the pointer. It reuses the layer's elements: a new one
+// focus and Laura outlines it (`Panel::outlined`), and in comment mode the line under the pointer. It reuses the layer's elements: a new one
 // makes Chrome compute the styles of every row again, at each scroll (the `:has()` rules in style.css).
 export function paintLines(id) {
   const el = $("p" + id), layer = el?.querySelector(":scope > .marks"), rows = el?.querySelector(".rows");
@@ -90,7 +90,7 @@ export function paintLines(id) {
     // Stripped, not removed, so the next scroll has an element to reuse.
     if (r && r.bottom > b.top && r.left < b.right) l.className = l.style.cssText = l.textContent = "";
   };
-  if (layout.focus === id) mark("cur", cursorLine(rows), !on);
+  if (layout.focus === id && el.outlined) mark("cur", cursorLine(rows), !on);
   if (on) mark("hov", lineAt(el), true);
   for (const d of layer.spare.splice(0)) d.remove();
 }
@@ -103,6 +103,7 @@ export function onPane(m) {
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
   el.threads = m.threads;
   el.card = m.card;
+  el.outlined = m.outlined;
   keepDraft(() => {
     if (m.t === "rows") {
       // Only the changed rows, by index: a cursor move swaps none, and a tail's new line appends one
@@ -198,8 +199,8 @@ export function onPage(m) {
   // Target "*": the frame's origin is opaque, and line numbers aren't secret.
   const threads = m.threads.map(t => ({ line: t.line, n: t.notes.length, who: pinWho(t) }));
   // A new frame loads after later frames came, so the jump stays until the cursor moves.
-  const jump = m.jump || (!!f.state?.jump && f.state.cursor === m.cursor);
-  f.state = { cursor: m.cursor, line: m.line, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
+  const jump = m.jump || (!!f.state?.jump && f.state.line === m.line);
+  f.state = { cursor: m.cursor, line: m.line, focus: m.focus, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
   f.contentWindow?.postMessage({ ...f.state, again: m.jump }, "*");
   // A too-small pane hides its page, which can't scroll; the `.narrow` observer scrolls again.
   if (m.jump && tooSmall(el)) el.hlLater = { jump: true };

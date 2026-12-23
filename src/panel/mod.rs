@@ -320,9 +320,16 @@ impl Panel {
         gone
     }
 
-    /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor shows only on a
-    /// thread, or while the user writes a comment in this pane (`focus` and `hold`).
-    pub fn scene(&self, focus: bool, hold: bool) -> Value {
+    /// Whether the web app outlines the cursor's line or element while the pane has the focus: it has a
+    /// thread, or the user writes a comment on it (`commenting`: in this pane). The user never moves
+    /// the cursor itself there, so a cursor alone shows nothing.
+    pub(crate) fn outlined(&self, commenting: bool) -> bool {
+        commenting || self.cursor_thread().is_some()
+    }
+
+    /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor is `null`
+    /// unless it is `outlined`.
+    pub(crate) fn scene(&self, focus: bool, commenting: bool) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
             Some(json!({"line": line + 1, "selector": a.selector, "quote": a.quote, "url": a.url}))
@@ -351,8 +358,7 @@ impl Panel {
                 Some(v)
             })
             .collect();
-        let shown = self.cursor_thread().is_some() || focus && hold;
-        let cursor = at(self.cursor).filter(|_| shown);
+        let cursor = at(self.cursor).filter(|_| self.outlined(commenting));
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         // browser.js centers a new highlight itself.
         let jump = self.take_recenter() == Some(Recenter::Line);

@@ -1,3 +1,4 @@
+use super::cursor_view::D;
 use super::*;
 
 /// Pane 1's outline `cls` (`cur` or `hov`) as `[left, top, right, bottom]`, or `null`.
@@ -87,18 +88,236 @@ pub(super) fn with_page(
     Ok((r, c, dir))
 }
 
-/// #406: the cursor is an outline around its line's text, with an `L<n>` tag, while the pane has the
-/// focus: a wrapped line whole, a code line, a table row and a nested item.
+/// Pane 1's cursor goes to the agent's new thread on `line`, so Laura outlines the line.
+#[track_caller]
+fn thread_on(r: &mut Rig, c: &Client, line: u32) {
+    r.drive(&["comment", &line.to_string(), "a thread", "--pane", "1"]);
+    c.eval(&format!(
+        "act({{ act: 'set_cursor', pane: 1, line: {line} }})"
+    ))
+    .expect("the cursor");
+}
+
+/// Pane 1 drops its threads, so that it can take another file.
+#[track_caller]
+fn no_threads(r: &mut Rig, c: &Client) {
+    c.eval("act({ act: 'refresh', pane: 1 })").unwrap();
+    c.until(
+        r,
+        "no threads",
+        "!acts.length && !document.querySelector('#p1 .card')",
+    );
+}
+
+/// The middle of the element that `sel` finds.
+fn middle(c: &Client, sel: &str) -> (f64, f64) {
+    let at = c
+        .eval(&format!(
+            "(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('{sel}').getBoundingClientRect())"
+        ))
+        .unwrap();
+    (at[0].as_f64().unwrap(), at[1].as_f64().unwrap())
+}
+
+/// The kind of the open draft, which Laura has taken.
+fn drafting(kind: &str) -> String {
+    format!(
+        "!acts.length && layout.draft?.kind === '{kind}' && document.activeElement?.matches('textarea')"
+    )
+}
+
+const NO_DRAFT: &str = "!acts.length && !layout.draft";
+
+/// #406: Laura outlines a line only while the user comments on it or when it has the thread that the
+/// user went to: not in a new pane, after a click, after a cancelled comment, or under a review body.
 #[test]
-fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
+fn a_file_pane_outlines_only_a_comment_and_a_thread() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", "one\ntwo\nthree\n")?;
+    let cur = mark("cur");
+    let none = |r: &mut Rig, what: &str, state: &str| {
+        c.until(r, what, &format!("{state} && !{cur}"));
+    };
+    let on_three = format!("{} && !{ON}", same(&cur, &text_box("> [data-line=\"3\"]")));
+    none(&mut r, "a new pane", NO_DRAFT);
+    let (x, y) = middle(&c, "#p1 .rows > [data-line=\"3\"]");
+    c.click(x, y);
+    none(&mut r, "a click", "!acts.length");
+    assert_eq!(r.tab.panels[&1].cursor, 2, "the click reached Laura");
+    comment_on(&mut r, &c, 3);
+    c.until(
+        &mut r,
+        "the outline of the comment",
+        &format!("{} && {on_three}", drafting("comment")),
+    );
+    c.press(ESCAPE);
+    none(&mut r, "a cancelled comment", NO_DRAFT);
+    // Laura takes an inline review only with a thread, here on another line.
+    r.drive(&["comment", "2", "a thread", "--pane", "1"]);
+    c.press(SHIFT_S);
+    c.until(&mut r, "the review body", &drafting("review"));
+    none(&mut r, "a review body", "!acts.length");
+    c.press(ESCAPE);
+    c.until(&mut r, "no draft", NO_DRAFT);
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    // `n` wraps to L2's thread, then goes to L3's.
+    c.press(N);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the outline of the thread",
+        &format!("!acts.length && {on_three}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The same rule on an HTML page.
+#[test]
+fn a_page_outlines_only_a_comment_and_a_thread() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(&path, "<!doctype html>\n<p>two</p>\n<p>three</p>\n")?;
+    const CUR: &str = "document.querySelector('[data-laura-cur]')";
+    let on_three = format!("{CUR}?.textContent === 'three'");
+    assert_eq!(
+        in_page(&mut r, &c, "no outline", &format!("'' + {CUR}")),
+        "null"
+    );
+    let (x, y) = on_page(&mut r, &c, "p + p");
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "the click",
+        "!acts.length && document.getElementById('p1').line === 3",
+    );
+    assert_eq!(
+        in_page(&mut r, &c, "no outline", &format!("'' + {CUR}")),
+        "null"
+    );
+    c.eval("act({ act: 'begin_comment', pane: 1 })").unwrap();
+    in_page(&mut r, &c, "the outline of the comment", &on_three);
+    c.until(&mut r, "the comment box", &drafting("comment"));
+    c.press(ESCAPE);
+    in_page(&mut r, &c, "a cancelled comment", &format!("!{CUR}"));
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    in_page(&mut r, &c, "the outline of the thread", &on_three);
+    c.focus(&mut r, 0);
+    in_page(
+        &mut r,
+        &c,
+        "no outline without the focus",
+        &format!("!{CUR}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The same rule in a browser pane: a review body after a cancelled comment outlines no element.
+#[test]
+fn a_review_body_outlines_nothing_in_a_browser_pane() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = tall_page(&path)?;
+    let (x, y) = middle(&c, "#p1 .view canvas");
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "the pointer on the page",
+        "document.getElementById('p1').at",
+    );
+    c.press(C);
+    let cur = "document.querySelector('#p1 .view .mk.cur')";
+    c.until(
+        &mut r,
+        "the outline of the comment",
+        &format!("{} && {cur}", drafting("comment")),
+    );
+    c.press(ESCAPE);
+    c.until(
+        &mut r,
+        "a cancelled comment",
+        &format!("{NO_DRAFT} && !{cur}"),
+    );
+    r.drive(&["comment", "#top", "a thread", "--pane", "1"]);
+    let threads = |n: u32| format!("document.querySelectorAll('#p1 .view .mk.th').length === {n}");
+    c.until(&mut r, "the thread's mark", &threads(1));
+    c.eval(&format!(
+        "window.outlined = 0; new MutationObserver(() => {cur} && outlined++) \
+           .observe(document.querySelector('#p1 .view'), {{ subtree: true, childList: true }})"
+    ))
+    .unwrap();
+    c.press(SHIFT_S);
+    c.until(&mut r, "the review body", &drafting("review"));
+    c.press(ESCAPE);
+    c.until(&mut r, "no draft", NO_DRAFT);
+    // The page draws in order, so a mark that comes now is after any outline of the review body.
+    r.drive(&["comment", "#end", "another", "--pane", "1"]);
+    c.until(&mut r, "the other thread's mark", &threads(2));
+    assert_eq!(c.eval("outlined"), Ok(json!(0)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #218: the diff view of a markdown file numbers source lines, not the rendered rows that the cursor
+/// counts, so the outline goes by the line's number.
+#[test]
+fn the_diff_view_outlines_the_threads_line() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    let text = "# Title\n\none\nparagraph\nof lines\n\n```\ncode\n```\n\nold\n";
+    let file = committed(dir.path(), "a.md", text)?;
+    std::fs::write(&file, text.replace("old", "new"))?;
+    r.drive(&["open", &file.to_string_lossy()]);
+    c.until(
+        &mut r,
+        "the markdown",
+        "document.querySelector('#p1 .rows > .blk')",
+    );
+    c.focus(&mut r, 1);
+    r.drive(&["comment", "11", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the thread",
+        &format!("!acts.length && {TAGS}.join() === 'L11'"),
+    );
+    c.press(D);
+    c.until(
+        &mut r,
+        "the outline on the new line, not the removed one",
+        &format!(
+            "!acts.length && {} && {TAGS}.join() === 'L11'",
+            same(
+                &mark("cur"),
+                &text_box("> [data-line=\"11\"][data-change=\"added\"]")
+            )
+        ),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: the outline goes around its line's text, with an `L<n>` tag, while the pane has the focus: a
+/// wrapped line whole, a code line, a table row and a nested item.
+#[test]
+fn an_outline_goes_around_its_lines_text() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let long = "word ".repeat(80);
     let (mut r, c, dir) = with_file(&path, "a.txt", &format!("first\n    {long}\n\nlast\n"))?;
     let cursor = |r: &mut Rig, line: u32, sel: &str, tag: &str| {
-        let acted = format!("act({{ act: 'set_cursor', pane: 1, line: {line} }})");
-        c.eval(&acted).expect("the cursor");
+        thread_on(r, &c, line);
         c.until(
             r,
             &format!("the outline on line {line}"),
@@ -117,8 +336,7 @@ fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
     );
     cursor(&mut r, 1, "> [data-line=\"1\"]", "L1");
     // A blank line shows no outline.
-    c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
-        .unwrap();
+    thread_on(&mut r, &c, 3);
     c.until(
         &mut r,
         "no outline",
@@ -130,6 +348,7 @@ fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
         &md,
         "# Title\n\nA paragraph.\n\n```\nfn a() {}\n  fn b() {}\n```\n\n- one\n  - nested\n\n| a | b |\n|---|---|\n| 1 | 2 |\n",
     )?;
+    no_threads(&mut r, &c);
     r.drive(&["open", "--panel", "1", &md.to_string_lossy()]);
     c.until(
         &mut r,
@@ -141,8 +360,7 @@ fn the_cursor_is_an_outline_on_its_line() -> Result<()> {
     cursor(&mut r, 11, "li [data-line=\"11\"]", "L11");
     // The outer item's outline leaves out its nested item.
     let bottom = c.eval(&format!("{}[3]", mark("cur"))).unwrap();
-    c.eval("act({ act: 'set_cursor', pane: 1, line: 10 })")
-        .unwrap();
+    thread_on(&mut r, &c, 10);
     c.until(
         &mut r,
         "the outline on line 10",
@@ -197,6 +415,7 @@ fn a_scroll_keeps_the_outlines_elements() -> Result<()> {
     };
     let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
     let (mut r, c, _dir) = with_file(&path, "a.txt", &text)?;
+    thread_on(&mut r, &c, 60);
     cursor_view::cursor(&mut r, &c, 60);
     let on_line = format!(
         "{} && {TAGS}.join() === 'L60'",
@@ -234,14 +453,10 @@ fn a_thread_above_the_cursor_does_not_scroll_the_pane() -> Result<()> {
     let (mut r, c, _dir) = with_file(&path, "a.md", &text)?;
     c.eval("act({ act: 'set_cursor', pane: 1, line: 9 })")
         .unwrap();
-    c.until(
-        &mut r,
-        "the cursor",
-        &format!("!acts.length && {TAGS}.join() === 'L9'"),
-    );
+    c.until(&mut r, "the cursor", "!acts.length");
+    assert_eq!(r.tab.panels[&1].cursor_line(), 9);
     c.eval("document.querySelector('#p1 .rows').scrollTo({ top: 2000, behavior: 'instant' })")
         .unwrap();
-    // Off screen, the outline is out of its layer, which clips it, and has no tag.
     r.drive(&["comment", "3", "a thread above", "--pane", "1"]);
     c.until(
         &mut r,
@@ -567,6 +782,7 @@ fn a_tag_at_the_top_covers_no_text() -> Result<()> {
             text_box(&format!("> [data-line=\"{line}\"]"))
         )
     };
+    thread_on(&mut r, &c, 1);
     c.until(&mut r, "L1 after its line's text", &after(1));
     comment_mode(&mut r, &c);
     hover_line(&mut r, &c, 1);
@@ -579,7 +795,9 @@ fn a_tag_at_the_top_covers_no_text() -> Result<()> {
 
     let wide = dir.path().join("wide.txt");
     std::fs::write(&wide, "x".repeat(1000))?;
+    no_threads(&mut r, &c);
     r.drive(&["open", "--panel", "1", &wide.to_string_lossy()]);
+    thread_on(&mut r, &c, 1);
     c.until(
         &mut r,
         "an outline with no tag",
@@ -600,6 +818,7 @@ fn a_line_out_of_view_has_no_tag() -> Result<()> {
     };
     let text: String = (1..=200).map(|n| format!("line {n}\n")).collect();
     let (mut r, c, _dir) = with_file(&path, "a.txt", &text)?;
+    thread_on(&mut r, &c, 60);
     cursor_view::cursor(&mut r, &c, 60);
     let shown = format!("!acts.length && {TAGS}.join() === 'L60'");
     c.until(&mut r, "L60", &shown);
@@ -633,13 +852,7 @@ fn a_page_s_tag_covers_no_text_at_the_top() -> Result<()> {
     )?;
     const TAG: &str = "[...document.documentElement.children].filter(e => e.localName === 'div' && e.style.zIndex === '2147483647' \
          && e.style.display === 'block').map(e => [e.textContent, e.getBoundingClientRect()])[0]";
-    let cursor = |line: u32| {
-        c.eval(&format!(
-            "act({{ act: 'set_cursor', pane: 1, line: {line} }})"
-        ))
-        .unwrap();
-    };
-    cursor(2);
+    thread_on(&mut r, &c, 2);
     in_page(
         &mut r,
         &c,
@@ -654,7 +867,7 @@ fn a_page_s_tag_covers_no_text_at_the_top() -> Result<()> {
         "no tag after a scroll",
         &format!("(scrollTo(0, 1000), scrollY > 0 && !{TAG})"),
     );
-    cursor(5);
+    thread_on(&mut r, &c, 5);
     in_page(
         &mut r,
         &c,

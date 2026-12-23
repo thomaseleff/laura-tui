@@ -20,7 +20,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 | `F12` | Sends every keystroke to the shell, or to the focused editor pane, until you press `F12` again. While the drawer is in use, Laura shows the drawer, with the shell, until you press `F12` again. A say from the agent minimizes the drawer, as [The drawer](#the-drawer) tells. In an editor pane, Laura keeps the drawer closed, and `F12` sends the keystrokes to Neovim. From a file pane or a browser pane, Laura moves the focus to the shell, and back to that pane when you press `F12` again, unless you or the agent moved the focus to another pane while the lock was on. Under the pane selector, the help, the quit question or a draft, Laura keeps the focus on the pane. Laura also closes the workspace switcher's list. |
 | `Ctrl+Shift+V` | Pastes. Laura passes `Ctrl+V` itself to the shell, as a terminal does. |
 
-- Click a pane to focus it, and click a line in a file pane to move the cursor to it.
+- Click a pane to focus it.
 - Drag to select text. Laura copies the selection when you release the button, without the line-number gutter.
 - Each row of the pane selector shows the pane's state, such as **New**, **Frozen**, **Unsaved** or `N unsubmitted`.
 
@@ -219,10 +219,10 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | Keystroke | Button | What Laura does |
 |---|---|---|
 | `↑` `↓` | — | Scrolls the pane. |
-| `n` `N` | — | Moves the cursor to the next or previous thread. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
+| `n` `N` | — | Goes to the next or previous thread, and outlines its line or element. When the thread's line is off screen, Laura puts the line in the middle of the pane. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. With the pointer on a thread, or after `n` or `N` until you move the pointer, comments in that thread. When the pointer is on no line and no thread, turns on [comment mode](workspace.md#comment-mode). On an HTML page, see [HTML files](#html-files). |
-| `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. Laura brings the cursor's thread into view when the user expands it. |
+| `r` | **–** | Collapses or expands the outlined thread, or every thread when Laura outlines no thread. Laura brings the outlined thread into view when you expand it. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
 | `d` | Diff | Shows or hides the inline diff view against git `HEAD`. When the cursor's line is then off screen, Laura puts the line in the middle of the pane. |
@@ -231,7 +231,13 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | `x` | Close | Closes the pane. |
 | `Esc` | — | Focuses the shell. While the drawer is in use, Laura opens the drawer. |
 
-Laura outlines the cursor's line in the focused pane, and shows the line's number above the outline, such as `L42`. At the top of the pane, Laura shows the number after the line's text, or shows no number when the text fills the width. To move the cursor, click a line. A comment, `n` and `N`, a link to a heading and the agent's highlight also move the cursor.
+In the focused pane, Laura outlines a line or an element only in these cases:
+
+- You point at the line or the element in [comment mode](workspace.md#comment-mode).
+- You write a comment on it.
+- It has the thread that you went to with `n`, `N` or a click, or that you just started.
+
+Laura shows a line's number above the outline, such as `L42`. At the top of the pane, Laura shows the number after the line's text, or shows no number when the text fills the width.
 
 Before the agent runs `laura ready`, the hint line shows `c` and `Shift+S` dimmed. Hover over a dimmed keystroke to see ``Available after the agent runs `laura ready` ``.
 
@@ -254,7 +260,7 @@ In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for 
 - Laura shows each thread below its line, also in the diff view. Click **Reply…** to add a comment. On a thread that ends with your comment, click **Edit…** or **Delete**.
 - Laura shows a collapsed thread as one row below its line, with the line number, the authors of the comments and the number of comments. Click the row to expand the thread.
 - On an HTML page or in a browser pane, Laura hides a collapsed thread.
-- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it.
+- Click the thread count in the pane header to list the pane's threads, then click a thread to go to it.
 - While you type a comment or a review body, Laura holds the agent's commands until you press `Enter` or `Esc`, close the browser tab, or open the workspace in another tab.
 - When a submit fails, Laura keeps the threads and the review body. Click **Retry submit** or press `Enter` to try again.
 
@@ -347,7 +353,7 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 
 - Laura loads the page's stylesheets, scripts, images and fonts by relative path from the page's folder or below it, outside hidden folders. Laura doesn't load a path that starts with `/`, such as `/style.css`.
 - The page can't show `alert()` dialogs or keep data in browser storage or cookies.
-- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to move the cursor to the thread.
+- Laura shows a pin on each element with a thread. Click the pin to go to the thread.
 - Click an element, then press `c` to comment on the element. When the cursor is on no element, press `c` to turn on [comment mode](workspace.md#comment-mode).
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.

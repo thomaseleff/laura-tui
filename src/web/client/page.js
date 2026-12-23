@@ -110,22 +110,22 @@
       hl = inside.filter(el => !nested(el));
       if (!hl.length && at(lo)) hl = [at(lo)];
     }
-    const cur = cursor == null ? null : real(at(cursor));
+    // The panel's cursor line, which the cursor's thread floats beside. `cursor` is that line only
+    // when Laura outlines it (`Panel::outlined`).
+    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
     // `again`: a jump, also to the element that has the cursor, or the pane grew after a jump that it
     // was too small to show.
-    if ((cursor !== last || e.data.again) && cur) {
+    if (anchor && (e.data.again || (e.data.line !== last && (cursor != null || e.data.jump)))) {
       // A jump centers an element off screen, or puts its top at the top when it's taller than
       // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
-      const r = cur.getBoundingClientRect();
-      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) cur.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
-      else cur.scrollIntoView({ block: "nearest" });
+      const r = anchor.getBoundingClientRect();
+      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) anchor.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
+      else anchor.scrollIntoView({ block: "nearest" });
     }
-    last = cursor;
+    last = e.data.line;
     // `scroll`: a click on the pane header's highlight chip.
     if (e.data.scroll || String(highlight) !== lastHl) hl[0]?.scrollIntoView({ block: "center" });
     lastHl = String(highlight);
-    // The panel's cursor line, even when the pane doesn't have the focus.
-    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
-    apply({ threads: drawn, cur, anchor, hl, comment });
+    apply({ threads: drawn, cur: e.data.focus && cursor != null ? anchor : null, anchor, hl, comment });
   });
 })();

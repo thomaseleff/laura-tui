@@ -30,6 +30,7 @@ The TUI shows a [collapsed thread](navigation.md#threads-and-inline-reviews) as 
 
 - The cursor is a band over its line. Press `↑` or `↓` to move the cursor one row.
 - `c` comments on the cursor's line. The TUI has no comment mode.
+- `n` and `N` move the cursor to a thread. `r` collapses or expands the cursor's thread, or every thread when the cursor is on no thread.
 
 ## Global keystrokes
 

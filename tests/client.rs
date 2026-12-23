@@ -74,6 +74,24 @@ fn in_page(r: &mut Rig, c: &Client, what: &str, js: &str) -> Value {
     }
 }
 
+/// A point on the element that `sel` finds in the HTML page of pane 1, near its left edge.
+#[track_caller]
+fn on_page(r: &mut Rig, c: &Client, sel: &str) -> (f64, f64) {
+    let at = in_page(
+        r,
+        c,
+        "the element",
+        &format!(
+            "(b => b && [b.x + 5, b.y + b.height / 2])(document.querySelector('{sel}')?.getBoundingClientRect())"
+        ),
+    );
+    let o = c
+        .eval("(b => [b.x, b.y])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+        .expect("the page's frame");
+    let n = |v: &Value, i: usize| v[i].as_f64().expect("a point");
+    (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
+}
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
@@ -864,6 +882,8 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     r.drive(&["ready"]);
     r.drive(&["comment", "3", "a thread", "--pane", "1"]);
     r.drive(&["highlight", "5", "--pane", "1"]);
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+        .map_err(anyhow::Error::msg)?;
     // The text's left edge past the gutter, and the card's, the cursor's, the highlight's and the
     // removed-lines rows' edges against the text's.
     let measure = "(() => { \

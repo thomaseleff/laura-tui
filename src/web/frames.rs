@@ -233,6 +233,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         let width = r.width.saturating_sub(3) as usize;
         let layout = panel.layout(width);
         let lines = view::panel_lines(panel, &layout, false, width, true);
+        let outlined = panel.outlined(tab.commenting() == Some(id));
         // No route (a missing file) falls back to rows.
         if is_page(panel)
             && !panel.diff_view
@@ -241,10 +242,10 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             let highlight = panel.highlight_lines();
             // A `Highlight` needs no flag: the page centers a new highlight itself.
             let jump = panel.take_recenter() == Some(Recenter::Line);
-            // A jump's pane can get the focus after this frame, so the page scrolls now.
-            let cursor = (tab.focus == id || jump).then(|| panel.cursor_line());
-            let msg = json!({"t": "page", "id": id, "page": page, "cursor": cursor,
-                             "line": panel.cursor_line(),
+            // `cursor` stays without the focus, so the page keeps its scroll when the focus comes back (#243).
+            let line = panel.cursor_line();
+            let msg = json!({"t": "page", "id": id, "page": page,
+                             "cursor": outlined.then_some(line), "line": line, "focus": tab.focus == id,
                              "threads": threads_json(panel), "card": card_line(panel),
                              "highlight": highlight, "jump": jump})
             .to_string();
@@ -273,10 +274,10 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
                 .filter(|(j, _)| !layout.is_card(*j))
                 .map(|(_, rl)| rl)
                 .collect();
-            // The cursor's row, which the browser outlines.
-            let cursor = shown
-                .iter()
-                .position(|(r, _)| !r.comment && r.line == panel.cursor);
+            // The cursor's row, by its line number: only a line's own first row has one, and the diff
+            // view of a markdown file numbers source lines, not rendered ones.
+            let line = panel.cursor_line() as usize;
+            let cursor = shown.iter().position(|(r, _)| r.gutter == Some(line));
             let rows = shown
                 .iter()
                 .map(|(row, line)| row_html(panel, row, line))
@@ -292,7 +293,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             .is_some_and(|(_, _, (path, hash), _)| *path == file.0 && *hash != file.1);
         // A move onto a card, or a toggled thread, can leave the rows as they were.
         let (thread_list, card) = (threads_json(panel), card_line(panel));
-        let threads = json!([thread_list, card]).to_string();
+        let threads = json!([thread_list, card, outlined]).to_string();
         let diff = v.panes.get(&id).and_then(|(old, ..)| {
             // New rows past the old end count as changed, so an append sends only the new rows.
             let d: Vec<Value> = (0..rows.len())
@@ -328,6 +329,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         };
         msg["threads"] = thread_list;
         msg["card"] = json!(card);
+        msg["outlined"] = json!(outlined);
         v.text(msg);
         v.panes.insert(id, (rows, cursor, file, threads));
     }
