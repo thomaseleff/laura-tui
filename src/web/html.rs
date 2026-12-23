@@ -373,7 +373,6 @@ const LIGHT: &[([u8; 3], &str)] = &[
     ([0x61, 0x6e, 0x88], "#6e7781"), // the Nord theme's comments
     ([0x38, 0xa6, 0x60], "#1d7d4c"), // view.rs ADDED
     ([0xb3, 0x59, 0x6b], "#bf3a32"), // view.rs REMOVED
-    ([0x52, 0x5c, 0x6e], "#e2e4f6"), // view.rs CODE_ON_BAND
     ([0x2d, 0x2d, 0x2d], "#f2f3f6"), // render.rs CODE_BG
     ([0xab, 0xb2, 0xbf], "#1d1f24"), // a comment card's text
     ([0xb4, 0xb4, 0xb4], "#1d1f24"), // inline code

@@ -105,8 +105,8 @@ export function onPane(m) {
   el.card = m.card;
   keepDraft(() => {
     if (m.t === "rows") {
-      // Only the changed rows, by index: a cursor move swaps two rows instead of morphing them all,
-      // and a tail's new line appends one row. The new rows past the old end are in order.
+      // Only the changed rows, by index: a cursor move swaps none, and a tail's new line appends one
+      // row. The new rows past the old end are in order.
       const us = units(rows);
       if (m.reloaded) before = new Set(m.rows.filter(([i]) => us[i]).map(([i]) => unitText(us[i])));
       for (let i = m.len; i < us.length; i++) us[i].remove();

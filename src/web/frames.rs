@@ -232,7 +232,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         // Inside the border, less the gutter's blank first cell (`GAP`).
         let width = r.width.saturating_sub(3) as usize;
         let layout = panel.layout(width);
-        let lines = view::panel_lines(panel, &layout, tab.focus == id, width, true);
+        let lines = view::panel_lines(panel, &layout, false, width, true);
         // No route (a missing file) falls back to rows.
         if is_page(panel)
             && !panel.diff_view
@@ -273,7 +273,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
                 .filter(|(j, _)| !layout.is_card(*j))
                 .map(|(_, rl)| rl)
                 .collect();
-            // The row `panel_lines` draws the band on.
+            // The cursor's row, which the browser outlines.
             let cursor = shown
                 .iter()
                 .position(|(r, _)| !r.comment && r.line == panel.cursor);

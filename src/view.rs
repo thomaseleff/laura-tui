@@ -152,9 +152,9 @@ fn dim_span(mut s: Span<'static>) -> Span<'static> {
 }
 
 /// A file pane's styled rows over `layout` (pre-wrapped to `width`): gutter, agent-highlight
-/// spotlight, and the cursor band when `focused`. `web` keeps a highlighted row's colors, since the web
-/// app's highlight is a light band that brightened text washes out, and leaves the band's padding to
-/// the browser, which paints the band across the row.
+/// spotlight, and the cursor band when `focused`, which only the TUI passes: the browser outlines the
+/// cursor's line itself. `web` keeps a highlighted row's colors, since the web app's highlight is a
+/// light band that brightened text washes out.
 pub fn panel_lines(
     panel: &Panel,
     layout: &PanelLayout,
@@ -207,7 +207,7 @@ pub fn panel_lines(
                 let pad = width.saturating_sub(used);
                 if on_cursor {
                     spans.extend(body);
-                    band_line(spans, pad, web)
+                    band_line(spans, pad)
                 } else {
                     spans.extend(body);
                     if let Some(bg) = tint.bg {
@@ -224,10 +224,10 @@ pub fn panel_lines(
 }
 
 /// The cursor row's gray band. Code chips and inline caps repaint a shade lighter so they read as
-/// raised chips on the band, not holes. `web` leaves the band's padding to the browser.
-fn band_line(mut spans: Vec<Span<'static>>, pad: usize, web: bool) -> Line<'static> {
+/// raised chips on the band, not holes.
+fn band_line(mut spans: Vec<Span<'static>>, pad: usize) -> Line<'static> {
     repaint_code(&mut spans, CODE_ON_BAND);
-    if pad > 0 && !web {
+    if pad > 0 {
         spans.push(Span::styled(" ".repeat(pad), Style::default().bg(BAND)));
     }
     Line::from(spans).bg(BAND)
