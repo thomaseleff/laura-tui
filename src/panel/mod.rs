@@ -454,11 +454,7 @@ impl Panel {
     /// Rows `lo..=hi` without the rows at both ends that belong to no markdown block, or `None` when
     /// no row is left. A file that isn't markdown keeps its rows.
     fn trim_to_blocks(&self, lo: usize, hi: usize) -> Option<(usize, usize)> {
-        let shows = |r: &usize| {
-            self.blocks
-                .as_ref()
-                .is_none_or(|bs| bs.iter().any(|b| b.rows.contains(r)))
-        };
+        let shows = |r: &usize| self.blocks.is_none() || self.block_at(*r).is_some();
         Some(((lo..=hi).find(shows)?, (lo..=hi).rfind(shows)?))
     }
 
@@ -565,6 +561,18 @@ impl Panel {
 
     pub(crate) fn blocks(&self) -> &[Block] {
         self.blocks.as_deref().unwrap_or_default()
+    }
+
+    /// The markdown block that holds rendered `row`, else the next one below it. The blocks are in
+    /// row order.
+    fn block_from(&self, row: usize) -> Option<&Block> {
+        let blocks = self.blocks();
+        blocks.get(blocks.partition_point(|b| b.rows.end <= row))
+    }
+
+    /// The markdown block that holds rendered `row`.
+    pub(crate) fn block_at(&self, row: usize) -> Option<&Block> {
+        self.block_from(row).filter(|b| b.rows.contains(&row))
     }
 
     /// The 1-based line of the markdown heading `slug` names, in the content the pane shows.

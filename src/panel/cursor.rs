@@ -8,7 +8,7 @@ use crate::render::Block;
 /// Whether the web app shows rendered line `row` of a markdown file: a block's line, or a line between
 /// blocks with a thread. The blocks' own padding spaces the other lines.
 pub(crate) fn has_unit(p: &Panel, row: usize) -> bool {
-    p.blocks().iter().any(|b| b.rows.contains(&row)) || p.threads.iter().any(|t| t.line == row)
+    p.block_at(row).is_some() || p.threads.iter().any(|t| t.line == row)
 }
 
 /// The markdown block holding the cursor; `None` in diff view or on a thread's line between blocks.
@@ -17,9 +17,7 @@ pub(crate) fn cursor_block(p: &Panel) -> Option<&Block> {
     if p.diff_view {
         return None;
     }
-    let blocks = p.blocks();
-    let next = blocks.iter().find(|b| p.cursor < b.rows.end);
-    let b = next.or(blocks.last())?;
+    let b = p.block_from(p.cursor).or(p.blocks().last())?;
     (b.rows.contains(&p.cursor) || !has_unit(p, p.cursor)).then_some(b)
 }
 
