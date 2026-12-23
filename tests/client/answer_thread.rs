@@ -228,6 +228,32 @@ fn c_comments_under_the_pointer_on_a_page() -> Result<()> {
     Ok(())
 }
 
+/// #406: a page that opens under a pointer that doesn't move reports no move, and `c` still comments on
+/// its element.
+#[test]
+fn c_comments_on_a_page_that_opens_under_the_pointer() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_file(&path, "a.txt", &lines("line"))?;
+    hover_line(&mut r, &c, 5);
+    let page = dir.path().join("page.html");
+    std::fs::write(
+        &page,
+        "<!doctype html>\n<title>Page</title>\n<p style='height: 5000px; margin: 0'>Tall</p>\n",
+    )?;
+    r.drive(&["open", "--panel", "1", &page.to_string_lossy()]);
+    c.until(
+        &mut r,
+        "the element under the pointer",
+        "document.querySelector('#p1 iframe')?.at === 3",
+    );
+    assert_eq!(c.eval("ui.page"), Ok(json!(null)));
+    c_opens_the_box_on(&mut r, &c, 3);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// The element under the pointer is in view, so `c` on it doesn't scroll the page.
 #[test]
 fn c_on_a_page_keeps_its_scroll() -> Result<()> {

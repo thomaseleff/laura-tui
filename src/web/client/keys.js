@@ -247,7 +247,10 @@ function commentKey(id) {
   // Laura's notice says why it takes no comment before `laura ready` and in the diff view.
   if (!layout.agent || pane(id).diff) return begin(id, "comment");
   if (answerThread(id)) return;
-  const line = fr ? ui.page === fr && fr.at : lineAt(el)?.dataset.line;
+  // A page that opens under a still pointer reports no move, and Chrome can keep the frame's `:hover`
+  // off after the pointer comes back, so either one counts.
+  const inPage = fr && (ui.page === fr || fr.matches(":hover"));
+  const line = fr ? inPage && fr.at : lineAt(el)?.dataset.line;
   if (line) beginAt(id, +line);
   else setCommentMode(id);
 }
