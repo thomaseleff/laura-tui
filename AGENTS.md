@@ -157,18 +157,27 @@ For prose in `README.md`, `docs/`, and skills.
 
 ### User-facing docs
 
-These rules add to the rules above for the docs that introduce or teach Laura: `README.md`, `docs/about.md`, `docs/index.md`, `docs/tutorial.md`, `docs/workspace.md`, and the introduction of each reference page. `docs/about.md` is the example to follow. The reference sections, `docs/protocol.md`, `docs/agent-reference.md` and the skills use only the rules above.
+Follow these rules and the rules above when you write text that introduces or teaches Laura:
 
-- **Start from the reader's problem**, in terms that a developer knows: "Coding agents can write code faster than you can follow it." Don't open with a metaphor or a list of features.
-- **Contrast Laura with the tools the reader uses:** "Unlike in a terminal multiplexer, you do not arrange the panes yourself." Name the kind of tool, not a product.
-- **Use natural verb forms.** Use "can" for what the reader or the agent may do, and "will" for what follows from it. Use the simple present for what Laura does: "Laura records", not "Laura is recording".
-- **Join related actions in one sentence**, also with an "-ing" form: "your agent will build the workspace around the task: opening files in panes, and closing the panes that you no longer need."
-- **Let a part of Laura be the subject** of what it is, has or shows: "A workspace starts with only the shell." Laura, the user or the agent still does each action.
-- **Name the part of Laura** with its glossary term, not a description: "within the workspace", not "right where they are". Explain the term in a few words at its first use.
-- **Stay professional.** Don't end a sentence with a preposition, and don't use idioms or filler. Use the plural for more than one: "run multiple workspaces", not "run a workspace for each".
-- **Introduce a table** with what it compares and when each choice is useful. List what is the same, then what is different.
-- **Describe only what Laura does today.** Plans stay in the issues.
-- **Keep the request out of the text.** An instruction or a comment from the user tells you what to change. Don't repeat its words, examples or reasons in the doc.
+- `README.md`, `docs/index.md`, `docs/about.md`, `docs/tutorial.md` and `docs/workspace.md`.
+- The introduction of each reference page in `docs/`.
+
+Follow only the rules above when you write the other sections of a reference page, `docs/protocol.md`, `docs/agent-reference.md` or a skill. Use `docs/about.md` as the example of a user-facing doc.
+
+- **Start with the user's problem.** Write the problem in words that a developer knows, for example "Coding agents can write code faster than you can follow it." Do not start with a metaphor or a list of features.
+- **Compare Laura to the tools that the user knows.** Write the difference in one sentence, for example "Unlike in a terminal multiplexer, you do not arrange the panes yourself." Name the type of tool. Do not name a product.
+- **Use the verb form that fits the action:**
+  - Use "can" for an action that the user or the agent can choose.
+  - Use "will" for an action that follows from another action.
+  - Use the simple present for an action that Laura does. Write "Laura records", not "Laura is recording".
+- **Join related actions in one sentence.** Use the "-ing" form after a colon, for example "Your agent will build the workspace around the task: opening files in panes, and closing the panes that you no longer need."
+- **Use a part of Laura as the subject only to tell its state.** For example, write "A workspace starts with only the shell." For an action, use Laura, the user or the agent as the subject. This rule is the only exception to **Name the actor**.
+- **Use the glossary term for each part of Laura.** Do not write a description in place of the term. Write "within the workspace", not "right where they are". Explain the term in a few words where you use the term for the first time.
+- **Use a professional tone.** Do not end a sentence with a preposition. Do not use idioms or filler words.
+- **Use the plural for more than one.** Write "run multiple workspaces", not "run a workspace for each".
+- **Write an introduction for each table.** Tell what the table compares, and when to use each choice. Put the rows that are the same first, then the rows that are different.
+- **Describe only what Laura does today.** Do not describe a plan in a doc. Put the plan in an issue.
+- **Do not copy the user's request into the doc.** Use the user's instructions and comments to decide what to change. Do not repeat the words, the examples or the reasons of the request in the doc.
 
 ## Glossary
 
