@@ -669,8 +669,17 @@ impl Client {
 
     /// A left double-click at `x`, `y` CSS px from the viewport's top left.
     pub fn double_click(&self, x: f64, y: f64) {
+        self.clicks(x, y, 2);
+    }
+
+    /// A left triple-click at `x`, `y` CSS px from the viewport's top left.
+    pub fn triple_click(&self, x: f64, y: f64) {
+        self.clicks(x, y, 3);
+    }
+
+    fn clicks(&self, x: f64, y: f64, clicks: u8) {
         self.hover(x, y);
-        for count in [1, 2] {
+        for count in 1..=clicks {
             self.mouse("mousePressed", (x, y), 1, count);
             self.mouse("mouseReleased", (x, y), 0, count);
         }

@@ -301,9 +301,13 @@ addEventListener("mouseup", e => {
       const frag = r.cloneContents();
       frag.querySelectorAll(".g").forEach(g => g.remove());
       frag.querySelectorAll("td + td, th + th").forEach(c => c.prepend("\t"));
-      if (prev !== null) out += row.dataset.row === prev ? " " : "sp" in row.dataset ? "\n\n" : "\n";
       // ponytail: strips push_html's leading newline, and with it a code block's leading blank lines
-      out += frag.textContent.replace(/^\n+/, "").trimEnd();
+      const text = frag.textContent.replace(/^\n+/, "").trimEnd();
+      // A triple-click ends at the start of the next block, with none of its text.
+      const edge = row.contains(range.startContainer) || row.contains(range.endContainer);
+      if (!text && edge && row.matches(".blk")) continue;
+      if (prev !== null) out += row.dataset.row === prev ? " " : "sp" in row.dataset ? "\n\n" : "\n";
+      out += text;
       prev = row.dataset.row;
     }
     if (!out && !e.target.closest("textarea")) out = sel.toString();

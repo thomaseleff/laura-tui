@@ -67,3 +67,44 @@ fn a_copy_keeps_paragraphs_apart() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// #407: a copy leaves out a block at either end of the selection that has no selected text: a
+/// triple-click selects up to the start of the next block.
+#[test]
+fn a_copy_leaves_out_a_block_without_selected_text() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "alpha one\n\nbeta two\n\n- gamma three\n- delta\n")?;
+    c.eval("navigator.clipboard.writeText = t => { window.copied = t; return Promise.resolve(); }")
+        .expect("the stub");
+    for (line, text) in [(1, "alpha one"), (5, "gamma three")] {
+        let at = c
+            .eval(&format!(
+                "(b => {{ const range = document.createRange(); range.selectNodeContents(b); \
+                   const r = range.getClientRects()[0]; return [r.left + 5, r.top + r.height / 2]; }}) \
+                 (document.querySelector('#p1 .blk[data-line=\"{line}\"] .md :is(p, li)'))"
+            ))
+            .expect("the block's text");
+        c.triple_click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        // The double-click inside the triple-click copies the first word before.
+        c.until(
+            &mut r,
+            "the copy",
+            &format!("window.copied?.startsWith({text:?})"),
+        );
+        assert_eq!(c.eval("window.copied"), Ok(json!(text)));
+    }
+    // A selection from the end of the first paragraph, over the second.
+    c.eval(
+        "window.copied = null; \
+         (([a, b]) => getSelection().setBaseAndExtent(a.firstChild, a.firstChild.length, b.firstChild, 8)) \
+         (document.querySelectorAll('#p1 .md > p')); \
+         document.querySelector('#p1 .rows').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))",
+    )
+    .expect("a selection");
+    c.until(&mut r, "the copy", "window.copied");
+    assert_eq!(c.eval("window.copied"), Ok(json!("beta two")));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
