@@ -4,7 +4,7 @@
 import { $, act, drawerMinimized, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
 import { tooSmall } from "./head.js";
 import { fitShell, report } from "./term.js";
-import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
+import { focusPane, followFocus, pointedAt, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
 import { begin, beginAt, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
@@ -42,6 +42,12 @@ const FILE_KEYS = {
 function jump(pane, next) {
   ui.found = pane;
   return { act: "jump_thread", pane, next };
+}
+
+// Discards the threads, so `c` has none to answer.
+function refresh(pane) {
+  ui.found = null;
+  return { act: "refresh", pane };
 }
 
 // The scroll to the thread moves no pointer, so Chrome sends no `pointermove` for it. Chrome can send
@@ -208,7 +214,7 @@ function browserPaneKey(e, ctrl, k, id) {
     return take(e), act({ act: "browser_history", pane: id, delta: e.key === "ArrowLeft" ? -1 : 1 });
   }
   if (!mods(e) && SCROLL_KEYS.includes(e.key)) return take(e), toPage(id, e);
-  if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
+  if (ctrl && k === "r") return take(e), act(refresh(id));
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
   // `c` answers a thread first, then comments on the element under the pointer; off the page, it turns
@@ -218,9 +224,10 @@ function browserPaneKey(e, ctrl, k, id) {
     take(e);
     if (layout.agent && answerThread(id)) return;
     // On a pin, `c` comments in the pin's thread.
-    if (el.pinAt) return beginAt(id, el.pinAt);
-    if (!el.at && layout.agent) return setCommentMode(id);
-    const { x, y } = el.at ?? { x: -1, y: -1 };
+    const pin = el.querySelector(".mk-pin:hover"), at = pointedAt(el);
+    if (pin) return beginAt(id, +pin.dataset.line);
+    if (!at && layout.agent) return setCommentMode(id);
+    const { x, y } = at ?? { x: -1, y: -1 };
     return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
   }
   if (bare && e.key === "S") return take(e), begin(id, "review");
@@ -256,10 +263,7 @@ function commentKey(id) {
 }
 
 function filePaneKey(e, ctrl, k, id) {
-  if (ctrl && k === "r") {
-    take(e);
-    return act({ act: "refresh", pane: id });
-  }
+  if (ctrl && k === "r") return take(e), act(refresh(id));
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
   if (bare && e.key === "Escape") return take(e), focusPane(0);

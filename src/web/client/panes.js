@@ -560,14 +560,25 @@ export function sizeView(id) {
   send({ size: { id, w, h, dpr } });
 }
 
+// The page's CSS px under `e`, a pointer event on a browser pane's canvas.
+function pagePoint(el, e) {
+  const r = el.querySelector(".view canvas").getBoundingClientRect(), { x, y, s } = emuFit(el);
+  return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s, mods: mods(e) };
+}
+
+// The page's point under the pointer now, or null off the page, also beside an emulated page. The pane
+// can move or change size under a still pointer, so nothing stores the point.
+export function pointedAt(el) {
+  if (!el.at || !el.querySelector(".view canvas:hover")) return null;
+  const p = pagePoint(el, el.at), e = el.emulated;
+  return e && (p.x < 0 || p.y < 0 || p.x >= e.w || p.y >= e.h) ? null : p;
+}
+
 // A browser pane's pointer on its canvas, in CSS px from the canvas's top left. Moves and the wheel
 // go once per animation frame; the capture keeps a drag that leaves the canvas.
 function pointer(el, id) {
   const c = el.querySelector(".view canvas");
-  const at = e => {
-    const r = c.getBoundingClientRect(), { x, y, s } = emuFit(el);
-    return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s, mods: mods(e) };
-  };
+  const at = e => pagePoint(el, e);
   const mouse = m => send({ act: "browser_mouse", pane: id, ...m });
   const flush = () => {
     cancelAnimationFrame(el.raf);
@@ -590,9 +601,10 @@ function pointer(el, id) {
     flush();
     mouse({ kind: "down", ...p, button: e.button, buttons: e.buttons, clicks: el.press.clicks });
   });
+  // The last event, for `pointedAt`. A pane that opens under a still pointer gets no `pointermove`.
+  c.addEventListener("mouseover", e => (el.at = e));
   c.addEventListener("pointermove", e => {
-    // Where `c` comments.
-    el.at = at(e);
+    el.at = e;
     if (off()) return;
     el.move = { kind: "move", ...at(e), buttons: e.buttons };
     later();

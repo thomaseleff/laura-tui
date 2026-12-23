@@ -30,6 +30,7 @@ pub const CTRL_BACKQUOTE: Keystroke = ("`", "Backquote", 192, 2, "");
 pub const CTRL_PERIOD: Keystroke = (".", "Period", 190, 2, "");
 pub const CTRL_SHIFT_UP: Keystroke = ("ArrowUp", "ArrowUp", 38, 10, "");
 pub const CTRL_SHIFT_DOWN: Keystroke = ("ArrowDown", "ArrowDown", 40, 10, "");
+pub const CTRL_R: Keystroke = ("r", "KeyR", 82, 2, "");
 pub const CTRL_P: Keystroke = ("p", "KeyP", 80, 2, "");
 pub const CTRL_Q: Keystroke = ("q", "KeyQ", 81, 2, "");
 pub const SHIFT_S: Keystroke = ("S", "KeyS", 83, 8, "S");

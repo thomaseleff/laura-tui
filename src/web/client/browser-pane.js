@@ -221,7 +221,6 @@ export function paintMarks(id) {
   let layer = view.querySelector(".marks");
   if (!layer) (layer = document.createElement("div")), (layer.className = "marks"), view.append(layer);
   layer.replaceChildren();
-  el.pinAt = null;
   const m = el.marks;
   if (!m) return;
   const t = emuFit(el), x = n => t.x + n * t.s, y = n => t.y + n * t.s;
@@ -239,8 +238,7 @@ export function paintMarks(id) {
       pin.append(Object.assign(document.createElement("span"), { className: agent ? "av agent" : "av", textContent: initial }));
     }
     pin.append(String(th.notes.length));
-    pin.addEventListener("pointerenter", () => (el.pinAt = line));
-    pin.addEventListener("pointerleave", () => (el.pinAt = null));
+    pin.dataset.line = line;
     pin.addEventListener("click", () => (draft() ? followFocus(true) : pinClick(id, line)));
   }
 }

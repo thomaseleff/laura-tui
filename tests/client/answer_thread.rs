@@ -113,6 +113,24 @@ fn c_leaves_a_deleted_thread() -> Result<()> {
     let under = c.eval(UNDER).unwrap().as_u64().expect("a line") as u32;
     assert_ne!(under, 100);
     c_opens_the_box_on(&mut r, &c, under);
+
+    // `Ctrl+R` discards every thread, and the agent comments on another line.
+    c.press(N);
+    c.press(CTRL_R);
+    c.until(
+        &mut r,
+        "no threads",
+        "!acts.length && !document.querySelector('#p1 .rows .card')",
+    );
+    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the agent's thread",
+        &format!("document.querySelector('{CARD}')"),
+    );
+    let under = c.eval(UNDER).unwrap().as_u64().expect("a line") as u32;
+    assert_ne!(under, 100);
+    c_opens_the_box_on(&mut r, &c, under);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -355,6 +373,151 @@ fn c_answers_a_thread_in_a_browser_pane() -> Result<()> {
         &mut r,
         "the comment box on the element under the pointer",
         &format!("!acts.length && layout.draft && layout.draft.line !== {end}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a browser pane reads the pointer when the user presses `c`, so the pane can open, move and
+/// change size under a pointer that doesn't move.
+#[test]
+fn c_comments_on_a_browser_pane_that_opens_under_the_pointer() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    let url = c
+        .eval("document.querySelector('#p1 .url').value")
+        .unwrap()
+        .as_str()
+        .expect("a URL")
+        .to_string();
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("a.txt");
+    std::fs::write(&file, lines("line"))?;
+    let file = file.to_string_lossy().into_owned();
+    r.drive(&["open", "--panel", "1", &file]);
+    hover_line(&mut r, &c, 25);
+    r.drive(&["open", "--panel", "1", &url]);
+    const CANVAS: &str = "document.querySelector('#p1 .view canvas')";
+    let on_canvas = format!(
+        "{CANVAS}.matches(':hover') && (el => el.at && el.bitmap)(document.getElementById('p1'))"
+    );
+    c.until(&mut r, "the page under the pointer", &on_canvas);
+
+    // `c` opens the comment box on the page's 200 px `row`; `Esc` closes it.
+    let comments_on = |r: &mut Rig, row: &str| {
+        c.press(C);
+        c.until(
+            r,
+            "the comment box on the row under the pointer",
+            &format!("!acts.length && layout.draft && document.getElementById('p1').marks?.cur?.[1] === '#{row}'"),
+        );
+        c.press(ESCAPE);
+        c.until(r, "no box", "!acts.length && !layout.draft");
+    };
+    let row = || {
+        let y = c
+            .eval(&format!(
+                "document.getElementById('p1').at.clientY - {CANVAS}.getBoundingClientRect().top"
+            ))
+            .unwrap();
+        ["a", "b", "c", "d"][(y.as_f64().expect("the pointer's place") / 200.0) as usize]
+    };
+    let before = row();
+    comments_on(&mut r, before);
+
+    // The pane takes the lower half: the pointer stays, and is on another row of the page.
+    r.drive(&[
+        "open",
+        &file,
+        "--split",
+        "1",
+        "--dir",
+        "v",
+        "--side",
+        "first",
+        "--ratio",
+        "40",
+        "--no-focus",
+    ]);
+    c.until(
+        &mut r,
+        "the smaller pane, still under the pointer",
+        &format!("document.querySelector('#p2 .rows > [data-row]') && {on_canvas} && {AT_COLS}"),
+    );
+    let after = row();
+    assert_ne!(after, before);
+    comments_on(&mut r, after);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a pin that Laura draws again under a still pointer keeps its thread, and `c` beside an
+/// emulated page turns on comment mode, as `c` off the page does.
+#[test]
+fn c_reads_a_browser_panes_pin_and_its_emulated_page() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/rows")?;
+    r.drive(&["comment", "#c", "a thread", "--pane", "1"]);
+    const PIN: &str = "#p1 .mk-pin";
+    let line = c.until(
+        &mut r,
+        "the pin",
+        &format!(
+            "document.querySelector('{PIN}') && document.getElementById('p1').threads[0].line"
+        ),
+    );
+    let (x, y) = middle(&c, PIN);
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "the pointer on the pin",
+        &format!("document.querySelector('{PIN}:hover')"),
+    );
+    // The agent's reply draws the pin again.
+    r.drive(&["comment", "#c", "a reply", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the new pin under the pointer",
+        &format!("document.querySelector('{PIN}:hover')?.textContent.endsWith('2')"),
+    );
+    c_opens_the_box_on(&mut r, &c, line.as_u64().expect("a line") as u32);
+
+    let url = c.eval("document.querySelector('#p1 .url').value").unwrap();
+    let mut tools = browser_rig::Tools::attach(&mut r, url.as_str().expect("a URL"));
+    tools.call(
+        &mut r,
+        "Emulation.setDeviceMetricsOverride",
+        json!({"width": 393, "height": 852, "deviceScaleFactor": 1, "mobile": true}),
+    );
+    // Chrome sends a frame only when the page paints.
+    tools.call(
+        &mut r,
+        "Runtime.evaluate",
+        json!({"expression": "setInterval(() => (document.body.style.background = document.body.style.background ? '' : '#fffffe'), 100)"}),
+    );
+    c.until(
+        &mut r,
+        "the emulated page",
+        "document.getElementById('p1').emulated?.w === 393",
+    );
+    let left = c
+        .eval("(b => [b.x + 20, b.y + b.height / 2])(document.querySelector('#p1 .view canvas').getBoundingClientRect())")
+        .unwrap();
+    c.hover(left[0].as_f64().unwrap(), left[1].as_f64().unwrap());
+    c.until(
+        &mut r,
+        "the pointer beside the page",
+        "document.getElementById('p1').at",
+    );
+    c.press(C);
+    c.until(
+        &mut r,
+        "comment mode",
+        "!layout.draft && document.getElementById('p1').classList.contains('comment-mode')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

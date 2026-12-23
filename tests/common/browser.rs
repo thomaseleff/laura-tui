@@ -307,6 +307,11 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
              <p id=tall style='height:320px; margin:0'>Tall</p><p id=short style='height:40px; margin:0'>Short</p>
              <div style=height:2000px></div></main>",
         ),
+        "/rows" => (
+            0,
+            "Rows",
+            "<style>p { height: 200px; margin: 0 }</style><p id=a>A</p><p id=b>B</p><p id=c>C</p><p id=d>D</p>",
+        ),
         "/cursor" => (
             0,
             "Cursor",
