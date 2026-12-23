@@ -2,17 +2,31 @@
 //! the block's threads that `r` collapses or expands. The TUI's cursor is `Panel::move_cursor` in
 //! `panel`.
 
-use super::Panel;
+use super::{ChangeKind, Panel};
 use crate::render::Block;
 
 /// Whether the web app shows rendered line `row` of a markdown file: a block's line, or a line between
-/// blocks with a thread. The blocks' own padding spaces the other lines.
+/// blocks with a thread or with changed text, such as a reference definition, which keeps its tint.
+/// The blocks' own padding spaces the other lines.
 pub(crate) fn has_unit(p: &Panel, row: usize) -> bool {
-    p.block_at(row).is_some() || p.threads.iter().any(|t| t.line == row)
+    p.block_at(row).is_some() || p.threads.iter().any(|t| t.line == row) || changed_text(p, row)
 }
 
-/// The markdown block holding the cursor; `None` in diff view or on a thread's line between blocks.
-/// The cursor on a line that has no unit belongs to the next block, else to the last one.
+/// Whether the first source line of `row` has text and is added or modified.
+fn changed_text(p: &Panel, row: usize) -> bool {
+    p.source.get(row).is_some_and(|&(line, _)| {
+        matches!(
+            p.changes.get(line),
+            Some(Some(ChangeKind::Added | ChangeKind::Modified))
+        ) && p
+            .source_lines
+            .get(line)
+            .is_some_and(|s| !s.trim().is_empty())
+    })
+}
+
+/// The markdown block holding the cursor; `None` in diff view or on a line between blocks that has a
+/// unit. The cursor on a line that has no unit belongs to the next block, else to the last one.
 pub(crate) fn cursor_block(p: &Panel) -> Option<&Block> {
     if p.diff_view {
         return None;
@@ -39,8 +53,8 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
         .map(|t| p.thread_source(t).0 + 1)
 }
 
-/// `↑`/`↓` in rendered markdown: one block, stop, card or thread between blocks per keystroke. False
-/// in diff view or for a file without blocks, so `Tab::act` moves the cursor.
+/// `↑`/`↓` in rendered markdown: one block, stop, card or line between blocks per keystroke. False in
+/// diff view or for a file without blocks, so `Tab::act` moves the cursor.
 pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
     if p.diff_view || p.blocks().is_empty() {
         return false;

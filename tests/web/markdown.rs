@@ -915,6 +915,62 @@ fn blank_lines_between_blocks_send_no_rows() -> Result<()> {
     Ok(())
 }
 
+/// #407: a changed line that belongs to no block keeps its tinted row, and `↓` stops on it. An
+/// added blank line has no row.
+#[test]
+fn a_changed_line_outside_the_blocks_keeps_its_tint() -> Result<()> {
+    for (what, old, new, want) in [
+        (
+            "a changed definition",
+            "a [x]\n\n[x]: http://a\n\nend\n",
+            "a [x]\n\n[x]: http://b\n\nend\n",
+            vec![(3, "modified")],
+        ),
+        (
+            "an added definition",
+            "a [x]\n\nend\n",
+            "a [x]\n\n[x]: http://b\n\nend\n",
+            vec![(3, "added")],
+        ),
+        (
+            "an added empty code block",
+            "a\n\nend\n",
+            "a\n\n```\n```\n\nend\n",
+            vec![(3, "added"), (4, "added")],
+        ),
+        ("an added blank line", "a\n\nend\n", "a\n\n\nend\n", vec![]),
+    ] {
+        let mut rig = Rig::new()?;
+        let mut ws = rig.connect();
+        let (_dir, path) = changed_file("doc.md", old, new)?;
+        rig.drive(&["open", &path]);
+        let html = pane_frame(&mut rig, &mut ws, 1)["html"].to_string();
+        let html = html.replace(r#"\""#, r#"""#);
+        let lines: Vec<u32> = rows(&html).into_iter().map(|(line, _)| line).collect();
+        let want_lines: Vec<u32> = want.iter().map(|&(line, _)| line).collect();
+        assert_eq!(lines, want_lines, "{what}: {html}");
+        for (line, change) in &want {
+            let row = html
+                .split(r#"<div class="row"#)
+                .find(|r| r.contains(&format!(r#"data-line="{line}""#)))
+                .and_then(|r| r.split('>').next())
+                .unwrap_or_default();
+            let tint = format!(r#"data-change="{change}""#);
+            assert!(row.contains(&tint), "{what}, line {line}: {row}");
+        }
+        // `↓` from the first block stops on each row, then on the last block.
+        let last = new.lines().count() as u32;
+        for line in want_lines.into_iter().chain([last]) {
+            rig.act(
+                &mut ws,
+                json!({"act": "move_cursor", "pane": 1, "delta": 1}),
+            );
+            assert_eq!(rig.tab.panels[&1].cursor_line(), line, "{what}");
+        }
+    }
+    Ok(())
+}
+
 /// #407: the cursor on a line without a row belongs to the next block, or to the last one below it.
 #[test]
 fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {

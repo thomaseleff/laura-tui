@@ -222,7 +222,7 @@ impl Units {
 }
 
 /// The rows of `span`, which sits between two blocks or after the last one: the removed-lines rows
-/// and the lines with a thread. The other lines are blank, and the blocks' own padding spaces them.
+/// and the lines that [`has_unit`] keeps. The blocks' own padding spaces the other lines.
 fn between_blocks(
     panel: &Panel,
     layout: &PanelLayout,

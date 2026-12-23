@@ -329,7 +329,7 @@ Laura shows a markdown file as rendered markdown.
 - Press `↑` or `↓` to move the cursor one block at a time: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, the cursor moves one code line, table row or nested list item at a time.
 - When you comment on one of those lines, Laura puts the comment on that line. Anywhere else in a block, Laura puts the comment on the block's first line.
 - When the agent highlights a line in a block, Laura highlights the whole block.
-- In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks.
+- In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks. Laura shows a row for a link's reference definition, such as `[setup]: setup.md`, only when the definition changed since git `HEAD`: a tinted line number with no text.
 - Scroll a wide table or code block sideways with the mouse or trackpad.
 - Press `d` to see the changes as source lines.
 - Click a link to a file by relative path, such as `[Setup](setup.md#install)`, and Laura opens the file in a new pane, or focuses the pane that shows it. When the link names a heading, such as `#install`, Laura puts the heading in the middle of the pane. Laura opens an `http` or `https` link in a new browser tab.
