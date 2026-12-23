@@ -31,8 +31,8 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
         .map(|t| p.thread_source(t).0 + 1)
 }
 
-/// Collapse the cursor block's threads if any is open, else expand them. False off a block, on a
-/// thread off the block's first row, or with no threads in the block.
+/// Collapse the cursor block's threads if any is open, else expand them and bring the block into
+/// view. False off a block, on a thread off the block's first row, or with no threads in the block.
 pub(crate) fn toggle_block_threads(p: &mut Panel) -> bool {
     let Some(b) = cursor_block(p) else {
         return false;
@@ -52,6 +52,9 @@ pub(crate) fn toggle_block_threads(p: &mut Panel) -> bool {
     };
     for t in p.threads.iter_mut().filter(|t| b.contains(&t.line)) {
         t.collapsed = open;
+    }
+    if !open {
+        p.show_cursor();
     }
     true
 }

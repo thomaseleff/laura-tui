@@ -200,8 +200,10 @@ export function toHighlight(id, jump) {
     const b = rows.getBoundingClientRect();
     // A target taller than the pane shows its top, as the TUI and an HTML page do.
     if (r.top < b.top || r.bottom > b.bottom) rows.scrollTop += r.top - b.top - Math.max(0, (rows.clientHeight - r.height) / 2);
-    // The cursor's open thread comes into view as far as its line stays.
-    const card = rows.querySelector(".card.on:not(.draft)")?.getBoundingClientRect();
+    // The cursor's open thread comes into view as far as its line stays. In a markdown file, the cursor
+    // on a block isn't on the card below it.
+    const card = (rows.querySelector(".card.on:not(.draft)")
+      ?? rows.querySelector(`.card[data-th="${t.dataset.line}"]:not(.shut, .draft)`))?.getBoundingClientRect();
     const top = (lineBox(t) ?? t.getBoundingClientRect()).top;
     if (card?.bottom > b.bottom) rows.scrollTop += Math.min(card.bottom - b.bottom, Math.max(0, top - b.top));
     return;

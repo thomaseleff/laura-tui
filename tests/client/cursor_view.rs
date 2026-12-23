@@ -596,38 +596,64 @@ fn r_shows_the_thread_it_expands() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
-    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
-    let card = ".card[data-th=\"100\"]";
-    let folded = "document.querySelector('#p1 .card.shut')";
-    c.press(N);
-    c.until(
-        &mut r,
-        "the thread",
-        &format!("!acts.length && {}", in_view(card)),
-    );
-    c.press(R);
-    c.until(
-        &mut r,
-        "the collapsed thread",
-        &format!("!acts.length && {folded}"),
-    );
-    c.eval(&format!(
+    // A code file, then a markdown file, whose L101 is a paragraph.
+    let blocks = lines("line").replace('\n', "\n\n");
+    for (name, text, line) in [("a.txt", lines("line"), 100), ("a.md", blocks, 101)] {
+        let (mut r, c, _dir) = with_file(&path, name, &text)?;
+        r.drive(&["comment", &line.to_string(), "a thread", "--pane", "1"]);
+        let card = &format!(".card[data-th=\"{line}\"]");
+        let folded = "document.querySelector('#p1 .card.shut')";
+        c.press(N);
+        c.until(
+            &mut r,
+            "the thread",
+            &format!("!acts.length && {}", in_view(card)),
+        );
+        c.press(R);
+        c.until(
+            &mut r,
+            "the collapsed thread",
+            &format!("!acts.length && {folded}"),
+        );
+        c.eval(&format!(
         "(rows => rows.scrollBy({{ behavior: 'instant', top: document.querySelector('#p1 .rows {card}') \
            .getBoundingClientRect().bottom - rows.getBoundingClientRect().bottom + 4 }}))(document.querySelector('#p1 .rows'))"
     ))
     .unwrap();
-    c.press(R);
-    c.until(
-        &mut r,
-        "the whole card",
-        &format!(
-            "!acts.length && !{folded} && {} && {}",
-            in_view(card),
-            line_in_view(100)
-        ),
-    );
-    assert_eq!(c.errors(), json!([]));
+        c.press(R);
+        c.until(
+            &mut r,
+            "the whole card",
+            &format!(
+                "!acts.length && !{folded} && {} && {}",
+                in_view(card),
+                line_in_view(line)
+            ),
+        );
+        // Only the `r` that expands the thread scrolls.
+        scroll_to(&c, 0);
+        c.press(R);
+        c.until(
+            &mut r,
+            "the collapsed thread",
+            &format!("!acts.length && {folded}"),
+        );
+        assert_eq!(
+            c.eval("document.querySelector('#p1 .rows').scrollTop"),
+            Ok(json!(0))
+        );
+        c.press(R);
+        c.until(
+            &mut r,
+            "the thread from the top",
+            &format!(
+                "!acts.length && !{folded} && {} && {}",
+                in_view(card),
+                line_in_view(line)
+            ),
+        );
+        assert_eq!(c.errors(), json!([]));
+    }
     Ok(())
 }
 
