@@ -267,14 +267,12 @@ function popClick(id, e) {
     ui.listOpen = null;
     paintPop(id);
     focusPane(id);
-    // The cursor may already be on the thread's line and send no frame, so the reply scrolls too.
+    // The card may already show and send no frame, so the reply scrolls too.
     const line = +b.dataset.th;
     el.goTh = { th: b.dataset.th, block: "center" };
     // Comment mode hid the card of the cursor's thread (`el.shut`): the click shows it again.
     if (el.shut === line) (el.shut = null), paintThreads(id);
-    // A collapsed thread expands, as a click on its pin or its card does.
-    const a = el.threads?.find(t => t.line === line)?.collapsed ? "toggle_thread" : "set_cursor";
-    return act({ act: a, pane: id, line }, () => goThread(id));
+    return act({ act: "set_cursor", pane: id, line, show: true }, () => goThread(id));
   }
   if (b?.dataset.act === "cancel") closeDraft();
   else if (b?.dataset.act === "save") confirmDraft();

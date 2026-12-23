@@ -1237,3 +1237,187 @@ fn a_comment_on_a_page_leaves_the_diff_views_scroll() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// The user opens pane 1's thread list and clicks the row of the thread on `line`.
+fn click_in_the_list(line: u32) -> String {
+    format!(
+        "document.querySelector('#p1 .head .threads').click(); \
+         document.querySelector('#p1 .trow[data-th=\"{line}\"]').click();"
+    )
+}
+
+/// #418: a click in the thread list shows the thread's element whole, also when Laura's position is on
+/// the thread already.
+#[test]
+fn a_click_in_the_thread_list_shows_the_thread_on_a_page() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_page(
+        &path,
+        "<!doctype html>\n<p>Top</p>\n<div style='height: 5000px'></div>\n<p id='end' style='height: 60px'>End</p>\n",
+    )?;
+    let shown = "(b => b.top >= 0 && b.bottom <= innerHeight)(document.getElementById('end').getBoundingClientRect())";
+    r.drive(&["comment", "4", "a thread", "--pane", "1"]);
+    c.press(N);
+    in_page(&mut r, &c, "the thread's element", shown);
+    // Out of view, and then partly in view.
+    for top in [
+        "0",
+        "scrollY + document.getElementById('end').getBoundingClientRect().top - innerHeight + 20",
+    ] {
+        in_page(
+            &mut r,
+            &c,
+            "a scroll away",
+            &format!("(scrollTo(0, {top}), !{shown})"),
+        );
+        c.eval(&click_in_the_list(4)).unwrap();
+        in_page(&mut r, &c, "the element again", shown);
+    }
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/tall")?;
+    r.drive(&["comment", "#end", "a thread", "--pane", "1"]);
+    c.press(N);
+    // The element's box, `[top, left, bottom, right]`, in the page's height.
+    let shown = "(b => b && b[0] >= 0 && b[2] <= document.querySelector('#p1 .view').clientHeight)\
+                 (document.getElementById('p1').marks?.cur?.[0])";
+    c.until(&mut r, "the thread's element", shown);
+    c.press(HOME);
+    c.until(&mut r, "a scroll away", &format!("!({shown})"));
+    let line = c
+        .eval("document.getElementById('p1').threads[0].line")
+        .unwrap()
+        .as_u64()
+        .expect("a line") as u32;
+    c.eval(&click_in_the_list(line)).unwrap();
+    c.until(&mut r, "the element again", shown);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: a click on a collapsed thread expands it, also when a second click comes before Laura's frame.
+#[test]
+fn a_second_click_keeps_a_thread_expanded() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.txt", &lines("line"))?;
+    r.drive(&["comment", "100", "a thread", "--pane", "1"]);
+    let state = |shut: bool| {
+        format!("!acts.length && document.getElementById('p1').threads?.[0]?.collapsed === {shut}")
+    };
+    c.press(N);
+    c.until(&mut r, "the thread", &state(false));
+    c.press(R);
+    c.until(&mut r, "the collapsed thread", &state(true));
+    c.eval(&click_in_the_list(100).repeat(2)).unwrap();
+    c.until(&mut r, "the replies", "!acts.length");
+    assert!(!r.tab.panels[&1].threads[0].collapsed, "the thread list");
+    assert_eq!(c.errors(), json!([]));
+    drop((r, c));
+
+    let (mut r, c) = with_url(&path, "/rows")?;
+    r.drive(&["comment", "#b", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(&mut r, "the thread", &state(false));
+    c.press(R);
+    const PIN: &str = "document.querySelector('#p1 .mk-pin')";
+    c.until(
+        &mut r,
+        "the collapsed thread",
+        &format!("{} && {PIN}", state(true)),
+    );
+    c.eval(&format!("{PIN}.click(); {PIN}.click()")).unwrap();
+    c.until(&mut r, "the replies", "!acts.length");
+    assert!(!r.tab.panels[&1].threads[0].collapsed, "the pin");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: the agent's first comment in a browser pane, on an element out of view, keeps the page's scroll.
+#[test]
+fn the_agents_first_comment_keeps_a_browser_panes_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c) = with_url(&path, "/tall")?;
+    let url = c.eval("document.querySelector('#p1 .url').value").unwrap();
+    r.drive(&["comment", "#end", "a thread", "--pane", "1"]);
+    // Laura's script scrolls before it sends the thread's place.
+    c.until(
+        &mut r,
+        "the thread's place",
+        "document.getElementById('p1').marks?.th?.length === 1",
+    );
+    let mut tools = browser_rig::Tools::attach(&mut r, url.as_str().expect("a URL"));
+    let top = tools.call(
+        &mut r,
+        "Runtime.evaluate",
+        json!({"expression": "scrollY", "returnByValue": true}),
+    );
+    assert_eq!(top["result"]["value"], 0, "{top}");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #406: `d` in a pane that is too small to show its file shows the cursor's line once the pane grows.
+#[test]
+fn a_diff_in_a_small_pane_shows_the_cursors_line_later() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    // The diff view shows 200 removed lines above the cursor's line.
+    let file = committed(dir.path(), "a.txt", &(lines("old") + &lines("line")))?;
+    std::fs::write(&file, lines("line"))?;
+    r.drive(&["open", &file.to_string_lossy()]);
+    cursor(&mut r, &c, 100);
+    let other = dir.path().join("b.txt");
+    std::fs::write(&other, "b\n")?;
+    r.drive(&[
+        "open",
+        &other.to_string_lossy(),
+        "--split",
+        "1",
+        "--dir",
+        "v",
+        "--ratio",
+        "88",
+    ]);
+    let small = "document.querySelector('#p1 .narrow').offsetHeight > 0";
+    c.until(&mut r, "a small pane", small);
+    r.drive(&["diff", "--pane", "1"]);
+    c.until(&mut r, "the diff view", REMOVED);
+    r.drive(&["close", "2"]);
+    let large = format!("!({small}) && {}", line_in_view(100));
+    c.until(&mut r, "L100 in the large pane", &large);
+    // The same in one task of the page, so the browser paints no small pane.
+    r.drive(&["diff", "--off", "--pane", "1"]);
+    c.until(&mut r, "no diff view", &format!("!{REMOVED} && {large}"));
+    c.eval("window.take = ws.onmessage; window.held = []; ws.onmessage = e => { held.push(e) }")
+        .unwrap();
+    let split = ["--split", "1", "--dir", "v", "--ratio", "88"];
+    r.drive(&[&["open", &*other.to_string_lossy()], &split[..]].concat());
+    r.drive(&["diff", "--pane", "1"]);
+    r.drive(&["close", "3"]);
+    c.until(
+        &mut r,
+        "the frames",
+        // The diff view's rows, then the layout without pane 3.
+        "(at => at >= 0 && held.slice(at).some(e => /\"t\":\"layout\"/.test(e.data) && !/\"id\":3/.test(e.data)))\
+         (held.findIndex(e => /data-change/.test(e.data)))",
+    );
+    c.eval("(ws.onmessage = take, held.forEach(take))").unwrap();
+    c.until(
+        &mut r,
+        "L100 in the diff view",
+        &format!("{REMOVED} && {large}"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

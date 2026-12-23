@@ -135,7 +135,8 @@ export function onPane(m) {
   if (f) f.remove(), paintHint();
   // ponytail: compares text, so a reload that only changes a color doesn't flash
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
-  const at = m.recenter === "view" && placeOf(el, rows);
+  // A too-small pane shows no lines to keep: it shows the cursor's line once it grows (`toHighlight`).
+  const at = m.recenter === "view" && !tooSmall(el) && placeOf(el, rows);
   el.threads = m.threads;
   el.card = m.card;
   el.outlined = m.outlined;
@@ -212,6 +213,12 @@ export function toHighlight(id, jump) {
   const h = rows.querySelector(".hl");
   // ponytail: row-proportional, exact for code, approximate for wrapped prose
   if (h) rows.scrollTop = h.offsetTop + h.offsetHeight * +(h.dataset.at ?? .5) - rows.clientHeight / 2;
+}
+
+// The scroll that pane `id` missed while it was too small.
+export function showLater(id) {
+  const el = $("p" + id);
+  if (el?.hlLater && !tooSmall(el)) toHighlight(id, el.hlLater.jump);
 }
 
 // An HTML file's page in a sandboxed frame over the pane's body, and the cursor's thread over it.
@@ -353,7 +360,7 @@ export function pinClick(id, line) {
   if (!el || !Number.isInteger(line)) return;
   focusPane(id);
   root.focus({ preventScroll: true });
-  if (el.threads?.find(t => t.line === line)?.collapsed) return act({ act: "toggle_thread", pane: id, line });
+  if (el.threads?.find(t => t.line === line)?.collapsed) return act({ act: "set_cursor", pane: id, line, show: true });
   if (line === el.line) {
     el.shut = el.shut === line ? null : line;
     return paintThreads(id);

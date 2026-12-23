@@ -256,10 +256,13 @@ pub enum UserAction {
     ToggleEditorView {
         pane: PaneId,
     },
-    /// A click on a file pane's row. `line` is 1-based source.
+    /// A click on a file pane's row. `line` is 1-based source. `show`: the user picked the line's
+    /// thread, in the thread list or by its pin, so Laura expands the thread and scrolls to it.
     SetCursor {
         pane: PaneId,
         line: u32,
+        #[serde(default)]
+        show: bool,
     },
     /// A relative link the user clicked in a rendered file.
     OpenLink {

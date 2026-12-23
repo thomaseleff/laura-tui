@@ -58,7 +58,7 @@ if (window === top) {
   // A hash-routed app's route, such as `#/settings`, is a page of its own.
   const here = () => /^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0];
   const vv = visualViewport;
-  let state = null, apply = null, lastCursor, lastHl, lastLost = null, timer = 0, rect;
+  let state = null, apply = null, lastLine, lastHl, lastLost = null, timer = 0, rect;
   // The lines of the threads whose element this document has shown.
   const seen = new Set();
   // Draws the threads on this page; returns the lines of those whose element is not on the page.
@@ -77,11 +77,11 @@ if (window === top) {
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
     const again = state.jump === "highlight", jump = !again && state.jump;
-    if (c && (jump || state.cursor.line !== lastCursor)) lauraShow(c, jump);
+    if (c && (jump || state.line !== lastLine)) lauraShow(c, jump);
     // Once: a page that changes draws the same state again.
     state.jump = null;
     if (again || state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
-    lastCursor = state.cursor?.line;
+    lastLine = state.line;
     lastHl = state.highlight?.line;
     return lost;
   };

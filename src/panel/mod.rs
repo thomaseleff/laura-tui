@@ -338,7 +338,7 @@ impl Panel {
     }
 
     /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor is `null`
-    /// unless it is `outlined`.
+    /// unless it is `outlined`; `line` is always its line, so the page tells a move from a new outline.
     pub(crate) fn scene(&self, focus: bool, commenting: bool) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
@@ -371,7 +371,8 @@ impl Panel {
         let cursor = at(self.cursor).filter(|_| self.outlined(commenting));
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         let jump = self.take_recenter();
-        json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight, "jump": jump})
+        json!({"focus": focus, "cursor": cursor, "line": self.cursor_line(), "threads": threads,
+               "highlight": highlight, "jump": jump})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`
@@ -833,6 +834,15 @@ impl Panel {
             self.cursor = row;
             self.show_cursor();
         }
+    }
+
+    /// Expand the cursor's thread, and scroll to it.
+    pub(crate) fn show_thread(&mut self) {
+        let row = self.canonical_row(self.cursor);
+        if let Some(t) = self.thread_at_mut(row) {
+            t.collapsed = false;
+        }
+        self.show_cursor();
     }
 
     /// The cursor is still on the thread that `n` or `N` found last, and the page still has its element.

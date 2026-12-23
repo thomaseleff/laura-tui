@@ -516,6 +516,7 @@ fn a_file_path_in_the_shell_centers_its_line_once() -> Result<()> {
     tab.act(UserAction::SetCursor {
         pane: id,
         line: 305,
+        show: false,
     })?;
     assert_eq!(off(&tab).0, top);
     tab.act(open(302))?;

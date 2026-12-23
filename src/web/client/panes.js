@@ -4,11 +4,11 @@
 
 import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
-import { fitHead, fitNarrow, head, headClick, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
+import { fitHead, fitNarrow, head, headClick, paintChipDot, paintHead, tip } from "./head.js";
 import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, beginAt, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
-import { frameOf, lineAt, paintLines, place, setCommentMode, toHighlight } from "./pages.js";
+import { frameOf, lineAt, paintLines, place, setCommentMode, showLater } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
@@ -60,7 +60,7 @@ function makePane(p) {
   new ResizeObserver(() => {
     fitNarrow(el);
     if (layout?.focus === p.id) followFocus(true);
-    if (el.hlLater && !tooSmall(el)) toHighlight(p.id, el.hlLater.jump);
+    showLater(p.id);
   }).observe(el.querySelector(".narrow"));
   if (p.id === 0) grip(el), historyList(el);
   pointer(el, p.id);
@@ -413,6 +413,8 @@ export function onLayout(m) {
     // The focus, the diff view and a freeze change how threads show.
     paintThreads(p.id);
     sizeView(p.id);
+    // The observer in `makePane` misses a pane that is too small only between two paints.
+    showLater(p.id);
   }
   // Laura holds an editor's size during a drag (`Tab::tick`), so its xterm waits for the release.
   if (!ui.resizing) fitTerms();

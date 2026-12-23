@@ -97,7 +97,13 @@ impl Tab {
                 self.panel_mut(pane)?.jump_thread(next);
             }
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
-            A::SetCursor { pane, line } => self.panel_mut(pane)?.set_cursor_line(line),
+            A::SetCursor { pane, line, show } => {
+                let p = self.panel_mut(pane)?;
+                p.set_cursor_line(line);
+                if show {
+                    p.show_thread();
+                }
+            }
             A::OpenLink { pane, href } => self.open_link(pane, &href)?,
             A::OpenPath { path, line, diff } => self.open_path(&path, line, diff)?,
             A::BeginComment { pane } => return self.begin_comment(pane).map(Some),
