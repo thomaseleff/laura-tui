@@ -1458,6 +1458,9 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
+    // The page reports the cursor's element after Laura's focus; before that, `c` turns on comment mode.
+    let element = "document.querySelector('#p1 iframe').rect";
+    c.until(&mut r, "the cursor's element", element);
 
     c.press(C);
     box_row_fits(&c, &mut r, ".draft", "Comment", true);
