@@ -847,6 +847,19 @@ fn c_on_nothing_turns_comment_mode_on() -> Result<()> {
     })
 }
 
+/// With the pointer outside the window, `c` turns comment mode on.
+#[test]
+fn c_with_the_pointer_outside_the_window_turns_comment_mode_on() -> Result<()> {
+    each("/rows", |e| {
+        e.point("a");
+        e.c.hover(-10.0, -10.0);
+        e.off_the_elements();
+        e.c.press(C);
+        e.comment_mode("`c`", true);
+        Ok(())
+    })
+}
+
 /// A click in comment mode opens the box on the element, and the page gets no click.
 #[test]
 fn a_click_in_comment_mode_comments() -> Result<()> {

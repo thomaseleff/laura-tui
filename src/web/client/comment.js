@@ -142,6 +142,9 @@ addEventListener("pointermove", e => {
   if (e.target.tagName !== "IFRAME") (ui.mouse = e), (ui.pointed = null);
 }, true);
 
+// The pointer left the window. A move into a page's frame stays in the document.
+document.documentElement.addEventListener("pointerleave", () => (ui.mouse = ui.pointed = null));
+
 // An HTML page's report of the element under the pointer, on `line` or null. Only a pointer that
 // `moved` ends what `n` found: a scroll puts another element under a still pointer.
 export function onPointed(f, { line, moved }) {
