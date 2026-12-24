@@ -31,9 +31,9 @@ const lauraShow = (el, { n, to }, draw) => {
     if (!el.isConnected) return draw();
     lauraDone = n;
     const { height } = e.boundingClientRect, part = e.intersectionRect.height;
-    // A page that loads keeps the space above an element that is partly in view. The ratio is 1 for an
-    // element with no height that is in view.
-    const out = !e.intersectionRatio || n !== lauraFirst && part < height - 1;
+    // A page that loads keeps the space above an element that is partly in view, unless the user jumped to
+    // the element's line. The ratio is 1 for an element with no height that is in view.
+    const out = !e.intersectionRatio || (n !== lauraFirst || to === "cursor") && part < height - 1;
     if (to === "highlight") el.scrollIntoView({ block: "center" });
     else if (out) el.scrollIntoView({ block: height > viewOf(el) ? "start" : "center" });
   }, { root: document });

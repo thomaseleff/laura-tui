@@ -16,6 +16,8 @@ const NEW_END: &str = "(el => el.replaceWith(el.cloneNode(true)))(document.getEl
 /// Pane 1 with a page of one kind, focused, after `laura ready`.
 struct Each {
     kind: Kind,
+    /// The pane whose page `eval` reads.
+    pane: u32,
     r: Rig,
     c: Client,
     dir: tempfile::TempDir,
@@ -55,6 +57,7 @@ fn run(
     let c = Client::open(&mut r, chrome);
     let mut e = Each {
         kind,
+        pane: 1,
         r,
         c,
         dir: tempfile::tempdir()?,
@@ -100,7 +103,8 @@ impl Each {
     fn eval(&mut self, js: &str) -> Result<Value, String> {
         self.r.pump();
         if self.kind == Kind::Html {
-            let src = self.c.eval("document.querySelector('#p1 iframe')?.src")?;
+            let frame = format!("document.querySelector('#p{} iframe')?.src", self.pane);
+            let src = self.c.eval(&frame)?;
             let src = src.as_str().ok_or("no frame")?;
             return self.c.eval_in_frame(src, js);
         }
@@ -1334,6 +1338,46 @@ fn a_link_in_the_editor_view_shows_in_the_file_view() -> Result<()> {
         e.c.eval(&format!("act({link})")).unwrap();
         flip(&e.c, &mut e.r, "file");
         e.in_view("the link", "end");
+        Ok(())
+    })
+}
+
+/// A link to a line shows the whole element in a page that opens, also when a part of it is in view already.
+#[test]
+fn a_link_to_a_line_shows_the_whole_element_in_a_new_page() -> Result<()> {
+    with_html("<p>One</p>", |e| {
+        let other = e.dir.path().join("other.html");
+        std::fs::write(
+            &other,
+            "<div style='height:calc(100vh - 20px)'></div>\n<p id=part style='height:40px; margin:0'>Part</p>\n<div style=height:2000px></div>\n",
+        )?;
+        let link = json!({"act": "open_path", "path": other, "line": 2});
+        e.c.eval(&format!("act({link})")).unwrap();
+        e.c.until(
+            &mut e.r,
+            "the page",
+            "document.querySelector('#p2 iframe')?.src",
+        );
+        e.pane = 2;
+        e.in_view("the link", "part");
+        Ok(())
+    })
+}
+
+/// A page that takes another page's place starts at its top, with the space above its first element.
+#[test]
+fn a_new_page_in_the_pane_keeps_the_space_above_its_element() -> Result<()> {
+    with_html("<p>One</p>", |e| {
+        let other = e.dir.path().join("other.html");
+        std::fs::write(&other, format!("{}\n", route("/tall").2))?;
+        e.page(
+            "the old page",
+            "!!(document.documentElement.dataset.old = 1)",
+        );
+        e.r.drive(&["open", "--panel", "1", &other.to_string_lossy()]);
+        e.loaded();
+        e.r.drive(&["comment", "1", "a thread", "--pane", "1"]);
+        e.stays("the new page", 0, 1);
         Ok(())
     })
 }
