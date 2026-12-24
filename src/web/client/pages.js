@@ -79,15 +79,16 @@ export function onPane(m) {
 // A page's frame: an HTML file pane's iframe, or a browser pane's view.
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
-// Does the pane's last request to scroll (`Show` in panel/scroll.rs) once: to the highlight, or to the
-// cursor's line, also the line inside a markdown block, and its thread's card, only when they are off
-// screen. A page does its requests itself (`lauraShow`). A too-small pane hides its rows, which can't
+// Does the pane's last request to scroll (`Show` in panel/scroll.rs) once: to the top, to the highlight, or
+// to the cursor's line, also the line inside a markdown block, and its thread's card, only when they are
+// off screen. A page does its requests itself (`lauraShow`). A too-small pane hides its rows, which can't
 // scroll, so the `.narrow` observer calls this again.
 export function show(id) {
   const el = $("p" + id), rows = el?.querySelector(".rows");
   if (!rows || tooSmall(el) || frameOf(id)) return;
   if (!el.show || el.show.n === el.shown) return;
   el.shown = el.show.n;
+  if (el.show.to === "top") return void (rows.scrollTop = 0);
   if (el.show.to === "cursor" || el.show.to.thread) {
     // A block's first line has no `.cur`; its element carries the block's `data-line`.
     const u = units(rows)[rows.dataset.cursor];

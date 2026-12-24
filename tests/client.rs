@@ -2903,6 +2903,38 @@ fn a_flip_of_the_view_keeps_the_scroll() -> Result<()> {
     Ok(())
 }
 
+/// #418: a file that takes another's place (`open --panel`) starts at its top, also when its first block
+/// is taller than the pane.
+#[test]
+fn a_file_in_an_open_pane_starts_at_its_top() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let dir = tempfile::tempdir()?;
+    let (long, tall) = (dir.path().join("long.txt"), dir.path().join("tall.md"));
+    std::fs::write(&long, "a line\n".repeat(400))?;
+    std::fs::write(&tall, "word ".repeat(4000) + "\n\nThe end\n")?;
+    r.drive(&["open", &long.to_string_lossy()]);
+    let c = Client::open(&mut r, &path);
+    let top = "document.querySelector('#p1 .rows').scrollTop";
+    c.until(
+        &mut r,
+        "a scroll",
+        &format!("({top} = 2000, {top} === 2000)"),
+    );
+    r.drive(&["open", "--panel", "1", &tall.to_string_lossy()]);
+    c.until(
+        &mut r,
+        "the new file",
+        "(p => p && p.offsetHeight > p.closest('.rows').clientHeight)(document.querySelector('#p1 .rows .md p'))",
+    );
+    assert_eq!(c.eval(top), Ok(json!(0)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #211: while the user drags a line, an editor pane's xterm keeps Neovim's size, which Laura holds
 /// until the drag ends; after the release, the xterm takes the pane's new size.
 #[test]

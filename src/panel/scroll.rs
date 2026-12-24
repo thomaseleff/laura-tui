@@ -20,6 +20,8 @@ pub(crate) enum To {
     /// The user and the agent asked for no place yet, so the view starts at the top.
     #[default]
     Nothing,
+    /// The view's top: a file took another's place (`open --panel`).
+    Top,
     /// The cursor's line or element, only when a part of it is out of view.
     Cursor,
     /// The cursor moved with no request: only a page that loads shows its element.
@@ -55,7 +57,7 @@ impl Panel {
     /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor. `c` on
     /// the thread that `n` just found keeps `n`'s request.
     pub(crate) fn set_cursor(&mut self, row: usize) {
-        if row != self.cursor || !matches!(self.show.to, To::Cursor | To::Thread(_)) {
+        if row != self.cursor || !matches!(self.show.to, To::Top | To::Cursor | To::Thread(_)) {
             self.show.to = To::Load;
         }
         self.cursor = row;
@@ -81,11 +83,11 @@ impl Panel {
     }
 
     /// This panel takes the place of `old` (`open --panel`): its request is newer than each of `old`'s,
-    /// and a file starts at its own cursor, not at `old`'s scroll.
+    /// and a file starts at its top, not at `old`'s scroll.
     pub(crate) fn replaces(&mut self, old: &Panel) {
         self.show.n += old.show.n + 1;
         if self.show.to == To::Nothing && !self.browser {
-            self.show.to = To::Cursor;
+            self.show.to = To::Top;
         }
     }
 

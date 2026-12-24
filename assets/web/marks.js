@@ -13,7 +13,8 @@ let lauraDone, lauraFirst, lauraWait;
 const lauraShow = (el, { n, to }, draw) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
-  if (to === "nothing" || to === "load" && n !== lauraFirst) lauraDone = n;
+  // A page that has just loaded is at its top, or where its own script put it.
+  if (to === "nothing" || to === "top" && n === lauraFirst || to === "load" && n !== lauraFirst) lauraDone = n;
   if (n === lauraDone) return;
   // A pane that is too small shows no page: the request waits until the page has a size. The web app
   // can't tell when that is, since a frame shows some time after its pane grows.
@@ -22,6 +23,7 @@ const lauraShow = (el, { n, to }, draw) => {
     lauraWait = new ResizeObserver(() => page.getClientRects().length && draw());
     return lauraWait.observe(page);
   }
+  if (to === "top") return scrollTo(0, 0), void (lauraDone = n);
   // An element that doesn't show ends the request, so the page never scrolls to it later.
   if (!el?.getClientRects().length) return void (lauraDone = n);
   // The observer sees each box that cuts the element off: the window, and a scroll box of the page's.

@@ -1382,3 +1382,56 @@ fn a_page_in_an_open_pane_shows_its_highlight() -> Result<()> {
         Ok(())
     })
 }
+
+/// `open --panel` starts a page at its top, also when its first line's element isn't fully in view (#418).
+/// A page's own script can put it elsewhere.
+#[test]
+fn a_page_in_an_open_pane_starts_at_its_top() -> Result<()> {
+    let first =
+        |css: &str| format!("<div style='{css}'>One</div>\n<div style=height:6000px></div>\n");
+    let partly = first("margin-top:calc(100vh - 20px); height:40px");
+    let scrolls = first("height:40px") + "<script>scrollTo(0, 500)</script>\n";
+    for (html, top) in [(partly, 0), (scrolls, 500)] {
+        with_html("<p>One</p>", |e| {
+            let file = e.dir.path().join("new.html");
+            std::fs::write(&file, &html)?;
+            e.page(
+                "the old page",
+                "!!(document.documentElement.dataset.old = 1)",
+            );
+            e.r.drive(&["open", "--panel", "1", &file.to_string_lossy()]);
+            e.loaded();
+            e.r.drive(&["comment", "1", "a thread", "--pane", "1"]);
+            e.stays("the new page", top, 1);
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// The same file, opened again in its pane, goes to its top, also when a click puts the cursor on its line
+/// again before the page gets Laura's frame.
+#[test]
+fn a_page_opened_again_goes_to_its_top() -> Result<()> {
+    with_html(route("/far").2, |e| {
+        e.scroll(2000);
+        let page = e.dir.path().join("page.html");
+        // `drive` would send the page a frame before the click.
+        let open =
+            e.r.start(&["open", "--panel", "1", &page.to_string_lossy()]);
+        let area = e.r.web.area().expect("the page's size");
+        let t0 = std::time::Instant::now();
+        let out = loop {
+            e.r.tab.drain(area);
+            if let Ok(out) = open.try_recv() {
+                break out;
+            }
+            assert!(t0.elapsed() < common::DEADLINE, "`laura open`");
+        };
+        assert!(out.status.success(), "{out:?}");
+        e.r.tab.act(UserAction::SetCursor { pane: 1, line: 1 })?;
+        e.comment("end");
+        e.stays("the same page", 0, 1);
+        Ok(())
+    })
+}
