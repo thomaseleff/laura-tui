@@ -76,7 +76,7 @@ if (window === top) {
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
     apply({ threads, cur: c, hl });
-    lauraShow(state.show.to === "highlight" ? hl : c, state.show);
+    lauraShow(state.show.to === "highlight" ? hl : c, state.show, draw);
     return lost;
   };
   // 500 ms after the page stops changing, once it has loaded: a hot update or a script's render

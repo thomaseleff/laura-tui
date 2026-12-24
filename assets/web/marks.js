@@ -6,8 +6,11 @@
 let lauraDone, lauraFirst, lauraWait;
 
 // Scrolls to `el`, the element of Laura's request `show` (`Show` in panel/scroll.rs), once for each
-// `show.n`. Laura sends the request in each message.
-const lauraShow = (el, { n, to }) => {
+// `show.n`. Laura sends the request in each message. `draw` finds the element of Laura's last message and
+// calls this again: the page can replace `el` during a wait.
+// shortcut: a page that replaces the element in every frame never scrolls to it; measure in the message's
+// own step if users hit it.
+const lauraShow = (el, { n, to }, draw) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
   if (to === "nothing" || to === "load" && n !== lauraFirst) lauraDone = n;
@@ -16,7 +19,7 @@ const lauraShow = (el, { n, to }) => {
   // can't tell when that is, since a frame shows some time after its pane grows.
   const page = document.documentElement;
   if (!page.getClientRects().length) {
-    lauraWait = new ResizeObserver(() => page.getClientRects().length && lauraShow(el, { n, to }));
+    lauraWait = new ResizeObserver(() => page.getClientRects().length && draw());
     return lauraWait.observe(page);
   }
   // An element that doesn't show ends the request, so the page never scrolls to it later.
@@ -25,6 +28,7 @@ const lauraShow = (el, { n, to }) => {
   lauraWait = new IntersectionObserver(([e], io) => {
     if (io !== lauraWait) return;
     io.disconnect();
+    if (!el.isConnected) return draw();
     lauraDone = n;
     const { height } = e.boundingClientRect, part = e.intersectionRect.height;
     // A page that loads keeps the space above an element that is partly in view. The ratio is 1 for an

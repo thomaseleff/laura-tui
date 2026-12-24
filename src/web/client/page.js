@@ -107,10 +107,11 @@
   HTMLFormElement.prototype.submit = function () { if (dialog(this)) submit.call(this); };
   // Gives the keystrokes back to the workspace after a click in a text field.
   addEventListener("keydown", e => e.isTrusted && e.key === "Escape" && post({ laura: "esc" }), true);
-  addEventListener("message", e => {
-    if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
-    const { cursor, threads, highlight } = e.data;
-    comment = !!e.data.comment;
+  // Laura's last message.
+  let last;
+  const draw = () => {
+    const { cursor, threads, highlight, outlined, show } = last;
+    comment = !!last.comment;
     const tagged = [...document.querySelectorAll("[data-laura-line]")];
     const line = el => +el.dataset.lauraLine;
     // The first element that starts on line `n`, else on the nearest line above it.
@@ -134,9 +135,14 @@
     document.documentElement.toggleAttribute("data-laura-cm", comment);
     outline("th", th.map(([el]) => el));
     outline("hl", hl);
-    outline("cur", cur && e.data.outlined ? [cur] : []);
+    outline("cur", cur && outlined ? [cur] : []);
     outlineHover();
     apply({ threads: th, cur, hl: null });
-    lauraShow(e.data.show.to === "highlight" ? hl[0] : cur, e.data.show);
+    lauraShow(show.to === "highlight" ? hl[0] : cur, show, draw);
+  };
+  addEventListener("message", e => {
+    if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
+    last = e.data;
+    draw();
   });
 })();

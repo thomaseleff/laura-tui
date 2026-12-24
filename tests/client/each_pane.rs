@@ -10,6 +10,9 @@ enum Kind {
     Browser,
 }
 
+/// The page replaces its element `#end` with a copy.
+const NEW_END: &str = "(el => el.replaceWith(el.cloneNode(true)))(document.getElementById('end'))";
+
 /// Pane 1 with a page of one kind, focused, after `laura ready`.
 struct Each {
     kind: Kind,
@@ -511,9 +514,8 @@ fn a_highlight_shows_again() -> Result<()> {
     })
 }
 
-/// A pane that is too small to show its page keeps the request until it grows.
-#[test]
-fn a_small_pane_shows_the_thread_later() -> Result<()> {
+/// A pane that is too small to show its page keeps the request until it grows. `then` runs before that.
+fn a_small_pane_shows_the_thread(then: impl Fn(&mut Each)) -> Result<()> {
     each("/far", |e| {
         e.comment("end");
         e.threads(1);
@@ -534,6 +536,7 @@ fn a_small_pane_shows_the_thread_later() -> Result<()> {
         e.c.until(&mut e.r, "a small pane", small);
         e.c.press(N);
         e.c.until(&mut e.r, "`n`", "!acts.length && document.getElementById('p1').line === document.getElementById('p1').threads[0].line");
+        then(e);
         e.r.drive(&["close", "2"]);
         e.c.until(
             &mut e.r,
@@ -541,6 +544,39 @@ fn a_small_pane_shows_the_thread_later() -> Result<()> {
             &format!("!({small}) && {AT_COLS}"),
         );
         e.in_view("the larger pane", "end");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_small_pane_shows_the_thread_later() -> Result<()> {
+    a_small_pane_shows_the_thread(|_| {})
+}
+
+#[test]
+fn a_small_pane_shows_the_thread_on_a_new_element_later() -> Result<()> {
+    a_small_pane_shows_the_thread(|e| {
+        e.page("a new element", &format!("!{NEW_END}"));
+    })
+}
+
+/// A page's own script can replace the element before the page has measured it.
+#[test]
+fn n_shows_an_element_that_the_page_replaces() -> Result<()> {
+    let html = format!(
+        "{}\n<script>addEventListener('message', () => requestAnimationFrame(() => {NEW_END}))</script>",
+        route("/far").2
+    );
+    with_html(&html, |e| {
+        e.comment("end");
+        // No pin: the page replaced the thread's element after it drew the pin.
+        e.c.until(
+            &mut e.r,
+            "the thread",
+            "document.getElementById('p1').threads?.length === 1",
+        );
+        e.c.press(N);
+        e.in_view("`n`", "end");
         Ok(())
     })
 }
