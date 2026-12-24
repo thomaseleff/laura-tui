@@ -64,7 +64,7 @@ export function onPane(m) {
   // A step inside a block, or onto its thread, keeps the block's index, so the key adds the line.
   const cur = cursorEl(rows), key = `${m.cursor}:${cur?.dataset.line ?? "L" + cur?.dataset.th}`;
   el.show = m.show;
-  if (m.show.to !== "nothing" && m.show.n !== el.shown) show(m.id);
+  if (!["nothing", "load"].includes(m.show.to) && m.show.n !== el.shown) show(m.id);
   else if (key !== rows.dataset.key) {
     reveal(cur, "nearest");
     // The cursor's row stays in view above its tall thread.

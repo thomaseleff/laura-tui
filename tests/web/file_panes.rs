@@ -43,6 +43,7 @@ fn a_jump_to_a_line_asks_for_a_scroll_and_a_click_does_not() -> Result<()> {
     );
     let rows = rig.until(&mut ws, "rows", |f| f.is("rows")).json();
     assert_eq!(rows["show"]["n"].as_u64(), jump, "{rows}");
+    assert_eq!(rows["show"]["to"], "load", "{rows}");
     // A highlight asks for the whole span, not only for the cursor's line.
     rig.drive(&["highlight", "--pane", "1", "310"]);
     let rows = rig
@@ -92,7 +93,8 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
         json!({"act": "set_cursor", "pane": 1, "line": 260}),
     );
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 260);
-    assert_eq!(frame["show"], jump, "{frame}");
+    let moved = json!({"n": jump["n"], "to": "load"});
+    assert_eq!(frame["show"], moved, "{frame}");
     Ok(())
 }
 

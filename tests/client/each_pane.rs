@@ -598,29 +598,42 @@ fn n_shows_the_thread_in_a_box() -> Result<()> {
     })
 }
 
-/// A request for an element that doesn't show ends when the user comments elsewhere: `c` on another
-/// thread's element never scrolls.
-fn c_ends_a_waiting_scroll(ask: impl Fn(&mut Each)) -> Result<()> {
+/// A request for an element that doesn't show ends: the page never scrolls to the element when the
+/// element shows later, nor when `c` comments on another. `ask` leaves `n` threads.
+fn a_hidden_element_ends_its_scroll(n: usize, ask: impl Fn(&mut Each)) -> Result<()> {
     each("/gone", |e| {
         ask(e);
+        // The page has the request when it shows this thread's pin.
         e.comment("tall");
         e.threads(1);
+        // The element shows out of view: in view, it would need no scroll.
         e.scroll(1000);
-        // The element is taller than the view, so the request would scroll to its top.
+        e.page(
+            "the element shows",
+            "!(document.getElementById('gone').hidden = false)",
+        );
+        // Only the element's last 8 px are in view, so the request would scroll to its top.
+        let y = e
+            .eval("Math.round(document.getElementById('gone').getBoundingClientRect().bottom + scrollY - 8)")
+            .expect("the scroll");
+        let y = y.as_u64().expect("a number") as u32;
+        e.scroll(y);
+        e.comment("top");
+        e.stays("the element shows", y, n + 2);
+        e.scroll(1000);
         let (x, y) = (e.at("top").0, e.at("tall").1);
         e.c.hover(x + 5.0, y + 1200.0);
         e.pointed("tall");
         e.c_comments_on("`c`", "tall");
-        e.comment("top");
-        // The new thread's pin shows that the page has Laura's last state.
-        e.stays("`c`", 1000, 2);
+        e.comment("anchor");
+        e.stays("`c`", 1000, n + 3);
         Ok(())
     })
 }
 
 #[test]
-fn c_ends_the_scroll_of_n_to_a_hidden_element() -> Result<()> {
-    c_ends_a_waiting_scroll(|e| {
+fn a_hidden_element_ends_the_scroll_of_n() -> Result<()> {
+    a_hidden_element_ends_its_scroll(1, |e| {
         e.comment("gone");
         e.c.until(
             &mut e.r,
@@ -637,10 +650,44 @@ fn c_ends_the_scroll_of_n_to_a_hidden_element() -> Result<()> {
 }
 
 #[test]
-fn c_ends_the_scroll_of_a_highlight_on_a_hidden_element() -> Result<()> {
-    c_ends_a_waiting_scroll(|e| {
+fn a_hidden_element_ends_the_scroll_of_a_highlight() -> Result<()> {
+    a_hidden_element_ends_its_scroll(0, |e| {
         let gone = e.on("gone");
         e.r.drive(&["highlight", &gone, "--pane", "1"]);
+    })
+}
+
+/// A jump, then a move of the cursor, before the page gets the jump: the page keeps its scroll. `c` on
+/// the thread that the jump found is no move.
+#[test]
+fn a_move_of_the_cursor_ends_a_jumps_scroll() -> Result<()> {
+    each("/far", |e| {
+        e.comment("end");
+        e.comment("top");
+        e.threads(2);
+        let line = |e: &mut Each, id: &str| {
+            let at = if id == "end" { "at(-1)" } else { "at(0)" };
+            let js = format!(
+                "document.getElementById('p1').marks.th.toSorted((a, b) => a[1] - b[1]).{at}[0]"
+            );
+            e.c.eval(&js).unwrap().as_u64().expect("a line") as u32
+        };
+        let (top, end) = (line(e, "top"), line(e, "end"));
+        let jump = || UserAction::JumpThread {
+            pane: 1,
+            to: Jump::Line(end),
+        };
+        e.scroll(2000);
+        // The page gets no state before the agent's comment, so it never sees the jump alone.
+        e.r.tab.act(jump())?;
+        e.r.tab.act(UserAction::SetCursor { pane: 1, line: top })?;
+        e.comment("mid");
+        e.stays("a jump, then a move", 2000, 3);
+        e.r.tab.act(jump())?;
+        e.c.eval("act({ act: 'begin_comment', pane: 1, found: true })")
+            .map_err(anyhow::Error::msg)?;
+        e.in_view("a jump, then `c` on its thread", "end");
+        Ok(())
     })
 }
 

@@ -1,25 +1,23 @@
 // What an HTML file pane's page (page.js) and a browser pane's page (browser.js) share. Laura includes
 // this file before theirs.
 
-// The last request to scroll that this document did, its first one, the last one that it got with its
-// target, and the observer of a request that waits for its element to show.
-let lauraDone, lauraFirst, lauraAsked = [], lauraWait;
+// The last request to scroll that this document did, its first one, and the observer that measures how
+// much of the element is in view.
+let lauraDone, lauraFirst, lauraWait;
 
 // Scrolls to `el`, the element of Laura's request `show` (`Show` in panel/scroll.rs), once for each
-// `show.n`. Laura sends the request in each message, so a request whose element doesn't show yet, such
-// as in a pane that is too small, waits for a later message. `line`: the cursor's.
-const lauraShow = (el, { n, to }, line) => {
+// `show.n`. Laura sends the request in each message.
+const lauraShow = (el, { n, to }) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
-  const target = to === "cursor" ? line : to;
-  // The cursor moved while the request waited for its element: the request ends.
-  if (lauraAsked[0] === n && lauraAsked[1] !== target) lauraDone = n;
-  lauraAsked = [n, target];
-  if (to === "nothing") lauraDone = n;
-  if (!el || n === lauraDone) return;
+  if (to === "nothing" || to === "load" && n !== lauraFirst) lauraDone = n;
+  // A pane that is too small shows no page: the request waits for a later message.
+  if (n === lauraDone || !document.documentElement.getClientRects().length) return;
+  // An element that doesn't show ends the request, so the page never scrolls to it later.
+  if (!el?.getClientRects().length) return void (lauraDone = n);
   // The observer sees each box that cuts the element off: the window, and a scroll box of the page's.
   lauraWait = new IntersectionObserver(([e], io) => {
-    if (io !== lauraWait || !el.getClientRects().length) return;
+    if (io !== lauraWait) return;
     io.disconnect();
     lauraDone = n;
     const { height } = e.boundingClientRect, part = e.intersectionRect.height;

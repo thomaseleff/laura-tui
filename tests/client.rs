@@ -13,7 +13,7 @@ mod common;
 mod rig;
 
 use common::Result;
-use laura::tab::Mode;
+use laura::tab::{Jump, Mode, UserAction};
 use serde_json::{Value, json};
 
 use browser_rig::{bare, chrome};

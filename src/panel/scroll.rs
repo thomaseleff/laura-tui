@@ -5,8 +5,9 @@ use serde::Serialize;
 
 use super::{Panel, PanelLayout};
 
-/// Laura's last request to scroll a pane. A front-end does each `n` once, when it can show it. An HTML
-/// page that loads, or a new view, does the last request again; a browser pane's page, `page_show`'s.
+/// Laura's last request to scroll a pane. A front-end does each `n` once, when the pane is large enough
+/// to show it. An HTML page that loads, or a new view, does the last request again; a browser pane's
+/// page, `page_show`'s.
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 pub(crate) struct Show {
     n: u64,
@@ -21,6 +22,8 @@ pub(crate) enum To {
     Nothing,
     /// The cursor's line or element, only when a part of it is out of view.
     Cursor,
+    /// The cursor moved with no request: only a page that loads shows its element.
+    Load,
     Highlight,
 }
 
@@ -33,7 +36,7 @@ impl Panel {
     /// page shows the cursor's element only for a thread (#418).
     pub(super) fn page_show(&self) -> Show {
         let to = match self.show.to {
-            To::Cursor if self.cursor_thread().is_none() => To::Nothing,
+            To::Cursor | To::Load if self.cursor_thread().is_none() => To::Nothing,
             to => to,
         };
         Show { to, ..self.show }
@@ -47,10 +50,13 @@ impl Panel {
         };
     }
 
-    /// Put the cursor on `row`. The view doesn't scroll, but an HTML page that loads shows the cursor.
+    /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor. `c` on
+    /// the thread that `n` just found keeps `n`'s request.
     pub(crate) fn set_cursor(&mut self, row: usize) {
+        if row != self.cursor || self.show.to != To::Cursor {
+            self.show.to = To::Load;
+        }
         self.cursor = row;
-        self.show.to = To::Cursor;
     }
 
     /// Ask for the cursor: a jump, a thread that opened, or a flip to the file view.
@@ -83,7 +89,7 @@ impl Panel {
     /// No request for a highlight that the pane no longer has.
     pub(super) fn forget_highlight(&mut self) {
         if self.show.to == To::Highlight {
-            self.show.to = To::Cursor;
+            self.show.to = To::Load;
             // A highlight cleared before its frame centers nothing.
             self.shown.set(self.show.n);
         }
