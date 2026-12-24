@@ -81,12 +81,11 @@ export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "brow
 
 // Does the pane's last request to scroll (`Show` in panel/scroll.rs) once: to the highlight, or to the
 // cursor's line, also the line inside a markdown block, and its thread's card, only when they are off
-// screen. A page does its requests itself (`lauraShow`). A too-small pane hides its rows and its page,
-// which can't scroll, so the `.narrow` observer calls this again.
+// screen. A page does its requests itself (`lauraShow`). A too-small pane hides its rows, which can't
+// scroll, so the `.narrow` observer calls this again.
 export function show(id) {
   const el = $("p" + id), rows = el?.querySelector(".rows");
-  if (!rows || tooSmall(el)) return;
-  if (frameOf(id)) return postPage(id, true);
+  if (!rows || tooSmall(el) || frameOf(id)) return;
   if (!el.show || el.show.n === el.shown) return;
   el.shown = el.show.n;
   if (el.show.to === "cursor" || el.show.to.thread) {

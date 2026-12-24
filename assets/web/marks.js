@@ -1,8 +1,8 @@
 // What an HTML file pane's page (page.js) and a browser pane's page (browser.js) share. Laura includes
 // this file before theirs.
 
-// The last request to scroll that this document did, its first one, and the observer that measures how
-// much of the element is in view.
+// The last request to scroll that this document did, its first one, and the observer that waits for the
+// page to show, then measures how much of the element is in view.
 let lauraDone, lauraFirst, lauraWait;
 
 // Scrolls to `el`, the element of Laura's request `show` (`Show` in panel/scroll.rs), once for each
@@ -11,8 +11,14 @@ const lauraShow = (el, { n, to }) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
   if (to === "nothing" || to === "load" && n !== lauraFirst) lauraDone = n;
-  // A pane that is too small shows no page: the request waits for a later message.
-  if (n === lauraDone || !document.documentElement.getClientRects().length) return;
+  if (n === lauraDone) return;
+  // A pane that is too small shows no page: the request waits until the page has a size. The web app
+  // can't tell when that is, since a frame shows some time after its pane grows.
+  const page = document.documentElement;
+  if (!page.getClientRects().length) {
+    lauraWait = new ResizeObserver(() => page.getClientRects().length && lauraShow(el, { n, to }));
+    return lauraWait.observe(page);
+  }
   // An element that doesn't show ends the request, so the page never scrolls to it later.
   if (!el?.getClientRects().length) return void (lauraDone = n);
   // The observer sees each box that cuts the element off: the window, and a scroll box of the page's.
