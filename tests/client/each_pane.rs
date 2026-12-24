@@ -1410,11 +1410,17 @@ fn a_page_in_an_open_pane_starts_at_its_top() -> Result<()> {
 }
 
 /// The same file, opened again in its pane, goes to its top, also when a click puts the cursor on its line
-/// again before the page gets Laura's frame.
+/// again before the page gets Laura's frame. A box that the page scrolls in goes to its top too.
 #[test]
 fn a_page_opened_again_goes_to_its_top() -> Result<()> {
-    with_html(route("/far").2, |e| {
+    let html = "<main style='height:300px;overflow:auto'><p style='height:2000px'>Box</p></main>\n";
+    with_html(&format!("{html}{}", route("/far").2), |e| {
         e.scroll(2000);
+        let main = "document.querySelector('main')";
+        e.page(
+            "a scroll in the box",
+            &format!("{main}.scrollTop = 500, {main}.scrollTop === 500"),
+        );
         let page = e.dir.path().join("page.html");
         // `drive` would send the page a frame before the click.
         let open =
@@ -1432,6 +1438,7 @@ fn a_page_opened_again_goes_to_its_top() -> Result<()> {
         e.r.tab.act(UserAction::SetCursor { pane: 1, line: 1 })?;
         e.comment("end");
         e.stays("the same page", 0, 1);
+        assert_eq!(e.eval(&format!("{main}.scrollTop")), Ok(json!(0)));
         Ok(())
     })
 }

@@ -23,7 +23,11 @@ const lauraShow = (el, { n, to }, draw) => {
     lauraWait = new ResizeObserver(() => page.getClientRects().length && draw());
     return lauraWait.observe(page);
   }
-  if (to === "top") return scrollTo(0, 0), void (lauraDone = n);
+  // A page can scroll in a box of its own, not in the window.
+  if (to === "top") {
+    for (const b of document.querySelectorAll("*")) b.scrollTo(0, 0);
+    return void (lauraDone = n);
+  }
   // An element that doesn't show ends the request, so the page never scrolls to it later.
   if (!el?.getClientRects().length) return void (lauraDone = n);
   // The observer sees each box that cuts the element off: the window, and a scroll box of the page's.
