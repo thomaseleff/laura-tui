@@ -128,9 +128,6 @@ export function place(id) {
   rows.style.setProperty("--fy", f.offsetTop + y + "px");
 }
 
-// Whether pane `p` takes the user's comment, as Laura's gate (`Tab::comment_gate`).
-export const takesComment = p => layout.agent && (p?.kind === "file" || p?.kind === "browser") && !p.diff;
-
 // The act of `n`, `N` or a click in the thread list: until the pointer moves, `c` answers the thread
 // that Laura finds.
 export const jump = (id, to) => ((ui.found = id), { act: "jump_thread", pane: id, to });
@@ -160,7 +157,7 @@ export function commentKey(id) {
   const el = $("p" + id), found = ui.found === id;
   const th = el.querySelector(":is(.card, .mk-pin)[data-th]:hover")?.dataset.th;
   const at = th ? { line: +th } : kindOf(id).at(el);
-  if (!at && !found && takesComment(pane(id))) return setCommentMode(id);
+  if (!at && !found && pane(id)?.takes_comment) return setCommentMode(id);
   begin(id, "comment", { found, at });
 }
 

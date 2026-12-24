@@ -168,6 +168,7 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
                _ => p.highlight_lines().map(|l| json!(l)),
            }),
            "diff": p.is_some_and(|p| p.diff_view),
+           "takes_comment": tab.comment_gate(id).is_ok(),
            "frozen": p.is_some_and(|p| p.source_changed),
            // `null`: the pane can't pause.
            "paused": p.filter(|p| p.pausable()).map(|p| p.paused),

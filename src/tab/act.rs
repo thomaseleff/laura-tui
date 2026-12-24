@@ -174,16 +174,17 @@ impl Tab {
         Ok(())
     }
 
-    /// The panel of `pane`, once the pane takes the user's comment.
-    fn comment_gate(&mut self, pane: PaneId) -> Result<&mut Panel, Error> {
+    /// Whether `pane` takes the user's comment, or the notice that says why not.
+    pub(crate) fn comment_gate(&self, pane: PaneId) -> Result<(), Error> {
         if !self.agent {
             return Err(NEEDS_READY.into());
         }
-        let p = self.panel_mut(pane)?;
+        self.file_view(pane)?;
+        let p = self.panels.get(&pane).ok_or_else(|| no_pane(pane))?;
         if p.diff_view {
             return Err(NO_COMMENT_IN_DIFF.into());
         }
-        Ok(p)
+        Ok(())
     }
 
     /// Open the comment's draft on the thread that the user's last jump `found`, else at `at`. Returns
@@ -194,7 +195,8 @@ impl Tab {
         found: bool,
         at: Option<At>,
     ) -> Result<Option<String>, Error> {
-        let p = self.comment_gate(pane)?;
+        self.comment_gate(pane)?;
+        let p = self.panel_mut(pane)?;
         if !(found && on_found_thread(p)) && !self.cursor_to(pane, at)? {
             return Ok(None);
         }
@@ -231,7 +233,8 @@ impl Tab {
 
     /// `Enter` on a comment, or **Delete** on the user's own: `text` on `line`, then the draft closes.
     fn comment(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
-        let p = self.comment_gate(pane)?;
+        self.comment_gate(pane)?;
+        let p = self.panel_mut(pane)?;
         p.set_cursor_line(line);
         p.author_note(text);
         self.close_draft();
