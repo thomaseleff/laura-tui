@@ -87,6 +87,8 @@ When the agent edits the file while you review it, Laura freezes the pane, so yo
 
 To comment on several elements, click the comment-mode button in the pane header. Laura outlines the element under the pointer, and you click the element to comment on it. The page's own click handlers don't run. Click **Done** or press `Esc` to turn off comment mode.
 
+Comment mode stays on when the page loads again, and when Laura shows another page in the pane. Laura turns off comment mode when the pane closes, or when the pane shows a file as text, the diff view or the editor view.
+
 `Esc` turns off comment mode from any pane except the shell and an editor pane's editor view, where `Esc` goes to the program in the pane. Laura quotes the element's start tag in the inline review. See [HTML files](navigation.md#html-files).
 
 ## Show a web app in a browser pane

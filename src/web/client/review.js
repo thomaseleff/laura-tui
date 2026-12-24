@@ -96,7 +96,7 @@ export function keepDraft(fn) {
 
 // Each thread as a card below its line, after the last unit at or above the line, and the draft
 // in its line's thread, or below its line. A page shows the cursor's thread below its element (`place`), unless the thread is
-// collapsed or comment mode just ended on it (`el.shut`), so the card doesn't cover the page. A page shows no thread whose
+// collapsed, so the card doesn't cover the page. A page shows no thread whose
 // element the page lost: that thread and its draft are in the thread list (`paintPop`). The diff view shows each
 // thread below its line's own row, after the line's removed (`-`) rows, which carry the same `data-line`.
 export function paintThreads(id) {
@@ -104,7 +104,7 @@ export function paintThreads(id) {
   if (!rows || !p) return;
   const f = frameOf(id), all = el.threads ?? [];
   const d = draft()?.pane === id && draft().kind === "comment" ? draft() : null;
-  const ts = f ? all.filter(t => t.line === el.line && t.line !== el.shut && !t.collapsed && !t.lost) : all;
+  const ts = f ? all.filter(t => t.line === el.line && !t.collapsed && !t.lost) : all;
   const us = [...units(rows)];
   // The cards start at the text column, past the gutter.
   const g = us[0]?.querySelector(".g");
@@ -266,10 +266,7 @@ function popClick(id, e) {
     ui.listOpen = null;
     paintPop(id);
     focusPane(id);
-    const line = +b.dataset.th;
-    // Comment mode hid the card of the cursor's thread (`el.shut`): the click shows it again.
-    if (el.shut === line) (el.shut = null), paintThreads(id);
-    return act(jump(id, { line }));
+    return act(jump(id, { line: +b.dataset.th }));
   }
   if (b?.dataset.act === "cancel") closeDraft();
   else if (b?.dataset.act === "save") confirmDraft();

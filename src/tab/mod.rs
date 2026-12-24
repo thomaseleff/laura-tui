@@ -382,11 +382,6 @@ pub enum UserAction {
         pane: PaneId,
         url: String,
     },
-    /// Comment mode on a browser pane: a hover outlines the element under the pointer.
-    BrowserCommentMode {
-        pane: PaneId,
-        on: bool,
-    },
 }
 
 /// The thread that a jump goes to: `n`, `N`, or the row of the thread on the 1-based line in the thread

@@ -24,7 +24,7 @@ function cursorEl(rows) {
 export function onPane(m) {
   const el = $("p" + m.id), rows = el?.querySelector(".rows");
   if (!rows) return;
-  // A page's `pane` frame is its diff view, which has no page to comment on.
+  // A file with no page to comment on took the page's place.
   if (ui.commentMode === m.id) setCommentMode(null);
   dropPage(el);
   // ponytail: compares text, so a reload that only changes a color doesn't flash

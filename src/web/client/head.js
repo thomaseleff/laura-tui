@@ -3,7 +3,7 @@
 import { $, act, draft, layout, pane, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { begin, confirmDraft, paintPops } from "./review.js";
-import { setCommentMode } from "./comment.js";
+import { setCommentMode, takesComment } from "./comment.js";
 import { strings } from "./main.js";
 
 // The pane header's icons, from the mockup (plans/web-tui/web-workspace.html).
@@ -207,7 +207,8 @@ export function headClick(id, e) {
   }
   if (a !== "close") focusPane(id);
   if (a === "back" || a === "fwd") return act({ act: "browser_history", pane: id, delta: a === "back" ? -1 : 1 });
-  if (a === "cm") return setCommentMode(ui.commentMode === id ? null : id);
+  // Laura's gate says why a pane takes no comment.
+  if (a === "cm") return takesComment(pane(id)) ? setCommentMode(ui.commentMode === id ? null : id) : begin(id, "comment");
   if (a === "comment" || a === "review") begin(id, a);
   else act({ act: a, pane: id });
 }

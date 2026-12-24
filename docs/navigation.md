@@ -345,7 +345,7 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 
 - Laura loads the page's stylesheets, scripts, images and fonts by relative path from the page's folder or below it, outside hidden folders. Laura doesn't load a path that starts with `/`, such as `/style.css`.
 - The page can't show `alert()` dialogs or keep data in browser storage or cookies.
-- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to move the cursor to the thread.
+- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to open the thread, and click the pin again to collapse the thread.
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
 - Press `c` to comment on the element under the pointer. Right after `n`, `N` or a click in the thread list, `c` answers that thread until you move the pointer. When the pointer is on no element, `c` turns on comment mode.

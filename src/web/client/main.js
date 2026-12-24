@@ -5,7 +5,7 @@ import { $, act, acts, draft, layout, pane, patchModes, root, setWs, terms, ui, 
 import { fitShell, makeProbe, measure, report } from "./term.js";
 import { forgetDrawer, onLayout, paintGlance, resetFocus } from "./panes.js";
 import { onAgent, onBrowser, onFrame, onShot } from "./browser-pane.js";
-import { onMarks, setCommentMode } from "./comment.js";
+import { onMarks } from "./comment.js";
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
 import { onPage, onPane } from "./pages.js";
 import { onFiles, paintHelp } from "./selector.js";
@@ -30,8 +30,6 @@ export function connect() {
     delete el.querySelector(".view").dataset.key;
     el.first = true;
   }
-  // Laura turned comment mode off for the new view; `send` is a no-op until the socket opens.
-  if (ui.commentMode !== null) setCommentMode(null);
   let laid = false, moved = false;
   const url = new URL("ws" + location.search, location);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";

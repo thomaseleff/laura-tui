@@ -173,7 +173,6 @@ impl Tab {
                 let url = browser::address(&url)?;
                 self.navigate(pane, url)?;
             }
-            A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
         }
         Ok(None)
     }

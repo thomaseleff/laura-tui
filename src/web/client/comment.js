@@ -2,7 +2,7 @@
 // the cursor's thread, a pin's click, comment mode, and what `c` comments on. A kind of pane supplies
 // only what differs (`kindOf`).
 
-import { $, act, draft, layout, pane, root, send, ui } from "./state.js";
+import { $, act, draft, layout, pane, root, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { emuFit, pointOf } from "./browser-pane.js";
 import { paintHint } from "./bottom.js";
@@ -57,11 +57,7 @@ export function onMarks(id, m) {
 
 // The end of `onPage` and `onBrowser`: the threads, the cursor's thread and what the pane outlines.
 export function paintPage(id, { threads, card, line, outlined }) {
-  const el = $("p" + id);
-  // A cursor move, or `r` on the cursor's thread, shows the card that comment mode hid.
-  const folded = ts => ts?.find(t => t.line === line)?.collapsed;
-  if (el.line !== line || folded(el.threads) !== folded(threads)) el.shut = null;
-  Object.assign(el, { threads, card, line, outlined });
+  Object.assign($("p" + id), { threads, card, line, outlined });
   paintThreads(id);
   paintMarks(id);
 }
@@ -133,7 +129,7 @@ export function place(id) {
 }
 
 // Whether pane `p` takes the user's comment, as Laura's gate (`Tab::comment_gate`).
-const takesComment = p => layout.agent && (p?.kind === "file" || p?.kind === "browser") && !p.diff;
+export const takesComment = p => layout.agent && (p?.kind === "file" || p?.kind === "browser") && !p.diff;
 
 // The act of `n`, `N` or a click in the thread list: until the pointer moves, `c` answers the thread
 // that Laura finds.
@@ -165,8 +161,9 @@ export function commentKey(id) {
   begin(id, "comment", { found, at });
 }
 
-// Turns comment mode on for page pane `id`, or off with `null`. Leaving it hides the cursor's
-// thread until the cursor moves, so the user can click what the card covered.
+// Turns comment mode on for page pane `id`, or off with `null`. Only the web app knows the mode: it
+// stays on when the page loads again or another page takes its place, and `onLayout` ends it when the
+// pane takes no comment.
 export function setCommentMode(id) {
   const old = ui.commentMode;
   ui.commentMode = id;
@@ -174,24 +171,17 @@ export function setCommentMode(id) {
     const el = i !== null && $("p" + i);
     if (!el) continue;
     el.classList.toggle("comment-mode", i === ui.commentMode);
-    el.shut = i === ui.commentMode ? null : el.line;
-    paintThreads(i);
-    if (pane(i)?.kind === "browser") send({ act: "browser_comment_mode", pane: i, on: i === ui.commentMode });
     paintMarks(i);
   }
   paintHint();
 }
 
-// A click on a page's pin: on the cursor's thread, it shows or hides the thread's card; on another
-// thread, it moves the cursor there. A collapsed thread expands.
+// A click on a page's pin: it collapses the thread whose card is open, as **–** does, and expands a
+// collapsed one. On another thread, it moves the cursor there, which opens the card.
 function pinClick(id, line) {
   const el = $("p" + id);
   focusPane(id);
   root.focus({ preventScroll: true });
-  if (el.threads?.find(t => t.line === line)?.collapsed) return act({ act: "toggle_thread", pane: id, line });
-  if (line === el.line) {
-    el.shut = el.shut === line ? null : line;
-    return paintThreads(id);
-  }
-  act({ act: "set_cursor", pane: id, line });
+  const toggles = line === el.line || el.threads.find(t => t.line === line)?.collapsed;
+  act({ act: toggles ? "toggle_thread" : "set_cursor", pane: id, line });
 }

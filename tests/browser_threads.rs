@@ -713,53 +713,6 @@ fn a_selector_must_match() -> Result<()> {
 }
 
 #[test]
-fn comment_mode_ends_with_its_view() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let (id, _) = load(&mut r, &mut ws, "/type");
-    send(
-        &mut ws,
-        json!({"act": "browser_comment_mode", "pane": id, "on": true}),
-    );
-    r.idle(&mut ws, 5);
-    // The web app reloads: the new view starts with comment mode off, so the page gets the click.
-    let mut ws2 = r.connect();
-    r.until(&mut ws2, "layout", |f| f.is("layout"));
-    r.idle(&mut ws2, 5);
-    click(&mut ws2, id, 50.0, 25.0);
-    type_key(&mut ws2, id, 'a');
-    state_until(&mut r, &mut ws2, "the typed title", id, |v| {
-        v["title"] == "a"
-    });
-    Ok(())
-}
-
-#[test]
-fn comment_mode_turns_off() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let (id, _) = load(&mut r, &mut ws, "/type");
-    // `Esc` in the web app sends comment mode off, as **Done** does.
-    for on in [true, false] {
-        send(
-            &mut ws,
-            json!({"act": "browser_comment_mode", "pane": id, "on": on}),
-        );
-        // The act has no reply and arrives through the view's reader thread: pump until it applies.
-        let start = Instant::now();
-        while r.tab.browsers[&id].comment != on {
-            assert!(start.elapsed() < common::DEADLINE, "comment mode {on}");
-            r.idle(&mut ws, 1);
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn a_new_view_gets_the_cards_place() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
@@ -775,7 +728,7 @@ fn a_new_view_gets_the_cards_place() -> Result<()> {
         .tab
         .browsers
         .get(&id)
-        .is_none_or(|p| p.marks()["cur"].is_null())
+        .is_none_or(|p| p.marks()["th"][0].is_null())
     {
         assert!(
             start.elapsed() < common::DEADLINE,

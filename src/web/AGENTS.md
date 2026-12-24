@@ -11,7 +11,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `head.js`: the pane header.
 - `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the drawer and its grip and start height, a browser pane's pointer, `focusPane` and `followFocus`.
 - `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
-- `comment.js`: what an HTML page and a browser pane share: the outlines, tags and pins, the place of the cursor's thread, and comment mode.
+- `comment.js`: what an HTML page and a browser pane share: the outlines, tags and pins, the place of the cursor's thread, comment mode, and what `c` comments on.
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
@@ -23,7 +23,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 
 Every focus move the user makes calls `focusPane` (`panes.js`), which tells Laura. A route that moves only the DOM focus calls `followFocus`, which follows Laura's focus.
 
-Laura holds the modes in `Tab` (`src/tab/mode.rs`): the help, the pane selector, the quit question, the lock and the draft. The `layout` frame lists them in `modes`, with the open draft in `draft`. Only the overlay on close and the workspace switcher's menu live in the client. `modes()` lists every mode that is on, first to last: the client's two, then Laura's. `mode()`, its first, takes a keystroke. The keydown listener and `termKeys` ask `mode()`. `ui` holds only what the client draws of a mode, such as the pane selector's row and the draft's text.
+Laura holds the modes in `Tab` (`src/tab/mode.rs`): the help, the pane selector, the quit question, the lock and the draft. The `layout` frame lists them in `modes`, with the open draft in `draft`. Only the overlay on close, the workspace switcher's menu and comment mode live in the client. Comment mode belongs to a pane, not to `modes()`: `onLayout` ends it when the pane closes or takes no comment (`takesComment`). `modes()` lists every mode that is on, first to last: the client's two, then Laura's. `mode()`, its first, takes a keystroke. The keydown listener and `termKeys` ask `mode()`. `ui` holds only what the client draws of a mode, such as the pane selector's row and the draft's text.
 
 A keystroke that changes a mode sends its `act` and patches the client's copy of `layout.modes` (`act`'s `patch`), so the next keystroke goes to the new mode before Laura's reply. The lock's patch also opens the drawer (`drawer_open`) when the shell takes the lock's keystrokes, so the shell's terminal shows and takes them. The copy holds until Laura's `acted` for that act; a `layout` frame from before it keeps the patch. What a rule decides, such as the focus or the end of the draft, comes only from Laura.
 
@@ -63,6 +63,7 @@ The view sends these frames to Laura, and `sync` reads each one in its inbound b
 
 An HTML page (`page.js`) and a browser pane's page (`assets/web/browser.js`) share `assets/web/marks.js`: the scroll for a request (`lauraShow`) and the boxes of what Laura shows (`lauraMarks`). The web app draws the boxes over both with `paintMarks` (`comment.js`). Only an HTML page draws its own outlines, so that they never trail a scroll.
 
+- **A kind of page supplies only what differs** (`kindOf` in `comment.js`): `at`, the place under the pointer for `begin_comment`; `toPane`, a box of the page's in the pane's px; and `drawn`, whether the web app draws the outlines. The rest is one function for both. `tests/client/each_pane.rs` runs each step on both kinds.
 - **Check what a page sends.** An HTML page's own script can post a message as `page.js` does, so `isMarks` checks each field, and a message does only what a click on the page could do.
 - **`cur` has the cursor's element also without an outline**, because the open thread floats beside it. `outlined` in the `page` and `browser` frames, with the focus, decides the outline.
 

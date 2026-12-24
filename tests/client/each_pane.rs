@@ -743,11 +743,14 @@ fn a_click_in_comment_mode_comments() -> Result<()> {
     each("/rows", |e| {
         e.page(
             "a click handler",
-            "!addEventListener('click', () => (document.documentElement.dataset.clicked = 1))",
+            "!!document.body.appendChild(Object.assign(document.createElement('script'), { textContent: \"addEventListener('click', () => (document.documentElement.dataset.clicked = 1))\" }))",
         );
         e.click_comment_mode();
         e.comment_mode("the button", true);
         for id in ["b", "a"] {
+            // The page knows the mode.
+            e.point(id);
+            e.outlined("the button", "hov", Some(id));
             let (x, y) = e.at(id);
             e.c.click(x + 5.0, y + 5.0);
             e.box_on("a click", id);
@@ -755,6 +758,15 @@ fn a_click_in_comment_mode_comments() -> Result<()> {
         }
         let clicked = e.eval("'clicked' in document.documentElement.dataset");
         assert_eq!(clicked, Ok(json!(false)), "{:?}", e.kind);
+        e.c.press(ESCAPE);
+        e.comment_mode("`Esc`", false);
+        e.outlined("`Esc`", "hov", None);
+        let (x, y) = e.at("b");
+        e.c.click(x + 5.0, y + 5.0);
+        e.page(
+            "the page's click",
+            "'clicked' in document.documentElement.dataset",
+        );
         Ok(())
     })
 }
@@ -916,6 +928,205 @@ fn c_beside_an_emulated_page_turns_comment_mode_on() -> Result<()> {
         e.c.press(C);
         e.comment_mode("`c`", true);
         e.tools = Some(tools);
+        Ok(())
+    })
+}
+
+/// A thread's card is open or collapsed, for **–**, `r` and the pin alike, and comment mode leaves it as
+/// it is.
+#[test]
+fn a_card_has_one_state() -> Result<()> {
+    each("/rows", |e| {
+        e.comment("b");
+        e.comment("c");
+        e.threads(2);
+        e.point("a");
+        let pin = |e: &Each, i: usize| {
+            e.c.eval(&format!(
+                "document.querySelectorAll('#p1 .mk-pin')[{i}].click()"
+            ))
+            .unwrap();
+        };
+        let open = |e: &mut Each, what: &str, open: bool| {
+            e.c.until(
+                &mut e.r,
+                what,
+                &format!("!acts.length && document.getElementById('p1').threads[1].collapsed === {} && !!document.querySelector('#p1 .rows .card.on') === {open}", !open),
+            );
+        };
+        pin(e, 1);
+        open(e, "a pin", true);
+        e.outlined("a pin", "cur", Some("c"));
+        pin(e, 1);
+        open(e, "the open thread's pin", false);
+        e.c.press(R);
+        open(e, "`r`", true);
+        e.c.eval("document.querySelector('#p1 .rows .card [data-act=collapse]').click()")
+            .unwrap();
+        open(e, "**–**", false);
+        pin(e, 1);
+        open(e, "the collapsed thread's pin", true);
+        for on in [true, false] {
+            e.click_comment_mode();
+            e.comment_mode("the button", on);
+            open(e, "comment mode", true);
+        }
+        Ok(())
+    })
+}
+
+/// Comment mode stays on when the web app connects again, when the page loads again and when another
+/// page takes its place, and a click there comments.
+#[test]
+fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
+    each("/rows", |e| {
+        e.click_comment_mode();
+        e.comment_mode("the button", true);
+        let click = |e: &mut Each, what: &str| {
+            e.comment_mode(what, true);
+            e.point("b");
+            e.outlined(what, "hov", Some("b"));
+            let (x, y) = e.at("b");
+            e.c.click(x + 5.0, y + 5.0);
+            e.box_on(what, "b");
+            e.no_box();
+        };
+        e.c.eval("globalThis.old = ws; ws.close()").unwrap();
+        e.c.until(
+            &mut e.r,
+            "the new socket",
+            "ws !== globalThis.old && ws.readyState === 1 && document.getElementById('p1').marks",
+        );
+        click(e, "a new socket");
+        e.reload();
+        click(e, "a reload");
+        let other = match e.kind {
+            Kind::Html => {
+                let other = e.dir.path().join("other.html");
+                std::fs::copy(e.dir.path().join("page.html"), &other)?;
+                other.to_string_lossy().into_owned()
+            }
+            Kind::Browser => e.target("/rows?other", "")?,
+        };
+        e.page(
+            "the old page",
+            "!!(document.documentElement.dataset.old = 1)",
+        );
+        e.r.drive(&["open", "--panel", "1", &other]);
+        if e.kind == Kind::Browser {
+            let url = format!("document.querySelector('#p1 .url').value === '{other}'");
+            e.c.until(&mut e.r, "the new URL", &url);
+        }
+        e.tools = None;
+        e.loaded();
+        click(e, "another page");
+        Ok(())
+    })
+}
+
+/// Comment mode ends when its pane closes or shows a file with no page, or when no agent takes a comment.
+/// Then the button shows Laura's notice.
+#[test]
+fn comment_mode_ends_when_its_pane_takes_no_comment() -> Result<()> {
+    each("/rows", |e| {
+        let text = e.dir.path().join("a.txt");
+        std::fs::write(&text, "a\n")?;
+        let text = text.to_string_lossy().into_owned();
+        e.click_comment_mode();
+        e.comment_mode("the button", true);
+        e.r.tab.agent = false;
+        e.comment_mode("no agent", false);
+        e.click_comment_mode();
+        e.c.until(
+            &mut e.r,
+            "the notice",
+            "!acts.length && document.querySelector('#notice.on')?.textContent.includes('laura ready')",
+        );
+        e.comment_mode("the button with no agent", false);
+        e.r.tab.agent = true;
+        e.c.until(&mut e.r, "the agent", "layout.agent");
+        e.click_comment_mode();
+        e.comment_mode("the button again", true);
+        // The first `Esc` in the next pane goes to the shell, not to a comment mode that nothing shows.
+        assert_eq!(e.r.drive(&["open", "--no-focus", &text]), "2");
+        e.c.until(&mut e.r, "the second pane", "document.getElementById('p2')");
+        e.r.drive(&["close", "1"]);
+        e.c.until(
+            &mut e.r,
+            "the closed pane",
+            "!document.getElementById('p1')",
+        );
+        e.c.focus(&mut e.r, 2);
+        e.c.press(ESCAPE);
+        e.c.until(
+            &mut e.r,
+            "`Esc` to the shell",
+            "!acts.length && layout.focus === 0",
+        );
+        Ok(())
+    })
+}
+
+/// Comment mode ends in a file's diff view, in its editor view, and when a file with no page takes the
+/// page's place. A browser pane has none of them.
+#[test]
+fn comment_mode_ends_when_a_file_hides_its_page() -> Result<()> {
+    with_html("<p id=a>one</p>\n", |e| {
+        let page = e.dir.path().join("page.html");
+        let text = std::fs::read_to_string(&page)?;
+        committed(e.dir.path(), "page.html", &text)?;
+        std::fs::write(&page, text.replace("one", "two"))?;
+        e.r.tab.editor = Ok(fake_nvim());
+        let page = page.to_string_lossy().into_owned();
+        let other = e.dir.path().join("a.txt");
+        std::fs::write(&other, "a\n")?;
+        let other = other.to_string_lossy().into_owned();
+        for (what, hide, back) in [
+            (
+                "the diff view",
+                vec!["diff", "--pane", "1"],
+                vec!["diff", "--pane", "1", "--off"],
+            ),
+            (
+                "a file with no page",
+                vec!["open", "--panel", "1", &other],
+                vec!["open", "--panel", "1", &page],
+            ),
+        ] {
+            e.click_comment_mode();
+            e.comment_mode(what, true);
+            e.r.drive(&hide);
+            e.comment_mode(what, false);
+            e.r.drive(&back);
+            e.loaded();
+            e.comment_mode("the page again", false);
+        }
+        // An editor pane with the focus opens in its file view, which shows the page.
+        e.click_comment_mode();
+        e.r.drive(&["open", "--panel", "1", "--edit", &page]);
+        e.comment_mode("the file view", true);
+        e.c.eval("act({ act: 'toggle_editor_view', pane: 1 })")
+            .unwrap();
+        e.comment_mode("the editor view", false);
+        Ok(())
+    })
+}
+
+/// `open --panel --highlight` shows its highlight, also on the page that the pane shows already.
+#[test]
+fn a_page_in_an_open_pane_shows_its_highlight() -> Result<()> {
+    with_html(route("/far").2, |e| {
+        let page = e
+            .dir
+            .path()
+            .join("page.html")
+            .to_string_lossy()
+            .into_owned();
+        for id in ["end", "top", "end"] {
+            let line = e.on(id);
+            e.r.drive(&["open", "--panel", "1", &page, "--highlight", &line]);
+            e.in_view("the highlight", id);
+        }
         Ok(())
     })
 }

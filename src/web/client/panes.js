@@ -6,7 +6,7 @@ import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLay
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
 import { drawFrame, pointOf } from "./browser-pane.js";
-import { paintMarks, place } from "./comment.js";
+import { paintMarks, place, setCommentMode, takesComment } from "./comment.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
 import { dropPage, frameOf, show } from "./pages.js";
@@ -431,11 +431,12 @@ export function onLayout(m) {
   for (const el of root.querySelectorAll(":scope > .pane")) {
     if (seen.has(el.id)) continue;
     const id = +el.id.slice(1);
-    if (id === ui.commentMode) ui.commentMode = null;
     terms.get(id)?.dispose();
     terms.delete(id);
     el.remove();
   }
+  // The pane closed, or shows its diff view or editor view, or no agent takes a comment.
+  if (ui.commentMode !== null && !takesComment(pane(ui.commentMode))) setCommentMode(null);
   followFocus();
   paintHint();
   paintStatus();

@@ -577,9 +577,7 @@ impl WebServer {
         } else {
             tracing::debug!("a view joined");
         }
-        // A new view starts with comment mode off, so Laura's browser turns it off too.
         for page in tab.browsers.values_mut() {
-            page.comment = false;
             page.new_view();
         }
         let mut v = View::new(rx, tx, tab.focus);
@@ -653,8 +651,7 @@ impl WebServer {
                 a @ (UserAction::BrowserMouse { .. }
                 | UserAction::BrowserKey { .. }
                 | UserAction::BrowserText { .. }
-                | UserAction::BrowserBlur { .. }
-                | UserAction::BrowserCommentMode { .. }),
+                | UserAction::BrowserBlur { .. }),
             ) => {
                 if let Err(e) = tab.act(a) {
                     tracing::debug!(error = %e, "a page's input failed");
