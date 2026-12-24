@@ -2854,6 +2854,55 @@ fn editor_beside(
     Ok((c, cols, [five, dir]))
 }
 
+/// The user flips the editor pane 1 to its `editor` or its `file` view.
+#[track_caller]
+fn flip(c: &Client, r: &mut Rig, view: &str) {
+    c.eval("act({ act: 'toggle_editor_view', pane: 1 })")
+        .unwrap();
+    let on = format!("!acts.length && layout.panes.find(p => p.id === 1).kind === '{view}'");
+    c.until(r, view, &on);
+}
+
+/// #418: a flip of an editor pane to its editor view and back keeps its file's scroll, and shows the line
+/// of a link that came in between.
+#[test]
+fn a_flip_of_the_view_keeps_the_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    r.tab.editor = Ok(fake_nvim());
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("long.txt");
+    std::fs::write(&file, "a line\n".repeat(400))?;
+    let file = file.to_string_lossy().into_owned();
+    r.drive(&["open", "--edit", &file]);
+    let c = Client::open(&mut r, &path);
+    flip(&c, &mut r, "file");
+    let top = "document.querySelector('#p1 .rows').scrollTop";
+    let scrolled = format!("({top} = 2000, {top} === 2000)");
+    c.until(&mut r, "a scroll", &scrolled);
+    flip(&c, &mut r, "editor");
+    flip(&c, &mut r, "file");
+    // The pane has Laura's rows again when it shows this thread.
+    r.drive(&["comment", "400", "a thread", "--pane", "1"]);
+    let thread = "document.getElementById('p1').threads?.length === 1";
+    c.until(&mut r, "the thread", thread);
+    assert_eq!(c.eval(top), Ok(json!(2000)), "two flips");
+    flip(&c, &mut r, "editor");
+    let link = json!({"act": "open_path", "path": file, "line": 300});
+    c.eval(&format!("act({link})")).unwrap();
+    flip(&c, &mut r, "file");
+    c.until(
+        &mut r,
+        "the link's line",
+        "((l, b) => l.top >= b.top && l.bottom <= b.bottom)(document.querySelector('#p1 .rows [data-row=\"299\"]').getBoundingClientRect(), document.querySelector('#p1 .rows').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #211: while the user drags a line, an editor pane's xterm keeps Neovim's size, which Laura holds
 /// until the drag ends; after the release, the xterm takes the pane's new size.
 #[test]

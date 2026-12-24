@@ -298,13 +298,10 @@ impl Tab {
         Ok(())
     }
 
-    /// `Ctrl+L` on an editor pane: its editor view, or its file view, which shows the cursor.
+    /// `Ctrl+L` on an editor pane: its editor view, or its file view, which keeps its scroll.
     fn toggle_editor_view(&mut self, pane: PaneId) -> Result<(), Error> {
         let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
         e.editor_view = !e.editor_view;
-        if let Some(p) = self.panels.get_mut(&pane) {
-            p.show_cursor();
-        }
         Ok(())
     }
 

@@ -61,8 +61,8 @@ impl Panel {
         self.cursor = row;
     }
 
-    /// Ask for the cursor: a jump to a line, or a flip to the file view.
-    pub(crate) fn show_cursor(&mut self) {
+    /// Ask for the cursor: a jump to a line, or a followed file's last line.
+    pub(super) fn show_cursor(&mut self) {
         self.ask(To::Cursor);
     }
 

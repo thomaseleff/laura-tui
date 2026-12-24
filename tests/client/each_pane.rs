@@ -1319,6 +1319,25 @@ fn comment_mode_ends_when_a_file_hides_its_page() -> Result<()> {
     })
 }
 
+/// A link to a line, while an editor pane shows its editor view, shows the line's element in the file view.
+#[test]
+fn a_link_in_the_editor_view_shows_in_the_file_view() -> Result<()> {
+    with_html(route("/far").2, |e| {
+        e.r.tab.editor = Ok(fake_nvim());
+        let page = e.dir.path().join("page.html");
+        let page = page.to_string_lossy().into_owned();
+        // An editor pane with the focus opens in its file view.
+        e.r.drive(&["open", "--panel", "1", "--edit", &page]);
+        e.loaded();
+        flip(&e.c, &mut e.r, "editor");
+        let link = json!({"act": "open_path", "path": page, "line": e.on("end").parse::<u32>()?});
+        e.c.eval(&format!("act({link})")).unwrap();
+        flip(&e.c, &mut e.r, "file");
+        e.in_view("the link", "end");
+        Ok(())
+    })
+}
+
 /// `open --panel --highlight` shows its highlight, also on the page that the pane shows already.
 #[test]
 fn a_page_in_an_open_pane_shows_its_highlight() -> Result<()> {
