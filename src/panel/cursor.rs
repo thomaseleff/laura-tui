@@ -1,6 +1,6 @@
 //! The web app's file pane cursor: `↑`/`↓` by rendered markdown block, stop and thread card, and
-//! the block's threads that `r` collapses or expands. The TUI's cursor is `Panel::move_cursor` in
-//! `panel`.
+//! the block's threads that `r` collapses or expands, and the line of a new comment. The TUI's cursor
+//! is `Panel::move_cursor` in `panel`.
 
 use super::{ChangeKind, Panel};
 use crate::render::Block;
@@ -51,6 +51,17 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
     p.cursor_thread()
         .filter(|t| !t.collapsed && cursor_block(p).is_none_or(|b| on_card(p, b)))
         .map(|t| p.thread_source(t).0 + 1)
+}
+
+/// A new comment goes on the block's first line; on a stop, on that line; on a thread's card, it
+/// joins that thread.
+pub(crate) fn snap_to_block(p: &mut Panel) {
+    if let Some(start) = cursor_block(p)
+        .filter(|b| !on_card(p, b) && !on_stop(p, b))
+        .map(|b| b.rows.start)
+    {
+        p.cursor = start;
+    }
 }
 
 /// `↑`/`↓` in rendered markdown: one block, stop, card or line between blocks per keystroke. False in
