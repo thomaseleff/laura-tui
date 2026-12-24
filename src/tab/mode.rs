@@ -119,6 +119,14 @@ impl Tab {
         self.modes.draft.as_ref()
     }
 
+    /// The pane where the user writes a comment.
+    pub(crate) fn commenting(&self) -> Option<PaneId> {
+        match self.draft()? {
+            Draft::Comment { pane, .. } => Some(*pane),
+            Draft::Review { .. } => None,
+        }
+    }
+
     /// A browser pane's comment draft names its element.
     pub fn draft_anchor(&self) -> Option<&Anchor> {
         let Some(Draft::Comment { pane, .. }) = self.draft() else {

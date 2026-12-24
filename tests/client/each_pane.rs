@@ -26,34 +26,53 @@ fn each(path: &'static str, steps: impl Fn(&mut Each) -> Result<()>) -> Result<(
         return Ok(());
     };
     for kind in [Kind::Html, Kind::Browser] {
-        eprintln!("{kind:?}");
-        let (mut r, _) = rig(chrome.clone())?;
-        r.tab.agent = true;
-        let c = Client::open(&mut r, &chrome);
-        let mut e = Each {
-            kind,
-            r,
-            c,
-            dir: tempfile::tempdir()?,
-            tools: None,
-        };
-        let target = e.target(path)?;
-        assert_eq!(open(&mut e.r, &target), 1);
-        e.loaded();
-        e.c.focus(&mut e.r, 1);
-        steps(&mut e)?;
-        assert_eq!(e.c.errors(), json!([]));
+        run(kind, &chrome, path, route(path).2, &steps)?;
     }
     Ok(())
 }
 
+/// Run `steps` on the HTML page `html` alone, for what only a file's page has.
+fn with_html(html: &str, steps: impl Fn(&mut Each) -> Result<()>) -> Result<()> {
+    let Some((chrome, _one)) = chrome() else {
+        return Ok(());
+    };
+    run(Kind::Html, &chrome, "", html, steps)
+}
+
+fn run(
+    kind: Kind,
+    chrome: &std::path::Path,
+    path: &str,
+    html: &str,
+    steps: impl Fn(&mut Each) -> Result<()>,
+) -> Result<()> {
+    eprintln!("{kind:?}");
+    let (mut r, _) = rig(chrome.to_path_buf())?;
+    r.tab.agent = true;
+    let c = Client::open(&mut r, chrome);
+    let mut e = Each {
+        kind,
+        r,
+        c,
+        dir: tempfile::tempdir()?,
+        tools: None,
+    };
+    let target = e.target(path, html)?;
+    assert_eq!(open(&mut e.r, &target), 1);
+    e.loaded();
+    e.c.focus(&mut e.r, 1);
+    steps(&mut e)?;
+    assert_eq!(e.c.errors(), json!([]));
+    Ok(())
+}
+
 impl Each {
-    /// What `laura open` takes for the page `path`: a file with its body, or its URL.
-    fn target(&self, path: &str) -> Result<String> {
+    /// What `laura open` takes for the page `path` with the body `html`: a file, or its URL.
+    fn target(&self, path: &str, html: &str) -> Result<String> {
         Ok(match self.kind {
             Kind::Html => {
                 let file = self.dir.path().join("page.html");
-                std::fs::write(&file, format!("<!doctype html>\n{}\n", route(path).2))?;
+                std::fs::write(&file, format!("<!doctype html>\n{html}\n"))?;
                 file.to_string_lossy().into_owned()
             }
             Kind::Browser => format!("{}{path}", serve()),
@@ -166,32 +185,52 @@ impl Each {
         let y = self
             .eval("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => r(scrollY)))))")
             .expect("the scroll");
+        let y = y.as_f64().expect("a number") as u32;
         assert_eq!(y, top, "{:?}: {what}", self.kind);
     }
 
     /// The page shows `n` threads' pins.
     #[track_caller]
     fn threads(&mut self, n: usize) {
-        match self.kind {
-            Kind::Html => self.page(
-                "the pins",
-                &format!(
-                    "document.querySelectorAll('[data-laura-pin] > [data-line]').length === {n}"
-                ),
-            ),
-            Kind::Browser => {
-                self.c.until(
-                    &mut self.r,
-                    "the pins",
-                    &format!("(document.getElementById('p1').marks?.th.length ?? 0) === {n}"),
-                );
-            }
-        }
+        self.c.until(
+            &mut self.r,
+            "the pins",
+            &format!("(document.getElementById('p1').marks?.th.length ?? 0) === {n}"),
+        );
     }
 
     fn comment(&mut self, id: &str) {
         let on = self.on(id);
         self.r.drive(&["comment", &on, "a thread", "--pane", "1"]);
+    }
+
+    /// The page outlines `id` alone as the cursor's element (`cur`) or the one under the pointer (`hov`),
+    /// or nothing.
+    #[track_caller]
+    fn outlined(&mut self, what: &str, cls: &str, id: Option<&str>) {
+        if self.kind == Kind::Html {
+            let want = id.map_or("null".into(), |id| {
+                format!("document.getElementById('{id}')")
+            });
+            return self.page(
+                what,
+                &format!("document.querySelector('[data-laura-{cls}]') === {want}"),
+            );
+        }
+        let Some(id) = id else {
+            let none = format!("!document.querySelector('#p1 .mk.{cls}')");
+            self.c.until(&mut self.r, what, &none);
+            return;
+        };
+        let top = self
+            .eval(&format!(
+                "document.getElementById('{id}').getBoundingClientRect().top"
+            ))
+            .unwrap();
+        let has = format!(
+            "Math.abs(parseFloat(document.querySelector('#p1 .mk.{cls}')?.style.top) - {top}) < 1"
+        );
+        self.c.until(&mut self.r, what, &has);
     }
 
     /// The user clicks the row of the thread `i` in the thread list.
@@ -204,12 +243,12 @@ impl Each {
             .unwrap();
     }
 
-    /// The user puts the cursor on the element `id`, near its top left.
+    /// The top left of the element `id`, in the window.
     #[track_caller]
-    fn put_cursor(&mut self, id: &str) {
+    fn at(&mut self, id: &str) -> (f64, f64) {
         let at = self
             .eval(&format!(
-                "(b => [b.x + 5, b.y + 5])(document.getElementById('{id}').getBoundingClientRect())"
+                "(b => [b.x, b.y])(document.getElementById('{id}').getBoundingClientRect())"
             ))
             .unwrap();
         let o = self
@@ -217,7 +256,14 @@ impl Each {
             .eval("(b => [b.x, b.y])([...document.querySelectorAll('#p1 iframe, #p1 canvas')].find(el => el.offsetWidth).getBoundingClientRect())")
             .unwrap();
         let n = |v: &Value, i: usize| v[i].as_f64().expect("a point");
-        let (x, y) = (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1));
+        (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
+    }
+
+    /// The user puts the cursor on the element `id`, near its top left.
+    #[track_caller]
+    fn put_cursor(&mut self, id: &str) {
+        let (x, y) = self.at(id);
+        let (x, y) = (x + 5.0, y + 5.0);
         self.c.hover(x, y);
         match self.kind {
             Kind::Html => {
@@ -389,7 +435,7 @@ fn a_new_page_in_the_pane_starts_at_its_top() -> Result<()> {
             Kind::Browser => Kind::Html,
         };
         e.tools = None;
-        let target = e.target("/far")?;
+        let target = e.target("/far", route("/far").2)?;
         e.r.drive(&["open", &target, "--panel", "1"]);
         let shows = match e.kind {
             Kind::Html => "document.querySelector('#p1 iframe')",
@@ -418,6 +464,133 @@ fn n_shows_the_thread_in_a_box() -> Result<()> {
         e.page(
             "the element in the middle of the box",
             "((b, v) => Math.abs(b.top + b.bottom - v.top - v.bottom) <= 2)(document.getElementById('end').getBoundingClientRect(), document.querySelector('main').getBoundingClientRect())",
+        );
+        Ok(())
+    })
+}
+
+/// The open thread stays beside its element without the focus, and only its outline and tag go.
+#[test]
+fn an_open_card_stays_beside_its_element() -> Result<()> {
+    each("/far", |e| {
+        e.comment("top");
+        e.c.press(N);
+        e.outlined("`n`", "cur", Some("top"));
+        let (left, top) = e.at("top");
+        let height = e.eval("document.getElementById('top').offsetHeight");
+        let top = top + height?.as_f64().expect("a height") + 10.0;
+        // The card keeps 8 px from the pane's left edge.
+        let beside = format!(
+            "(b => Math.abs(b.top - {top}) < 4 && Math.abs(b.left - {left}) < 12)(document.querySelector('#p1 .card').getBoundingClientRect())"
+        );
+        e.c.until(&mut e.r, "the card", &beside);
+        e.c.press(F12);
+        e.outlined("no focus", "cur", None);
+        e.c.until(&mut e.r, "no tag", "!document.querySelector('#p1 .mk-tag')");
+        assert_eq!(e.c.eval(&beside), Ok(json!(true)), "{:?}", e.kind);
+        e.c.press(F12);
+        e.outlined("the focus again", "cur", Some("top"));
+        Ok(())
+    })
+}
+
+/// Laura outlines the cursor's element only when it has a thread or the user comments on it.
+#[test]
+fn only_a_comment_and_a_thread_are_outlined() -> Result<()> {
+    each("/far", |e| {
+        e.put_cursor("top");
+        e.comment("end");
+        e.threads(1);
+        e.outlined("a click", "cur", None);
+        e.c.press(C);
+        e.outlined("a comment", "cur", Some("top"));
+        e.c.press(ESCAPE);
+        e.outlined("a cancelled comment", "cur", None);
+        e.comment("top");
+        e.outlined("a thread", "cur", Some("top"));
+        Ok(())
+    })
+}
+
+/// A click on a pin never scrolls, also when its element is partly out of view.
+#[test]
+fn a_click_on_a_pin_keeps_the_scroll() -> Result<()> {
+    each("/far", |e| {
+        // The first thread takes a browser pane's cursor, so the pin is another's.
+        e.comment("top");
+        e.comment("end");
+        e.threads(2);
+        // The top half of `#end` shows, with its pin.
+        e.page("part of the element", "scrollBy(0, document.getElementById('end').getBoundingClientRect().top - innerHeight + 20), scrollY > 4000");
+        let y = e.eval("scrollY").unwrap().as_f64().unwrap() as u32;
+        e.c.until(&mut e.r, "the pin", "(p => p && p.offsetTop > 100 && p.offsetTop < p.parentElement.clientHeight)([...document.querySelectorAll('#p1 .mk-pin')].at(-1))");
+        e.c.eval("[...document.querySelectorAll('#p1 .mk-pin')].at(-1).click()")
+            .unwrap();
+        e.c.until(
+            &mut e.r,
+            "the card",
+            "!acts.length && !!document.querySelector('#p1 .card.on')",
+        );
+        e.comment("mid");
+        e.stays("the pin", y, 3);
+        Ok(())
+    })
+}
+
+/// In comment mode, the element under the pointer has an outline and a tag.
+#[test]
+fn comment_mode_outlines_the_element_under_the_pointer() -> Result<()> {
+    each("/far", |e| {
+        let (x, y) = e.at("top");
+        e.c.hover(x + 5.0, y + 5.0);
+        e.outlined("no comment mode", "hov", None);
+        e.c.eval("document.querySelector('#p1 [data-act=cm]').click()")
+            .unwrap();
+        e.outlined("comment mode", "hov", Some("top"));
+        e.c.until(&mut e.r, "the tag", "document.querySelector('#p1 .mk-tag')?.textContent.endsWith('#top') || document.querySelector('#p1 .mk-tag')?.textContent.endsWith('#top>')");
+        e.c.eval("document.querySelector('#p1 .cmhint [data-act=cm]').click()")
+            .unwrap();
+        e.outlined("**Done**", "hov", None);
+        Ok(())
+    })
+}
+
+/// A highlight on lines with two elements outlines both. Only an HTML page has lines.
+#[test]
+fn a_highlight_outlines_each_element_on_its_lines() -> Result<()> {
+    with_html("<p>one</p>\n<p>two</p>\n<p>three</p>\n", |e| {
+        e.r.drive(&["highlight", "2", "3", "--pane", "1"]);
+        e.page("two outlines", "[...document.querySelectorAll('[data-laura-hl]')].map(p => p.textContent).join() === 'one,two'");
+        Ok(())
+    })
+}
+
+/// An HTML page's own script can post what it likes: a false `marks` draws nothing and throws nothing.
+#[test]
+fn a_false_marks_message_draws_nothing() -> Result<()> {
+    with_html("<p id=a>one</p>\n", |e| {
+        e.comment("a");
+        e.threads(1);
+        let ok = "{ th: [[2, 0, 0, 9, 9]], hl: null, cur: null, hov: null }";
+        e.page(
+            "the messages",
+            &format!(
+                "[undefined, 7, 'x', [], {{}}, {{ ...{ok}, th: null }}, {{ ...{ok}, th: [[2, NaN, 0, 9, 9]] }}, \
+                  {{ ...{ok}, th: [[2, '0', 0, 9, 9]] }}, {{ ...{ok}, th: [7] }}, {{ ...{ok}, hl: [0, 0, 9] }}, \
+                  {{ ...{ok}, cur: [[0, 0, 9, 9], {{}}] }}, {{ ...{ok}, hov: [[0, 0, Infinity, 9], '<b>x</b>'] }}] \
+                 .forEach(marks => parent.postMessage({{ laura: 'marks', marks }}, '*')) || true"
+            ),
+        );
+        // A line with no thread gets no pin, and this last message arrives after the others.
+        e.page("a line with no thread", &format!("parent.postMessage({{ laura: 'marks', marks: {{ ...{ok}, th: [[5, 0, 0, 9, 9]] }} }}, '*') || true"));
+        e.c.until(
+            &mut e.r,
+            "no pins",
+            "document.getElementById('p1').marks.th[0]?.[0] === 5",
+        );
+        assert_eq!(
+            e.c.eval("document.querySelector('#p1 .marks').children.length"),
+            Ok(json!(0))
         );
         Ok(())
     })

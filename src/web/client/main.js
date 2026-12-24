@@ -4,9 +4,10 @@
 import { $, act, acts, draft, layout, pane, patchModes, root, setWs, terms, ui, ws } from "./state.js";
 import { fitShell, makeProbe, measure, report } from "./term.js";
 import { forgetDrawer, onLayout, paintGlance, resetFocus } from "./panes.js";
-import { onAgent, onBrowser, onFrame, onShot, paintMarks } from "./browser-pane.js";
+import { onAgent, onBrowser, onFrame, onShot } from "./browser-pane.js";
+import { onMarks, setCommentMode } from "./comment.js";
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
-import { frameOf, onPage, onPane, place, setCommentMode } from "./pages.js";
+import { onPage, onPane } from "./pages.js";
 import { onFiles, paintHelp } from "./selector.js";
 import { framed, go, paintSwitcher, showOverlay } from "./workspaces.js";
 import { onHistory } from "./history.js";
@@ -98,17 +99,9 @@ export function connect() {
       case "copy":
         navigator.clipboard?.writeText(m.text).catch(() => {});
         break;
-      // A browser pane's cursor element's box, and the boxes it outlines.
-      case "rect": {
-        const f = pane(m.id)?.kind === "browser" && frameOf(m.id);
-        if (f) (f.rect = Array.isArray(m.rect) ? m.rect : null), place(m.id);
+      case "marks":
+        if (pane(m.id)?.kind === "browser") onMarks(m.id, m.marks);
         break;
-      }
-      case "marks": {
-        const el = pane(m.id)?.kind === "browser" && $("p" + m.id);
-        if (el) (el.marks = m.marks), paintMarks(m.id);
-        break;
-      }
       case "acted": {
         const a = acts.shift();
         if (!m.ok) showNotice(m.text, 5, a?.pane, !!m.retry);

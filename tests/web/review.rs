@@ -163,7 +163,7 @@ fn a_thread_list_click_expands_a_collapsed_thread() -> Result<()> {
 }
 
 #[test]
-fn an_unfocused_page_keeps_its_cursor_line() -> Result<()> {
+fn a_page_outlines_a_cursor_with_a_thread() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file(
@@ -174,10 +174,12 @@ fn an_unfocused_page_keeps_its_cursor_line() -> Result<()> {
     rig.drive(&["ready"]);
     rig.drive(&["comment", "--pane", "1", "4", "agent note"]);
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    // The browser shows the cursor's thread below the page; the frame's band follows the focus.
     page_frame(&mut rig, &mut ws, 1, |v| {
-        v["focus"] == false && v["cursor"] == 4
+        v["cursor"] == 4 && v["outlined"] == true
+    });
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
+    page_frame(&mut rig, &mut ws, 1, |v| {
+        v["cursor"] == 3 && v["outlined"] == false
     });
     Ok(())
 }

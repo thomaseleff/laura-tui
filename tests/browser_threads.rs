@@ -768,16 +768,21 @@ fn a_new_view_gets_the_cards_place() -> Result<()> {
     // browser.js sends the box on a later frame, and `comment_at` can read past it: wait for Laura
     // to hold it. A new view takes over, so the first view is read no more after the connect.
     let start = Instant::now();
-    while r.tab.browsers.get(&id).is_none_or(|p| p.rect().is_null()) {
+    while r
+        .tab
+        .browsers
+        .get(&id)
+        .is_none_or(|p| p.marks()["cur"].is_null())
+    {
         assert!(
             start.elapsed() < common::DEADLINE,
             "timed out: the card's place"
         );
         r.idle(&mut ws, 1);
     }
-    let rect = r.tab.browsers[&id].rect().clone();
+    let marks = r.tab.browsers[&id].marks().clone();
     let mut ws2 = r.connect();
-    assert_eq!(event(&mut r, &mut ws2, "rect", id)["rect"], rect);
+    assert_eq!(event(&mut r, &mut ws2, "marks", id)["marks"], marks);
     Ok(())
 }
 

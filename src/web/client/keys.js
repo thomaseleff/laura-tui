@@ -7,7 +7,8 @@ import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } fr
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
-import { frameOf, setCommentMode } from "./pages.js";
+import { setCommentMode } from "./comment.js";
+import { frameOf } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
 import { closeMenu, go, leaving } from "./workspaces.js";
 import { ended } from "./main.js";
@@ -226,8 +227,7 @@ function filePaneKey(e, ctrl, k, id) {
   if (bare && (e.key === "c" || e.key === "S")) {
     take(e);
     // A page with no element at the cursor has nothing to comment on: pick one.
-    const fr = frameOf(id);
-    if (e.key === "c" && layout.agent && fr && !fr.rect) return setCommentMode(id);
+    if (e.key === "c" && layout.agent && frameOf(id) && !$("p" + id).marks?.cur) return setCommentMode(id);
     return begin(id, e.key === "c" ? "comment" : "review");
   }
   // The arrows don't move the cursor in a page, which has no rows.

@@ -631,11 +631,11 @@ fn a_click_in_an_html_page_folds_the_shell_buttons_say() -> Result<()> {
     let page = dir.path().join("page.html");
     std::fs::write(&page, "<p>hi</p>\n")?;
     assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
-    // The page's script posts its cursor's rect once the page loads and Laura's state comes.
+    // The page's script posts its marks once the page loads and Laura's state comes.
     c.until(
         &mut r,
         "the page loaded",
-        "'rect' in (document.querySelector('#p1 iframe') ?? {})",
+        "document.getElementById('p1')?.marks",
     );
     r.drive(&["say", &"A long say about the change. ".repeat(6)]);
     c.until(
@@ -1376,7 +1376,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(
         &mut r,
         "the page loaded, at the page's size",
-        &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
+        &format!("document.getElementById('p1')?.marks && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
 

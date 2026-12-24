@@ -200,7 +200,8 @@ pub(super) fn send_browsers(v: &mut View, tab: &Tab) {
         let mut msg = json!({"t": "browser", "id": id, "url": p.path,
                              "title": page.map(|b| b.title()), "live": page.is_some(),
                              "threads": threads_json(p), "card": card_line(p),
-                             "line": p.cursor_line()});
+                             "line": p.cursor_line(),
+                             "outlined": p.outlined(tab.commenting() == Some(id))});
         if let (Some(o), Some(b)) = (msg.as_object_mut(), page) {
             o.extend(b.state(Instant::now()));
         }
@@ -238,7 +239,8 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             && let Some((_, _, page)) = bases.get(&id)
         {
             let msg = json!({"t": "page", "id": id, "page": page,
-                             "cursor": panel.cursor_line(), "focus": tab.focus == id,
+                             "cursor": panel.cursor_line(),
+                             "outlined": panel.outlined(tab.commenting() == Some(id)),
                              "threads": threads_json(panel), "card": card_line(panel),
                              "highlight": panel.highlight_lines(), "show": panel.show()})
             .to_string();

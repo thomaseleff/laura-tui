@@ -78,6 +78,11 @@ pub(crate) const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("client/browser-pane.js"),
     ),
     (
+        "/comment.js",
+        "text/javascript",
+        include_bytes!("client/comment.js"),
+    ),
+    (
         "/bottom.js",
         "text/javascript",
         include_bytes!("client/bottom.js"),
@@ -1104,12 +1109,10 @@ fn reconcile(bases: &mut Bases, files: &Files, root: &Path, tab: &Tab) {
         };
         let page = format!("/f/{n}/{}?v={:016x}", pct_encode(name), content_hash(p));
         if *url != page {
-            // The block keeps `lauraDraw` out of the page's globals.
+            // The block keeps `lauraMarks` out of the page's globals.
             let script = concat!(
                 "<script>{\n",
                 include_str!("../../assets/web/marks.js"),
-                "\n",
-                include_str!("client/draw.js"),
                 "\n",
                 include_str!("client/page.js"),
                 "\n}</script>"

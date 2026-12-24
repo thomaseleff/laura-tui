@@ -315,40 +315,22 @@ impl Panel {
         gone
     }
 
-    /// A browser pane's threads, cursor and highlight, for browser.js to draw, and the last request to
-    /// scroll. The focused pane outlines the cursor on a thread, or while the user writes a comment (`hold`).
-    pub fn scene(&self, focus: bool, hold: bool) -> Value {
+    /// Whether the web app outlines the cursor's line while the pane has the focus: the line has a
+    /// thread, or the user writes a comment on it (`commenting`).
+    pub(crate) fn outlined(&self, commenting: bool) -> bool {
+        commenting || self.cursor_thread().is_some()
+    }
+
+    /// A browser pane's threads, cursor and highlight, for browser.js to find on the page, and the
+    /// last request to scroll.
+    pub fn scene(&self) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
             Some(json!({"line": line + 1, "selector": a.selector, "quote": a.quote, "url": a.url}))
         };
-        let threads: Vec<Value> = self
-            .threads
-            .iter()
-            .filter_map(|t| {
-                let mut v = at(t.line)?;
-                // Each author once, as the web app's pins: an initial, and whether it's an agent.
-                let mut who: Vec<(String, bool)> = vec![];
-                for n in t.notes() {
-                    let w = match &n.author {
-                        Author::User => ("Y".to_string(), false),
-                        Author::Agent(a) if a == "agent" => ("A".to_string(), true),
-                        Author::Agent(a) => {
-                            (a.chars().take(1).collect::<String>().to_uppercase(), true)
-                        }
-                    };
-                    if !who.contains(&w) {
-                        who.push(w);
-                    }
-                }
-                v["n"] = t.notes().count().into();
-                v["who"] = json!(who);
-                Some(v)
-            })
-            .collect();
-        let outlined = focus && (self.cursor_thread().is_some() || hold);
+        let threads: Vec<Value> = self.threads.iter().filter_map(|t| at(t.line)).collect();
         let highlight = self.highlight.and_then(|(row, _)| at(row));
-        json!({"outlined": outlined, "cursor": at(self.cursor), "threads": threads,
+        json!({"cursor": at(self.cursor), "threads": threads,
                "highlight": highlight, "show": self.show})
     }
 

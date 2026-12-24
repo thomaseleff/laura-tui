@@ -297,7 +297,7 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
         "/far" => (
             0,
             "Far",
-            "<p id=top>Top</p>\n<div style=height:5000px></div>\n<p id=end style='height:40px; margin:0'>End</p>",
+            "<p id=top>Top</p>\n<div id=mid style=height:5000px></div>\n<p id=end style='height:40px; margin:0'>End</p>",
         ),
         // The first element is taller than the view.
         "/tall" => (

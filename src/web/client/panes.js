@@ -5,10 +5,11 @@
 import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
-import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
+import { drawFrame, emuFit } from "./browser-pane.js";
+import { paintMarks, place } from "./comment.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
-import { frameOf, place, show } from "./pages.js";
+import { dropPage, frameOf, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
@@ -409,13 +410,13 @@ export function onLayout(m) {
       width: `calc(var(--cw) * ${p.w})`, height: `calc(var(--ch) * ${p.h})`,
     });
     el.style.setProperty("--w", p.w);
-    // A browser pane that turned into a file pane drops the page's state.
+    // Another kind of page: the old one goes, with its state.
+    if (p.kind === "browser" !== el.classList.contains("browser")) dropPage(el);
     if (p.kind !== "browser" && el.classList.contains("browser")) {
-      el.emulated = el.dialog = el.marks = null;
+      el.emulated = el.dialog = null;
       el.typing = el.acting = false;
       el.querySelector(".view").classList.remove("emu");
       el.querySelector(".dlgwrap")?.remove();
-      el.querySelector(".marks")?.remove();
     }
     el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
       + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
@@ -423,6 +424,7 @@ export function onLayout(m) {
     paintHead(el, p);
     // The focus, the diff view and a freeze change how threads show.
     paintThreads(p.id);
+    paintMarks(p.id);
     sizeView(p.id);
   }
   // Laura holds an editor's size during a drag (`Tab::tick`), so its xterm waits for the release.
