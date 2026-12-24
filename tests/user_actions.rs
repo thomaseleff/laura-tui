@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use laura::tab::{
-    After, Draft, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN,
+    After, Draft, Jump, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN,
     NO_THREADS, Overlay,
 };
 use laura::{Rect, Tab, UserAction};
@@ -520,6 +520,31 @@ fn a_file_path_in_the_shell_centers_its_line_once() -> Result<()> {
     assert_eq!(off(&tab).0, top);
     tab.act(open(302))?;
     assert_eq!(off(&tab), (top, 301));
+    Ok(())
+}
+
+/// `n`, and `r` that expands, show the thread in the middle of the pane, each time (#418).
+#[test]
+fn n_centers_a_thread_that_is_out_of_view() -> Result<()> {
+    let body: String = (1..=400).map(|n| format!("line {n}\n")).collect();
+    let (mut tab, _dir, _) = tab_with("long.txt", &body)?;
+    let id = 1;
+    drive(&mut tab, &["ready"]);
+    drive(&mut tab, &["comment", "300", "a thread", "--pane", "1"]);
+    let off = |tab: &Tab| tab.panels[&id].scroll_offset(&tab.panels[&id].layout(80), 20);
+    let cursor = |line| UserAction::SetCursor { pane: id, line };
+    let jump = |to| UserAction::JumpThread { pane: id, to };
+    for to in [Jump::Next, Jump::Previous, Jump::Line(300)] {
+        // The cursor at the end of the view puts line 20 there, at the nearest edge.
+        tab.act(cursor(1))?;
+        assert_eq!(off(&tab), 0);
+        tab.act(cursor(21))?;
+        assert_eq!(off(&tab), 1);
+        tab.act(jump(to))?;
+        let top = off(&tab);
+        assert!((285..=295).contains(&top), "line 300 in the middle: {top}");
+        assert_eq!(off(&tab), top);
+    }
     Ok(())
 }
 

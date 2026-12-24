@@ -8,7 +8,7 @@ import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, 
 import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
-import { frameOf, place, toHighlight } from "./pages.js";
+import { frameOf, place, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
@@ -69,11 +69,11 @@ function makePane(p) {
   new ResizeObserver(() => sizeView(p.id)).observe(el.querySelector(".view"));
   // The line's box changes with the pane and when the line shows; `data-clip` changes only the
   // font, so this doesn't loop. A terminal that shows again takes the focus that it could not take
-  // while it was hidden, and rows that show again scroll to the highlight they missed.
+  // while it was hidden, and a pane that shows again does the request to scroll that it missed.
   new ResizeObserver(() => {
     fitNarrow(el);
     if (layout?.focus === p.id) followFocus(true);
-    if (el.hlLater && !tooSmall(el)) toHighlight(p.id, el.hlLater.jump);
+    show(p.id);
   }).observe(el.querySelector(".narrow"));
   if (p.id === 0) grip(el), historyList(el);
   pointer(el, p.id);

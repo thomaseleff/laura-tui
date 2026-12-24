@@ -964,7 +964,13 @@ const TEXT: &str = "textarea, select, input:not([type=checkbox], [type=radio], [
 const PAGE_JS: &str = include_str!("../assets/web/browser-page.js");
 
 /// Finds the threads' elements in each document, in the isolated world `laura`.
-const BROWSER_JS: &str = concat!("{\n", include_str!("../assets/web/browser.js"), "\n}");
+const BROWSER_JS: &str = concat!(
+    "{\n",
+    include_str!("../assets/web/marks.js"),
+    "\n",
+    include_str!("../assets/web/browser.js"),
+    "\n}"
+);
 
 /// What `Page::poll` reports to the tab.
 #[derive(Debug, PartialEq)]
@@ -1609,11 +1615,6 @@ impl Page {
     /// The page has no `laura` world yet, so `find` can't look.
     pub fn loading(&self) -> bool {
         self.world.is_none()
-    }
-
-    /// Scroll the highlight's element into view.
-    pub fn reveal(&self) {
-        self.evaluate("__laura.reveal()");
     }
 
     /// Whether a text field has the focus, after a click at the point or a load (at `(-1, -1)`).

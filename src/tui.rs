@@ -26,7 +26,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use laura::editor::Nvim;
 use laura::layout::workspace_fits;
 use laura::protocol::PTY_PANE;
-use laura::tab::{After, Draft, Mode, Overlay, SHELL_EXITED};
+use laura::tab::{After, Draft, Jump, Mode, Overlay, SHELL_EXITED};
 use laura::view::{self, Hint};
 use laura::{PaneId, Panel, PtyTab, Tab, UserAction};
 
@@ -646,7 +646,11 @@ impl Tui {
             KeyCode::Char('r') => tab.act(UserAction::ToggleThread { pane, line: None }),
             KeyCode::Char('n') | KeyCode::Char('N') => tab.act(UserAction::JumpThread {
                 pane,
-                next: key.code == KeyCode::Char('n'),
+                to: if key.code == KeyCode::Char('n') {
+                    Jump::Next
+                } else {
+                    Jump::Previous
+                },
             }),
             KeyCode::Char('S') => tab
                 .act(UserAction::BeginReview { pane })

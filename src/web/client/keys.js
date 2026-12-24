@@ -34,8 +34,8 @@ const FILE_KEYS = {
   d: p => ({ act: "toggle_diff", pane: p }),
   p: p => ({ act: "toggle_pause", pane: p }),
   r: p => ({ act: "toggle_thread", pane: p }),
-  n: p => ({ act: "jump_thread", pane: p, next: true }),
-  N: p => ({ act: "jump_thread", pane: p, next: false }),
+  n: p => ({ act: "jump_thread", pane: p, to: "next" }),
+  N: p => ({ act: "jump_thread", pane: p, to: "previous" }),
   x: p => ({ act: "close", pane: p }),
   h: p => ({ act: "clear_highlight", pane: p }),
 };

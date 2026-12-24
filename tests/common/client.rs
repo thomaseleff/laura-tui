@@ -30,6 +30,7 @@ pub const CTRL_BACKQUOTE: Keystroke = ("`", "Backquote", 192, 2, "");
 pub const CTRL_PERIOD: Keystroke = (".", "Period", 190, 2, "");
 pub const CTRL_SHIFT_UP: Keystroke = ("ArrowUp", "ArrowUp", 38, 10, "");
 pub const CTRL_SHIFT_DOWN: Keystroke = ("ArrowDown", "ArrowDown", 40, 10, "");
+pub const CTRL_R: Keystroke = ("r", "KeyR", 82, 2, "");
 pub const CTRL_P: Keystroke = ("p", "KeyP", 80, 2, "");
 pub const CTRL_Q: Keystroke = ("q", "KeyQ", 81, 2, "");
 pub const SHIFT_S: Keystroke = ("S", "KeyS", 83, 8, "S");
@@ -463,7 +464,6 @@ impl Client {
     /// reads the frame's DOM, not its page's names. A frame on another port of 127.0.0.1 is the same
     /// site, so it runs in the page's process and the page's session reaches it. Chrome puts a frame
     /// from another site in its own process, as an `iframe` target: the call attaches to it.
-    #[allow(dead_code)] // only `tests/serve_page.rs` shows a workspace in a frame
     pub fn eval_in_frame(&self, prefix: &str, js: &str) -> Result<Value, String> {
         let cdp = &self.browser.cdp;
         let targets = cdp
@@ -521,7 +521,7 @@ impl Client {
         let v = cdp
             .call(
                 "Runtime.evaluate",
-                json!({"expression": js, "returnByValue": true,
+                json!({"expression": js, "returnByValue": true, "awaitPromise": true,
                        "contextId": world["executionContextId"]}),
                 Some(session),
             )

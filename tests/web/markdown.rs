@@ -296,7 +296,7 @@ fn a_thread_on_an_inner_line_shows_under_its_block() -> Result<()> {
     let quote = unit_of(html, 3);
     let acted = rig.act(
         &mut ws,
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
     // The cursor is on the thread's card, below the quote's block.
@@ -347,7 +347,7 @@ fn a_comment_beside_a_collapsed_thread_goes_on_the_blocks_first_line() -> Result
     rig.drive(&["comment", "--pane", "1", "5", "note"]);
     rig.drive(&["ready"]);
     for act in [
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
         json!({"act": "toggle_thread", "pane": 1}),
     ] {
         let acted = rig.act(&mut ws, act);
@@ -421,7 +421,7 @@ fn jump_thread_between_threads_in_one_block_moves_to_its_card() -> Result<()> {
     for line in [5, 7] {
         let acted = rig.act(
             &mut ws,
-            json!({"act": "jump_thread", "pane": 1, "next": true}),
+            json!({"act": "jump_thread", "pane": 1, "to": "next"}),
         );
         assert_eq!(acted["ok"], true, "{acted}");
         rig.until(&mut ws, "the cursor on the card", |f| {
@@ -490,7 +490,7 @@ fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
     for _ in 0..2 {
         rig.act(
             &mut ws,
-            json!({"act": "jump_thread", "pane": 1, "next": true}),
+            json!({"act": "jump_thread", "pane": 1, "to": "next"}),
         );
     }
     rig.act(&mut ws, toggle.clone());
@@ -558,7 +558,7 @@ fn a_thread_on_a_blank_line_shows_in_a_markdown_pane() -> Result<()> {
     assert!(!v["html"].to_string().contains("gap note"), "{v}");
     let acted = rig.act(
         &mut ws,
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
     rig.until(&mut ws, "the cursor on the blank line", |f| {
@@ -751,7 +751,7 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 1}));
     rig.act(
         &mut ws,
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
     );
     // The cursor shows on the code line, not on the block.
     let mut view = rig.connect();
@@ -846,7 +846,7 @@ fn a_nested_item_is_its_own_unit() -> Result<()> {
     assert!(!html.contains(r#"<li data-line="5""#), "{html}");
     rig.act(
         &mut ws,
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
     );
     let mut view = rig.connect();
     let html = pane_frame(&mut rig, &mut view, 1)["html"]

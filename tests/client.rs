@@ -20,6 +20,9 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
+/// An HTML page and a browser pane scroll in one way (#418).
+#[path = "client/each_pane.rs"]
+mod each_pane;
 /// The space between a markdown pane's blocks, and a copy across them (#407).
 #[path = "client/markdown_blocks.rs"]
 mod markdown_blocks;

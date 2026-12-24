@@ -177,7 +177,7 @@ fn an_unfocused_page_keeps_its_cursor_line() -> Result<()> {
     rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
     // The browser shows the cursor's thread below the page; the frame's band follows the focus.
     page_frame(&mut rig, &mut ws, 1, |v| {
-        v["cursor"].is_null() && v["line"] == 4
+        v["focus"] == false && v["cursor"] == 4
     });
     Ok(())
 }

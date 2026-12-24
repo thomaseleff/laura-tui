@@ -63,7 +63,8 @@ export function onPane(m) {
   rows.dataset.cursor = String(m.cursor);
   // A step inside a block, or onto its thread, keeps the block's index, so the key adds the line.
   const cur = cursorEl(rows), key = `${m.cursor}:${cur?.dataset.line ?? "L" + cur?.dataset.th}`;
-  if (m.recenter) toHighlight(m.id, m.recenter === "line");
+  el.show = m.show;
+  if (m.show.to !== "nothing" && m.show.n !== el.shown) show(m.id);
   else if (key !== rows.dataset.key) {
     reveal(cur, "nearest");
     // The cursor's row stays in view above its tall thread.
@@ -78,21 +79,18 @@ export function onPane(m) {
 // A page's frame: an HTML file pane's iframe, or a browser pane's view.
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
-// Scrolls the pane to its highlight; a page's frame scrolls itself. A `jump` (a frame's
-// `recenter: "line"`, from `Panel::jump_to_line`) centers the cursor's line, also the line inside
-// a markdown block, only when that line is off screen. A page gets the jump in `page`'s `jump`,
-// and `again` when its pane grows after a jump.
-export function toHighlight(id, jump) {
-  // Page input gets no `acted` reply (`web.rs`), so `send`, not `act`.
-  if (pane(id)?.kind === "browser") return send({ act: "browser_reveal", pane: id });
-  const el = $("p" + id);
-  // A too-small pane hides its rows and page, which can't scroll; the `.narrow` observer scrolls again.
-  if (!el || (el.hlLater = tooSmall(el) && { jump })) return;
+// Does the pane's last request to scroll (`Show` in panel/scroll.rs) once: to the highlight, or to the
+// cursor's line, also the line inside a markdown block, only when that line is off screen. A page does
+// its requests itself (`lauraShow`). A too-small pane hides its rows and its page, which can't scroll,
+// so the `.narrow` observer calls this again.
+export function show(id) {
+  const el = $("p" + id), rows = el?.querySelector(".rows");
+  if (!rows || tooSmall(el)) return;
   const f = frameOf(id);
-  if (f) return f.contentWindow?.postMessage({ ...f.state, [jump ? "again" : "scroll"]: true }, "*");
-  const rows = el.querySelector(".rows");
-  if (!rows) return;
-  if (jump) {
+  if (f) return f.contentWindow?.postMessage(f.state, "*");
+  if (!el.show || el.show.n === el.shown) return;
+  el.shown = el.show.n;
+  if (el.show.to === "cursor") {
     // A block's first line has no `.cur`; its element carries the block's `data-line`.
     const u = units(rows)[rows.dataset.cursor];
     const t = u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
@@ -108,12 +106,16 @@ export function toHighlight(id, jump) {
     else if (end !== t) g.setEndAfter(end);
     let r = g.getBoundingClientRect();
     if (!r.height) r = t.getBoundingClientRect(); // an item with no text before its list
+    // With the card of the thread that holds the cursor. A block can put its card far below the line,
+    // so the card shows alone.
+    const c = rows.querySelector(`.card[data-th="${el.card}"]`)?.getBoundingClientRect();
+    if (c) r = u.classList.contains("row") ? new DOMRect(r.x, r.y, r.width, c.bottom - r.top) : c;
     const b = rows.getBoundingClientRect();
     // A target taller than the pane shows its top, as the TUI and an HTML page do.
     if (r.top < b.top || r.bottom > b.bottom) rows.scrollTop += r.top - b.top - Math.max(0, (rows.clientHeight - r.height) / 2);
     return;
   }
-  const h = rows.querySelector(".hl");
+  const h = el.show.to === "highlight" && rows.querySelector(".hl");
   // ponytail: row-proportional, exact for code, approximate for wrapped prose
   if (h) rows.scrollTop = h.offsetTop + h.offsetHeight * +(h.dataset.at ?? .5) - rows.clientHeight / 2;
 }
@@ -138,21 +140,19 @@ export function onPage(m) {
   }
   // Target "*": the frame's origin is opaque, and line numbers aren't secret.
   const threads = m.threads.map(t => ({ line: t.line, n: t.notes.length, who: pinWho(t) }));
-  // A new frame loads after later frames came, so the jump stays until the cursor moves.
-  const jump = m.jump || (!!f.state?.jump && f.state.cursor === m.cursor);
-  f.state = { cursor: m.cursor, line: m.line, threads, highlight: m.highlight, comment: ui.commentMode === m.id, jump };
+  f.state = { cursor: m.cursor, focus: m.focus, threads, highlight: m.highlight, show: m.show, comment: ui.commentMode === m.id };
   f.contentWindow?.postMessage(f.state, "*");
-  // A too-small pane hides its page, which can't scroll; the `.narrow` observer scrolls again.
-  if (m.jump && tooSmall(el)) el.hlLater = { jump: true };
+  // `d` shows the diff view's rows without this request.
+  el.shown = m.show.n;
   // The diff view's rows, if the page was in it.
   for (const u of units(rows)) u.remove();
   rows.dataset.cursor = "";
   // A cursor move, or `r` on the cursor's thread, shows the card comment mode hid.
-  const folded = ts => ts?.find(t => t.line === m.line)?.collapsed;
-  if (el.line !== m.line || folded(el.threads) !== folded(m.threads)) el.shut = null;
+  const folded = ts => ts?.find(t => t.line === m.cursor)?.collapsed;
+  if (el.line !== m.cursor || folded(el.threads) !== folded(m.threads)) el.shut = null;
   el.threads = m.threads;
   el.card = m.card;
-  el.line = m.line;
+  el.line = m.cursor;
   paintThreads(m.id);
 }
 

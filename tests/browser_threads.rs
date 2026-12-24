@@ -210,8 +210,9 @@ fn n_skips_a_lost_thread() -> Result<()> {
         });
     };
     let jump = |r: &mut Rig, ws: &mut Ws, from: u32, next: bool| {
+        let to = if next { "next" } else { "previous" };
         r.act(ws, json!({"act": "set_cursor", "pane": id, "line": from}));
-        r.act(ws, json!({"act": "jump_thread", "pane": id, "next": next}));
+        r.act(ws, json!({"act": "jump_thread", "pane": id, "to": to}));
         r.tab.panels[&id].cursor_line()
     };
     lost(&mut r, &mut ws, "three threads", [false; 3]);

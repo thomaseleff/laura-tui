@@ -1,9 +1,83 @@
-//! Where a file pane's view is: the TUI's scroll offset, which follows the cursor and centers a
-//! highlight or a jump once.
+//! What a pane's view shows: Laura's numbered requests to scroll, which each front-end does once, and
+//! the TUI's scroll offset, which follows the cursor.
+
+use serde::Serialize;
 
 use super::{Panel, PanelLayout};
 
+/// Laura's last request to scroll a pane. A front-end does each `n` once, when it can show it. A page
+/// that loads, or a new view, does the last request again.
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+pub(crate) struct Show {
+    n: u64,
+    to: To,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum To {
+    /// The user and the agent asked for no place yet, so the view starts at the top.
+    #[default]
+    Nothing,
+    /// The cursor's line or element, only when a part of it is out of view.
+    Cursor,
+    Highlight,
+}
+
 impl Panel {
+    pub(crate) fn show(&self) -> Show {
+        self.show
+    }
+
+    /// Ask the view to scroll to `to`, also when the view did the same request before (#418).
+    pub(super) fn ask(&mut self, to: To) {
+        self.show = Show {
+            n: self.show.n + 1,
+            to,
+        };
+    }
+
+    /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor.
+    pub(crate) fn set_cursor(&mut self, row: usize) {
+        self.cursor = row;
+        self.show.to = To::Cursor;
+    }
+
+    /// Ask for the cursor: a jump, a thread that opened, or a flip to the file view.
+    pub(crate) fn show_cursor(&mut self) {
+        self.ask(To::Cursor);
+    }
+
+    /// The pane header's highlight chip.
+    pub(crate) fn show_highlight(&mut self) {
+        if self.highlight.is_some() {
+            self.ask(To::Highlight);
+        }
+    }
+
+    /// This panel takes the place of `old` (`open --panel`): its request is newer than each of `old`'s,
+    /// and a file starts at its own cursor, not at `old`'s scroll.
+    pub(crate) fn replaces(&mut self, old: &Panel) {
+        self.show.n += old.show.n + 1;
+        if self.show.to == To::Nothing && !self.browser {
+            self.show.to = To::Cursor;
+        }
+    }
+
+    /// The pane lost its cursor's element and its highlight.
+    pub(super) fn show_nothing(&mut self) {
+        self.show.to = To::Nothing;
+    }
+
+    /// No request for a highlight that the pane no longer has.
+    pub(super) fn forget_highlight(&mut self) {
+        if self.show.to == To::Highlight {
+            self.show.to = To::Cursor;
+            // A highlight cleared before its frame centers nothing.
+            self.shown.set(self.show.n);
+        }
+    }
+
     /// Rows scrolled off the top. The offset is remembered and moves only when the cursor line
     /// (with its wrapped rows and card) leaves the view (#69). Idempotent for the same inputs, so
     /// render and copy read the same viewport.
@@ -21,10 +95,10 @@ impl Panel {
         };
         let (line, past) = self.scroll.get();
         let mut off = (first(line) + past).min(max_off);
-        // Fresh agent highlight (`set_highlight` leaves the cursor on its first line), or a jump:
-        // center the span once, or top-anchor it when it's taller than the pane (margin saturates
-        // to 0) so the reader starts at its top. A jump to a line on screen keeps the view.
-        if let Some(hl) = self.take_recenter() {
+        // A new request: center the span once, or top-anchor it when it's taller than the pane (margin
+        // saturates to 0) so the reader starts at its top. A cursor on screen keeps the view.
+        if self.shown.replace(self.show.n) != self.show.n && self.show.to != To::Nothing {
+            let hl = self.show.to == To::Highlight;
             let (lo, hi) = self
                 .highlight
                 .filter(|_| hl)

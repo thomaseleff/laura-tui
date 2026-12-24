@@ -190,9 +190,13 @@ pub enum UserAction {
     },
     JumpThread {
         pane: PaneId,
-        next: bool,
+        to: Jump,
     },
     ClearHighlight {
+        pane: PaneId,
+    },
+    /// The pane header's highlight chip: scroll to the highlight.
+    ShowHighlight {
         pane: PaneId,
     },
     /// `c` on the cursor's line opens the comment's draft; `Ok(Some(seed))`: the user's own
@@ -382,10 +386,16 @@ pub enum UserAction {
         pane: PaneId,
         on: bool,
     },
-    /// The pane header's highlight chip: scroll the highlight's element into view.
-    BrowserReveal {
-        pane: PaneId,
-    },
+}
+
+/// The thread that a jump goes to: `n`, `N`, or the row of the thread on the 1-based line in the thread
+/// list, which also expands the thread.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Jump {
+    Next,
+    Previous,
+    Line(u32),
 }
 
 /// The docked shell's share of the workspace's width, in %.

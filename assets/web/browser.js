@@ -58,7 +58,7 @@ if (window === top) {
   // A hash-routed app's route, such as `#/settings`, is a page of its own.
   const here = () => /^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0];
   const vv = visualViewport;
-  let state = null, apply = null, lastCursor, lastHl, lastLost = null, timer = 0, rect;
+  let state = null, apply = null, lastLost = null, timer = 0, rect;
   // The lines of the threads whose element this document has shown.
   const seen = new Set();
   // Draws the threads on this page; returns the lines of those whose element is not on the page.
@@ -75,11 +75,8 @@ if (window === top) {
     }
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
-    apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
-    if (state.cursor?.line !== lastCursor) c?.scrollIntoView({ block: "nearest" });
-    if (state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
-    lastCursor = state.cursor?.line;
-    lastHl = state.highlight?.line;
+    apply({ threads, cur: state.outlined ? c : null, anchor: c, hl, comment: state.comment });
+    lauraShow(state.show.to === "highlight" ? hl : c, state.show);
     return lost;
   };
   // 500 ms after the page stops changing, once it has loaded: a hot update or a script's render
@@ -129,11 +126,6 @@ if (window === top) {
       let el;
       try { el = real(document.querySelector(sel)); } catch { return { error: "invalid" }; }
       return el && name(el, sel);
-    },
-    // The pane header's highlight chip.
-    reveal() {
-      const hl = state?.highlight?.url === here() && real(find(state.highlight));
-      hl && hl.scrollIntoView({ block: "center" });
     },
   };
   // What Laura shows on the page, as boxes `[top, left, bottom, right]` in the frame's px. The web

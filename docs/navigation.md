@@ -219,7 +219,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | Keystroke | Button | What Laura does |
 |---|---|---|
 | `↑` `↓` | — | Moves the cursor. |
-| `n` `N` | — | Moves the cursor to the next or previous thread. |
+| `n` `N` | — | Moves the cursor to the next or previous thread, and scrolls to that thread. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
@@ -252,7 +252,7 @@ In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for 
 - Laura shows each thread below its line, also in the diff view. Click **Reply…** to add a comment. On a thread that ends with your comment, click **Edit…** or **Delete**.
 - Laura shows a collapsed thread as one row below its line, with the line number, the authors of the comments and the number of comments. Click the row to expand the thread.
 - On an HTML page or in a browser pane, Laura hides a collapsed thread.
-- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it.
+- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it and scroll it into view.
 - While you type a comment or a review body, Laura holds the agent's commands until you press `Enter` or `Esc`, close the browser tab, or open the workspace in another tab.
 - When a submit fails, Laura keeps the threads and the review body. Click **Retry submit** or press `Enter` to try again.
 

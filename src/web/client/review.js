@@ -265,28 +265,23 @@ function popClick(id, e) {
     ui.listOpen = null;
     paintPop(id);
     focusPane(id);
-    // The cursor may already be on the thread's line and send no frame, so the reply scrolls too.
     const line = +b.dataset.th;
-    el.goTh = { th: b.dataset.th, block: "center" };
     // Comment mode hid the card of the cursor's thread (`el.shut`): the click shows it again.
     if (el.shut === line) (el.shut = null), paintThreads(id);
-    // A collapsed thread expands, as a click on its pin or its card does.
-    const a = el.threads?.find(t => t.line === line)?.collapsed ? "toggle_thread" : "set_cursor";
-    return act({ act: a, pane: id, line }, () => goThread(id));
+    return act({ act: "jump_thread", pane: id, to: { line } });
   }
   if (b?.dataset.act === "cancel") closeDraft();
   else if (b?.dataset.act === "save") confirmDraft();
 }
 
-// After a click in the thread list or a new comment, the pane scrolls the card of the thread into
-// view. The pane keeps the request until the card shows, because the thread of a new comment can
-// arrive after the reply.
+// After a new comment, the pane scrolls the card of its thread into view. The pane keeps the line until
+// the card shows, because the thread can arrive after the reply.
 export function goThread(id) {
-  const el = $("p" + id), go = el?.goTh;
-  const card = go && el.querySelector(`.card[data-th="${go.th}"]`);
+  const el = $("p" + id);
+  const card = el?.goTh && el.querySelector(`.card[data-th="${el.goTh}"]`);
   if (!card) return;
   el.goTh = null;
-  reveal(card, go.block);
+  reveal(card, "nearest");
 }
 
 // Below the workspace's minimum size the window scrolls (style.css); a pane's scroll leaves it
@@ -364,7 +359,7 @@ export function confirmDraft(now = false) {
     r => {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
-        if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        if (a.act === "comment") $("p" + d.pane).goTh = d.line;
         endDraft(d.pane);
         return goThread(d.pane);
       }

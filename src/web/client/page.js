@@ -31,7 +31,7 @@
       e.stopImmediatePropagation();
       const el = pick(t);
       // A click on blank space picks nothing, and focuses the pane and gives the keystrokes back too.
-      post(el ? { laura: "line", line: (last = +el.dataset.lauraLine), pick: true } : { laura: "line", line: null });
+      post(el ? { laura: "line", line: +el.dataset.lauraLine, pick: true } : { laura: "line", line: null });
       return;
     }
     const el = t?.closest("[data-laura-line]");
@@ -52,8 +52,6 @@
       : !based ? href
       : u.pathname.startsWith(dir) ? u.pathname.slice(dir.length) + u.hash : null;
     if (to != null || here) e.preventDefault();
-    // The clicked element is in view, so the cursor that comes back for it doesn't scroll.
-    if (el) last = +el.dataset.lauraLine;
     // After the click's default action, which moves focus to a label's field.
     setTimeout(() => {
       const a = document.activeElement;
@@ -82,7 +80,6 @@
   HTMLFormElement.prototype.submit = function () { if (dialog(this)) submit.call(this); };
   // Gives the keystrokes back to the workspace after a click in a text field.
   addEventListener("keydown", e => e.isTrusted && e.key === "Escape" && post({ laura: "esc" }), true);
-  let last, lastHl;
   addEventListener("message", e => {
     if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
     const { cursor, threads, highlight } = e.data;
@@ -110,21 +107,9 @@
       hl = inside.filter(el => !nested(el));
       if (!hl.length && at(lo)) hl = [at(lo)];
     }
-    const cur = cursor == null ? null : real(at(cursor));
-    // `again`: the pane grew after a jump that it was too small to show.
-    if ((cursor !== last || e.data.again) && cur) {
-      // A jump centers an element off screen, or puts its top at the top when it's taller than
-      // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
-      const r = cur.getBoundingClientRect();
-      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) cur.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
-      else cur.scrollIntoView({ block: "nearest" });
-    }
-    last = cursor;
-    // `scroll`: a click on the pane header's highlight chip.
-    if (e.data.scroll || String(highlight) !== lastHl) hl[0]?.scrollIntoView({ block: "center" });
-    lastHl = String(highlight);
-    // The panel's cursor line, even when the pane doesn't have the focus.
-    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
-    apply({ threads: drawn, cur, anchor, hl, comment });
+    // The cursor's element, which only the focused pane outlines.
+    const anchor = Number.isInteger(cursor) ? real(at(cursor)) : null;
+    apply({ threads: drawn, cur: e.data.focus ? anchor : null, anchor, hl, comment });
+    lauraShow(e.data.show.to === "highlight" ? hl[0] : anchor, e.data.show);
   });
 })();

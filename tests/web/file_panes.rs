@@ -20,7 +20,7 @@ fn set_cursor_moves_the_cursor_and_sends_two_rows() -> Result<()> {
 }
 
 #[test]
-fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
+fn a_jump_to_a_line_asks_for_a_scroll_and_a_click_does_not() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let body: String = (1..=400).map(|n| format!("line {n}\n")).collect();
@@ -32,17 +32,18 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     let frame = pane_frame(&mut rig, &mut ws, 1);
     assert_eq!(
-        (frame["cursor"].clone(), frame["recenter"].clone()),
-        (json!(299), json!("line")),
+        (frame["cursor"].clone(), frame["show"]["to"].clone()),
+        (json!(299), json!("cursor")),
         "{frame}"
     );
+    let jump = frame["show"]["n"].as_u64();
     rig.act(
         &mut ws,
         json!({"act": "set_cursor", "pane": 1, "line": 305}),
     );
     let rows = rig.until(&mut ws, "rows", |f| f.is("rows")).json();
-    assert_eq!(rows["recenter"], false, "{rows}");
-    // A highlight recenters on the whole span, not only on the cursor's line.
+    assert_eq!(rows["show"]["n"].as_u64(), jump, "{rows}");
+    // A highlight asks for the whole span, not only for the cursor's line.
     rig.drive(&["highlight", "--pane", "1", "310"]);
     let rows = rig
         .until(
@@ -51,7 +52,9 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
             |f| matches!(f, Frame::Json(v) if v["cursor"] == 309),
         )
         .json();
-    assert_eq!(rows["recenter"], "highlight", "{rows}");
+    assert_eq!(rows["show"]["to"], "highlight", "{rows}");
+    let highlight = rows["show"]["n"].as_u64();
+    assert!(highlight > jump, "{rows}");
     // A jump to the highlight's first line is a jump: it keeps the view when the line is on screen.
     let acted = rig.act(
         &mut ws,
@@ -62,10 +65,10 @@ fn a_jump_to_a_line_recenters_the_pane_and_a_click_does_not() -> Result<()> {
         .until(
             &mut ws,
             "jump",
-            |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["recenter"] != false),
+            |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["show"]["to"] == "cursor"),
         )
         .json();
-    assert_eq!(rows["recenter"], "line", "{rows}");
+    assert!(rows["show"]["n"].as_u64() > highlight, "{rows}");
     Ok(())
 }
 
@@ -81,14 +84,15 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
     );
     assert_eq!(acted["ok"], true, "{acted}");
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 250);
-    assert_eq!(frame["jump"], true, "{frame}");
+    assert_eq!(frame["show"]["to"], "cursor", "{frame}");
+    let jump = frame["show"].clone();
     // A click on the page moves the cursor, not the view.
     rig.act(
         &mut ws,
         json!({"act": "set_cursor", "pane": 1, "line": 260}),
     );
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 260);
-    assert_eq!(frame["jump"], false, "{frame}");
+    assert_eq!(frame["show"], jump, "{frame}");
     Ok(())
 }
 
@@ -117,7 +121,7 @@ fn file_pane_keys_reach_the_pane() -> Result<()> {
     ok(&mut rig, json!({"act": "scroll_h", "pane": 1, "delta": 1}));
     ok(
         &mut rig,
-        json!({"act": "jump_thread", "pane": 1, "next": true}),
+        json!({"act": "jump_thread", "pane": 1, "to": "next"}),
     );
     assert_eq!(rig.tab.panels[&1].cursor_line(), 4);
     ok(&mut rig, json!({"act": "toggle_thread", "pane": 1}));
@@ -128,7 +132,7 @@ fn file_pane_keys_reach_the_pane() -> Result<()> {
     );
     ok(
         &mut rig,
-        json!({"act": "jump_thread", "pane": 1, "next": false}),
+        json!({"act": "jump_thread", "pane": 1, "to": "previous"}),
     );
     assert_eq!(rig.tab.panels[&1].cursor_line(), 4);
     ok(&mut rig, json!({"act": "toggle_diff", "pane": 1}));

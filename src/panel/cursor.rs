@@ -60,7 +60,7 @@ pub(crate) fn snap_to_block(p: &mut Panel) {
         .filter(|b| !on_card(p, b) && !on_stop(p, b))
         .map(|b| b.rows.start)
     {
-        p.cursor = start;
+        p.set_cursor(start);
     }
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
         let stops: Vec<usize> = b.stops().iter().map(|&(row, _)| row).collect();
         if on_card(p, b) {
             if delta < 0 {
-                p.cursor = rows.start;
+                p.set_cursor(rows.start);
                 return true;
             }
         } else {
@@ -92,18 +92,18 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
                 stops.iter().copied().rfind(|&r| r < at).or(start)
             };
             if let Some(r) = next {
-                p.cursor = r;
+                p.set_cursor(r);
                 return true;
             }
         }
-        p.cursor = if delta > 0 { rows.end - 1 } else { rows.start };
+        p.set_cursor(if delta > 0 { rows.end - 1 } else { rows.start });
     }
     loop {
         let at = p.cursor;
         p.move_cursor(delta);
         // At either end of the file, the cursor keeps its row.
         if p.cursor == at {
-            p.cursor = before;
+            p.set_cursor(before);
             return true;
         }
         if has_unit(p, p.cursor) {
@@ -112,11 +112,11 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
     }
     // A move into a block goes to its first row, or `↑` to its last stop.
     if let Some(b) = cursor_block(p) {
-        p.cursor = if delta < 0 {
+        p.set_cursor(if delta < 0 {
             b.stops().last().map_or(b.rows.start, |&(row, _)| row)
         } else {
             b.rows.start
-        };
+        });
     }
     true
 }
@@ -142,6 +142,9 @@ pub(crate) fn toggle_block_threads(p: &mut Panel) -> bool {
     };
     for t in p.threads.iter_mut().filter(|t| b.contains(&t.line)) {
         t.collapsed = open;
+    }
+    if !open {
+        p.show_cursor();
     }
     true
 }

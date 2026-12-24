@@ -3,7 +3,7 @@
 import { $, act, draft, layout, pane, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { begin, confirmDraft, paintPops } from "./review.js";
-import { setCommentMode, toHighlight } from "./pages.js";
+import { setCommentMode } from "./pages.js";
 import { strings } from "./main.js";
 
 // The pane header's icons, from the mockup (plans/web-tui/web-workspace.html).
@@ -191,7 +191,7 @@ export function headClick(id, e) {
   if (ui.moreOpen !== null) (ui.moreOpen = null), paintPops();
   // Submit and the thread list work on the file view, as `Shift+S` and `n`/`N` do.
   if ((a === "review" || a === "list") && pane(id)?.kind === "editor") act({ act: "toggle_editor_view", pane: id });
-  if (a === "highlight") return toHighlight(id);
+  if (a === "highlight") return act({ act: "show_highlight", pane: id });
   if (a === "list") {
     ui.listOpen = ui.listOpen === id ? null : id;
     return paintPops();

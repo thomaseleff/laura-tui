@@ -237,18 +237,12 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             && !panel.diff_view
             && let Some((_, _, page)) = bases.get(&id)
         {
-            let highlight = panel.highlight_lines();
-            // A highlight (`Some(true)`) needs no flag: the page centers a new highlight itself.
-            let jump = panel.take_recenter() == Some(false);
-            // A jump's pane can get the focus after this frame, so the page scrolls now.
-            let cursor = (tab.focus == id || jump).then(|| panel.cursor_line());
-            let msg = json!({"t": "page", "id": id, "page": page, "cursor": cursor,
-                             "line": panel.cursor_line(),
+            let msg = json!({"t": "page", "id": id, "page": page,
+                             "cursor": panel.cursor_line(), "focus": tab.focus == id,
                              "threads": threads_json(panel), "card": card_line(panel),
-                             "highlight": highlight, "jump": jump})
+                             "highlight": panel.highlight_lines(), "show": panel.show()})
             .to_string();
-            // A later `d` sends the whole `pane`, not a `rows` diff, and doesn't jump to the
-            // highlight the page already scrolled to.
+            // A later `d` sends the whole `pane`, not a `rows` diff.
             v.panes.remove(&id);
             if v.pages.get(&id) != Some(&msg) {
                 v.send(Outbound::Text(msg.clone()));
@@ -282,16 +276,15 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
                 .collect();
             (rows, cursor)
         };
-        let recenter = panel.take_recenter();
         // `open --panel` swaps in another file, which isn't a reload. A tail pane's new output is.
         let file = (panel.path.clone(), content_hash(panel));
         let reloaded = v
             .panes
             .get(&id)
             .is_some_and(|(_, _, (path, hash), _)| *path == file.0 && *hash != file.1);
-        // A move onto a card, or a toggled thread, can leave the rows as they were.
-        let (thread_list, card) = (threads_json(panel), card_line(panel));
-        let threads = json!([thread_list, card]).to_string();
+        // A move onto a card, a toggled thread, or a request to scroll can leave the rows as they were.
+        let (thread_list, card, show) = (threads_json(panel), card_line(panel), panel.show());
+        let threads = json!([thread_list, card, show]).to_string();
         let diff = v.panes.get(&id).and_then(|(old, ..)| {
             // New rows past the old end count as changed, so an append sends only the new rows.
             let d: Vec<Value> = (0..rows.len())
@@ -301,32 +294,26 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             // ponytail: a gutter-width change (99 to 100 lines) re-pads every row; morph once instead.
             (old.len() == rows.len() || d.len() <= rows.len() / 2).then_some(d)
         });
-        // The browser centers the highlight, or the cursor's line inside its block.
-        let recenter = match recenter {
-            None => json!(false),
-            Some(true) => json!("highlight"),
-            Some(false) => json!("line"),
-        };
         let mut msg = match (v.panes.get(&id), diff) {
             (Some((old, old_cursor, _, old_threads)), Some(diff)) => {
                 // The length check too, or a trim alone never reaches the browser.
                 if old.len() == rows.len()
                     && diff.is_empty()
                     && *old_cursor == cursor
-                    && recenter == false
                     && !reloaded
                     && *old_threads == threads
                 {
                     continue;
                 }
                 json!({"t": "rows", "id": id, "len": rows.len(), "rows": diff, "cursor": cursor,
-                       "recenter": recenter, "reloaded": reloaded})
+                       "reloaded": reloaded})
             }
             _ => json!({"t": "pane", "id": id, "html": rows.concat(), "cursor": cursor,
-                        "recenter": recenter, "reloaded": reloaded}),
+                        "reloaded": reloaded}),
         };
         msg["threads"] = thread_list;
         msg["card"] = json!(card);
+        msg["show"] = json!(show);
         v.text(msg);
         v.panes.insert(id, (rows, cursor, file, threads));
     }

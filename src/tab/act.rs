@@ -11,7 +11,7 @@ use crate::panel::{Panel, bracketed_paste};
 use crate::protocol::{Dir, PTY_PANE, PaneId, Response};
 
 use super::{
-    DOCK, Draft, Error, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR, NO_ROOM_TO_DOCK,
+    DOCK, Draft, Error, Jump, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR, NO_ROOM_TO_DOCK,
     NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
 };
 
@@ -87,14 +87,14 @@ impl Tab {
                     let any_open = p.threads.iter().any(|t| !t.collapsed);
                     p.set_all_collapsed(any_open);
                 }
-            }
-            A::JumpThread { pane, next } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(row) = p.thread_jump(next) {
-                    p.cursor = row;
+                // `r` shows the thread that it expands; a click on a card doesn't scroll.
+                if line.is_none() && p.cursor_thread().is_some_and(|t| !t.collapsed) {
+                    p.show_cursor();
                 }
             }
+            A::JumpThread { pane, to } => jump_thread(self.panel_mut(pane)?, to),
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
+            A::ShowHighlight { pane } => self.panel_mut(pane)?.show_highlight(),
             A::SetCursor { pane, line } => self.panel_mut(pane)?.set_cursor_line(line),
             A::OpenLink { pane, href } => self.open_link(pane, &href)?,
             A::OpenPath { path, line, diff } => self.open_path(&path, line, diff)?,
@@ -134,6 +134,9 @@ impl Tab {
             A::ToggleEditorView { pane } => {
                 let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
                 e.editor_view = !e.editor_view;
+                if let Some(p) = self.panels.get_mut(&pane) {
+                    p.show_cursor();
+                }
             }
             A::Dock => self.dock()?,
             A::Drawer => self.docked = false,
@@ -171,7 +174,6 @@ impl Tab {
             }
             A::BrowserPick { pane, x, y } => return self.pick(pane, x, y).map(Some),
             A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
-            A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
         Ok(None)
     }
@@ -218,7 +220,8 @@ impl Tab {
         self.comment_gate(pane)?;
         let (selector, quote, url) = self.page(pane)?.pick(x, y)?.ok_or(browser::NO_ELEMENT)?;
         let p = self.panel_mut(pane)?;
-        p.cursor = p.anchor(&selector, &quote, &url);
+        let row = p.anchor(&selector, &quote, &url);
+        p.set_cursor(row);
         Ok(self.open_comment(pane))
     }
 
@@ -382,4 +385,19 @@ impl Tab {
         let _ = pty.write(bytes);
         Ok(())
     }
+}
+
+/// The cursor to the thread `to`, which the view shows, also when the cursor is on it already (#418).
+fn jump_thread(p: &mut Panel, to: Jump) {
+    match to {
+        Jump::Next | Jump::Previous => match p.thread_jump(matches!(to, Jump::Next)) {
+            Some(row) => p.set_cursor(row),
+            None => return,
+        },
+        Jump::Line(line) => {
+            p.set_cursor_line(line);
+            p.expand_cursor_thread();
+        }
+    }
+    p.show_cursor();
 }

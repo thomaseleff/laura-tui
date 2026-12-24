@@ -649,8 +649,7 @@ impl WebServer {
                 | UserAction::BrowserKey { .. }
                 | UserAction::BrowserText { .. }
                 | UserAction::BrowserBlur { .. }
-                | UserAction::BrowserCommentMode { .. }
-                | UserAction::BrowserReveal { .. }),
+                | UserAction::BrowserCommentMode { .. }),
             ) => {
                 if let Err(e) = tab.act(a) {
                     tracing::debug!(error = %e, "a page's input failed");
@@ -1108,6 +1107,8 @@ fn reconcile(bases: &mut Bases, files: &Files, root: &Path, tab: &Tab) {
             // The block keeps `lauraDraw` out of the page's globals.
             let script = concat!(
                 "<script>{\n",
+                include_str!("../../assets/web/marks.js"),
+                "\n",
                 include_str!("client/draw.js"),
                 "\n",
                 include_str!("client/page.js"),

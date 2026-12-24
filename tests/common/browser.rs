@@ -293,6 +293,24 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Wheel",
             "<div style=height:5000px></div><script>onscroll = () => document.title = 'y' + scrollY</script>",
         ),
+        // A short element at the top, and one far below the view.
+        "/far" => (
+            0,
+            "Far",
+            "<p id=top>Top</p>\n<div style=height:5000px></div>\n<p id=end style='height:40px; margin:0'>End</p>",
+        ),
+        // The first element is taller than the view.
+        "/tall" => (
+            0,
+            "Tall",
+            "<main id=top style='height:5000px; margin-top:60px'>Tall</main>",
+        ),
+        // `#end` starts below the end of a box that scrolls, and inside the window.
+        "/box" => (
+            0,
+            "Box",
+            "<main style='height:300px; overflow:auto'><div style=height:320px></div>\n<p id=end style='height:40px; margin:0'>End</p>\n<div style=height:2000px></div></main>",
+        ),
         "/cursor" => (
             0,
             "Cursor",
@@ -757,14 +775,32 @@ impl Tools {
     /// The reply to `id`; Laura's loop runs while the tools wait. The view's frames stay in its
     /// socket for the test's next wait: a frame the tool's action causes can come before the reply.
     pub fn wait(&mut self, r: &mut Rig, id: u64, method: &str) -> Value {
+        let v = self.reply(r, id, method);
+        assert!(v.get("error").is_none(), "{method}: {v}");
+        v["result"].clone()
+    }
+
+    /// `js`'s value on the page, or CDP's reply while the page loads.
+    pub fn eval(&mut self, r: &mut Rig, js: &str) -> Result<Value, String> {
+        let method = "Runtime.evaluate";
+        let params = json!({"expression": js, "returnByValue": true, "awaitPromise": true});
+        let id = self.write(method, params, true);
+        let v = self.reply(r, id, method);
+        v["result"]["result"]
+            .get("value")
+            .cloned()
+            .ok_or_else(|| v.to_string())
+    }
+
+    /// The whole reply to `id`, an error included.
+    fn reply(&mut self, r: &mut Rig, id: u64, method: &str) -> Value {
         let start = Instant::now();
         loop {
             match self.ws.read() {
                 Ok(Message::Text(t)) => {
                     let v: Value = serde_json::from_str(&t).expect("CDP JSON");
                     if v["id"] == id {
-                        assert!(v.get("error").is_none(), "{method}: {v}");
-                        return v["result"].clone();
+                        return v;
                     }
                 }
                 Ok(_) => {}
