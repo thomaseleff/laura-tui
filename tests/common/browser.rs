@@ -317,6 +317,12 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Box",
             "<main style='height:300px; overflow:auto'><div style=height:320px></div>\n<p id=end style='height:40px; margin:0'>End</p>\n<div style=height:2000px></div></main>",
         ),
+        // `#gone` doesn't show, and `#anchor` has no height.
+        "/gone" => (
+            0,
+            "Gone",
+            "<p id=top>Top</p>\n<p id=gone hidden>Gone</p>\n<main id=tall style='height:3000px'>Tall</main>\n<a id=anchor style='display:block'></a>\n<div style=height:3000px></div>",
+        ),
         "/cursor" => (
             0,
             "Cursor",

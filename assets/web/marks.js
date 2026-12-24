@@ -1,16 +1,20 @@
 // What an HTML file pane's page (page.js) and a browser pane's page (browser.js) share. Laura includes
 // this file before theirs.
 
-// The last request to scroll that this document did, its first one, and the observer of a request that
-// waits for its element to show.
-let lauraDone, lauraFirst, lauraWait;
+// The last request to scroll that this document did, its first one, the last one that it got with its
+// target, and the observer of a request that waits for its element to show.
+let lauraDone, lauraFirst, lauraAsked = [], lauraWait;
 
 // Scrolls to `el`, the element of Laura's request `show` (`Show` in panel/scroll.rs), once for each
 // `show.n`. Laura sends the request in each message, so a request whose element doesn't show yet, such
-// as in a pane that is too small, waits for a later message.
-const lauraShow = (el, { n, to }) => {
+// as in a pane that is too small, waits for a later message. `line`: the cursor's.
+const lauraShow = (el, { n, to }, line) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
+  const target = to === "cursor" ? line : to;
+  // The cursor moved while the request waited for its element: the request ends.
+  if (lauraAsked[0] === n && lauraAsked[1] !== target) lauraDone = n;
+  lauraAsked = [n, target];
   if (to === "nothing") lauraDone = n;
   if (!el || n === lauraDone) return;
   // The observer sees each box that cuts the element off: the window, and a scroll box of the page's.
@@ -19,8 +23,9 @@ const lauraShow = (el, { n, to }) => {
     io.disconnect();
     lauraDone = n;
     const { height } = e.boundingClientRect, part = e.intersectionRect.height;
-    // A page that loads keeps the space above an element that is partly in view.
-    const out = n === lauraFirst ? !e.intersectionRatio : part < height - 1;
+    // A page that loads keeps the space above an element that is partly in view. The ratio is 1 for an
+    // element with no height that is in view.
+    const out = !e.intersectionRatio || n !== lauraFirst && part < height - 1;
     if (to === "highlight") el.scrollIntoView({ block: "center" });
     else if (out) el.scrollIntoView({ block: height > viewOf(el) ? "start" : "center" });
   }, { root: document });

@@ -137,6 +137,6 @@
     outline("cur", cur && e.data.outlined ? [cur] : []);
     outlineHover();
     apply({ threads: th, cur, hl: null });
-    lauraShow(e.data.show.to === "highlight" ? hl[0] : cur, e.data.show);
+    lauraShow(e.data.show.to === "highlight" ? hl[0] : cur, e.data.show, cursor);
   });
 })();
