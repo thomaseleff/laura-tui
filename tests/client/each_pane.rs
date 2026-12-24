@@ -422,7 +422,8 @@ fn f12_and_back_keeps_the_scroll() -> Result<()> {
     })
 }
 
-/// A page that loads shows the cursor's element only when no part of it is in view.
+/// The cursor's element is in view after a load: an HTML page scrolls to it, only when no part of it is
+/// in view, and Chrome restores a browser pane's scroll.
 #[test]
 fn a_reload_shows_the_cursors_element() -> Result<()> {
     each("/far", |e| {
@@ -438,6 +439,53 @@ fn a_reload_shows_the_cursors_element() -> Result<()> {
         e.comment("top");
         e.stays("the space above a tall element", 0, 1);
         Ok(())
+    })
+}
+
+/// A browser pane's page that loads keeps its scroll when no thread is on the cursor's element, which
+/// `steps` leave so.
+fn a_reload_keeps_the_scroll(steps: impl Fn(&mut Each)) -> Result<()> {
+    let Some((chrome, _one)) = chrome() else {
+        return Ok(());
+    };
+    run(Kind::Browser, &chrome, "/far", "", |e| {
+        steps(e);
+        e.c.until(
+            &mut e.r,
+            "no mark",
+            "!acts.length && !document.getElementById('p1').marks.hl",
+        );
+        e.threads(0);
+        e.scroll(2000);
+        e.reload();
+        // The thread's pin shows that the new page has Laura's state.
+        e.comment("mid");
+        e.stays("the reload", 2000, 1);
+        Ok(())
+    })
+}
+
+#[test]
+fn a_reload_after_a_submit_keeps_the_scroll() -> Result<()> {
+    a_reload_keeps_the_scroll(|e| {
+        e.point("top");
+        e.c.press(C);
+        e.box_on("`c`", "top");
+        e.c.type_text("mine");
+        e.c.press(ENTER);
+        e.threads(1);
+        e.c.eval("act({ act: 'submit', pane: 1, body: '', after: 'stay' })")
+            .unwrap();
+    })
+}
+
+#[test]
+fn a_reload_after_a_cleared_highlight_keeps_the_scroll() -> Result<()> {
+    a_reload_keeps_the_scroll(|e| {
+        e.r.drive(&["highlight", "#end", "--pane", "1"]);
+        e.in_view("the highlight", "end");
+        e.c.eval("document.querySelector('#p1 [data-act=clear_highlight]').click()")
+            .unwrap();
     })
 }
 

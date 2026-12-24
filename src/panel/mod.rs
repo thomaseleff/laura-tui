@@ -334,7 +334,7 @@ impl Panel {
         let threads: Vec<Value> = self.threads.iter().filter_map(|t| at(t.line)).collect();
         let highlight = self.highlight.and_then(|(row, _)| at(row));
         json!({"cursor": at(self.cursor), "threads": threads,
-               "highlight": highlight, "show": self.show})
+               "highlight": highlight, "show": self.page_show()})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`

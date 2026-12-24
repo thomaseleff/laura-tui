@@ -5,8 +5,8 @@ use serde::Serialize;
 
 use super::{Panel, PanelLayout};
 
-/// Laura's last request to scroll a pane. A front-end does each `n` once, when it can show it. A page
-/// that loads, or a new view, does the last request again.
+/// Laura's last request to scroll a pane. A front-end does each `n` once, when it can show it. An HTML
+/// page that loads, or a new view, does the last request again; a browser pane's page, `page_show`'s.
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 pub(crate) struct Show {
     n: u64,
@@ -29,6 +29,16 @@ impl Panel {
         self.show
     }
 
+    /// The request for a browser pane's page. Chrome restores the scroll of a page that loads, so the
+    /// page shows the cursor's element only for a thread (#418).
+    pub(super) fn page_show(&self) -> Show {
+        let to = match self.show.to {
+            To::Cursor if self.cursor_thread().is_none() => To::Nothing,
+            to => to,
+        };
+        Show { to, ..self.show }
+    }
+
     /// Ask the view to scroll to `to`, also when the view did the same request before (#418).
     pub(super) fn ask(&mut self, to: To) {
         self.show = Show {
@@ -37,7 +47,7 @@ impl Panel {
         };
     }
 
-    /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor.
+    /// Put the cursor on `row`. The view doesn't scroll, but an HTML page that loads shows the cursor.
     pub(crate) fn set_cursor(&mut self, row: usize) {
         self.cursor = row;
         self.show.to = To::Cursor;
