@@ -1020,8 +1020,9 @@ fn c_comments_on_a_page_that_opens_under_the_pointer() -> Result<()> {
         e.r.drive(&["open", "--panel", "1", &target]);
         e.tools = None;
         e.loaded();
+        // Pane 1 kept the focus: the pane selector would cover the page, and Chrome reports the pointer
+        // over the page again only some time after the selector closes.
         e.under_the_pointer("a");
-        e.c.focus(&mut e.r, 1);
         e.c_comments_on("a still pointer", "a");
         Ok(())
     })
