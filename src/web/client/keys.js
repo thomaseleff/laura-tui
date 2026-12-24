@@ -7,7 +7,7 @@ import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } fr
 import { answer } from "./browser-pane.js";
 import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
-import { setCommentMode } from "./comment.js";
+import { commentKey, jump, setCommentMode } from "./comment.js";
 import { frameOf } from "./pages.js";
 import { closeSelector, openSelector, paintSelector, pickRow, pq, toggleHelp } from "./selector.js";
 import { closeMenu, go, leaving } from "./workspaces.js";
@@ -35,8 +35,8 @@ const FILE_KEYS = {
   d: p => ({ act: "toggle_diff", pane: p }),
   p: p => ({ act: "toggle_pause", pane: p }),
   r: p => ({ act: "toggle_thread", pane: p }),
-  n: p => ({ act: "jump_thread", pane: p, to: "next" }),
-  N: p => ({ act: "jump_thread", pane: p, to: "previous" }),
+  n: p => jump(p, "next"),
+  N: p => jump(p, "previous"),
   x: p => ({ act: "close", pane: p }),
   h: p => ({ act: "clear_highlight", pane: p }),
 };
@@ -201,16 +201,7 @@ function browserPaneKey(e, ctrl, k, id) {
   if (ctrl && k === "r") return take(e), act({ act: "refresh", pane: id });
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
-  // `c` comments on the element under the pointer; off the page, it turns on comment mode.
-  // Before `laura ready`, the pick returns the notice that asks for it.
-  if (bare && e.key === "c") {
-    take(e);
-    // On a pin, `c` comments in the pin's thread.
-    if (el.pinAt) return act({ act: "set_cursor", pane: id, line: el.pinAt }), begin(id, "comment");
-    if (!el.at && layout.agent) return setCommentMode(id);
-    const { x, y } = el.at ?? { x: -1, y: -1 };
-    return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
-  }
+  if (bare && e.key === "c") return take(e), commentKey(id);
   if (bare && e.key === "S") return take(e), begin(id, "review");
   if (bare && e.key === "Escape") return take(e), focusPane(0);
   if (bare && ["x", "n", "N", "r", "h"].includes(e.key)) return take(e), act(FILE_KEYS[e.key](id));
@@ -224,12 +215,8 @@ function filePaneKey(e, ctrl, k, id) {
   if (ctrl && k === "l") return take(e); // the browser's address bar
   const bare = !ctrl && !e.altKey && !e.metaKey;
   if (bare && e.key === "Escape") return take(e), focusPane(0);
-  if (bare && (e.key === "c" || e.key === "S")) {
-    take(e);
-    // A page with no element at the cursor has nothing to comment on: pick one.
-    if (e.key === "c" && layout.agent && frameOf(id) && !$("p" + id).marks?.cur) return setCommentMode(id);
-    return begin(id, e.key === "c" ? "comment" : "review");
-  }
+  if (bare && e.key === "c") return take(e), commentKey(id);
+  if (bare && e.key === "S") return take(e), begin(id, "review");
   // The arrows don't move the cursor in a page, which has no rows.
   if (e.key.startsWith("Arrow") && frameOf(id)) return;
   const make = bare && FILE_KEYS[e.key];

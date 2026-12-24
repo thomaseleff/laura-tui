@@ -38,7 +38,6 @@ pub const NO_EDIT: &str =
     "a browser pane has no editor: run laura open <file> --edit on the page's source file";
 /// The notice for an address-field URL that isn't http or https.
 pub const ONLY_HTTP: &str = "⚠ Use an http or https URL in a browser pane.";
-pub const NO_ELEMENT: &str = "⚠ Point at an element to comment on it.";
 pub const DIALOG_OPEN: &str = "⚠ Close the page's dialog before you comment.";
 pub const LOADING: &str = "⚠ When the page loads, try again.";
 /// The notice when Laura's browser exits mid-session. It names the browser pane, because a narrow

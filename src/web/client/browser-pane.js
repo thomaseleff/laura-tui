@@ -52,6 +52,12 @@ export function emuFit(el) {
   return { x: (c.clientWidth - e.w * s) / 2, y: (c.clientHeight - e.h * s) / 2, s };
 }
 
+// An event's point on the page, in the page's CSS px.
+export function pointOf(el, e) {
+  const r = el.querySelector(".view canvas").getBoundingClientRect(), { x, y, s } = emuFit(el);
+  return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s };
+}
+
 // The last frame, 1:1 from the top left, or an emulated page in its box with a shadow; a resize
 // draws it again until the page's next frame.
 // ponytail: Chrome sends an emulated page's frame at up to the pane's device pixels, a little more

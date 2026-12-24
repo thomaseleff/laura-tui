@@ -156,6 +156,8 @@ pub struct Thread {
     pub root: Note,
     /// Newest last, one level deep.
     pub replies: Vec<Note>,
+    /// The user's last jump went to this thread (`cursor::on_found_thread`).
+    found: bool,
 }
 
 impl Thread {
@@ -165,6 +167,7 @@ impl Thread {
             collapsed: false,
             root,
             replies: vec![],
+            found: false,
         }
     }
 
@@ -741,6 +744,11 @@ impl Panel {
         (self.threads.len() - below, below)
     }
 
+    /// The page lost the element of row `line`, in a browser pane.
+    fn lost(&self, line: usize) -> bool {
+        self.anchors.get(line).is_some_and(|a| a.lost)
+    }
+
     /// Rendered row of the nearest thread after (`fwd`) or before the cursor — the `n`/`N` target,
     /// wrapping around the ends. A browser pane's thread whose element the page lost shows only in
     /// the thread list, so `n`/`N` skip it (#124). None with no other thread to stop on.
@@ -750,7 +758,7 @@ impl Panel {
             .threads
             .iter()
             .map(|t| t.line)
-            .filter(|&l| !self.anchors.get(l).is_some_and(|a| a.lost));
+            .filter(|&l| !self.lost(l));
         if fwd {
             lines
                 .clone()

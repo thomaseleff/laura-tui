@@ -26,7 +26,7 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::cursor::{snap_to_block, step, toggle_block_threads};
+use crate::panel::cursor::{step, toggle_block_threads};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
@@ -677,15 +677,6 @@ impl WebServer {
         tab: &mut Tab,
         a: UserAction,
     ) -> Result<Option<String>, Error> {
-        let comment = match a {
-            UserAction::BeginComment { pane } | UserAction::BrowserPick { pane, .. } => Some(pane),
-            _ => None,
-        };
-        if let Some(pane) = comment
-            && let Ok(p) = tab.panel_mut(pane)
-        {
-            snap_to_block(p);
-        }
         let handled = match a {
             UserAction::MoveCursor { pane, delta } => step(tab.panel_mut(pane)?, delta),
             UserAction::ToggleThread { pane, line: None } => {

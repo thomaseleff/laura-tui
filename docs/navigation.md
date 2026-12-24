@@ -348,6 +348,7 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 - Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to move the cursor to the thread.
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
+- Press `c` to comment on the element under the pointer. Right after `n`, `N` or a click in the thread list, `c` answers that thread until you move the pointer. When the pointer is on no element, `c` turns on comment mode.
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.
 - To comment with a click, see [Comment on an HTML page](workspace.md#comment-on-an-html-page).
 
@@ -359,7 +360,7 @@ A [browser pane](workspace.md#show-a-web-app-in-a-browser-pane) shows a page fro
 |---|---|---|
 | `Alt+←` `Alt+→` | Back, Forward | Goes to the previous or next page. |
 | `↑` `↓` `PageUp` `PageDown` `Space` | — | Scrolls the page. |
-| `c` | Comment mode | Comments on the element under the pointer. When the pointer is not on the page, turns on comment mode. |
+| `c` | Comment mode | Comments as on an [HTML page](#html-files). |
 | `n` `N`, `r`, `Shift+S`, `h`, `x` | — | Work as in a file pane. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and the highlight, and reloads the page. Starts Laura's browser again when it stopped. |
 | `Esc` | — | Gives the keystrokes back to Laura, or else moves the focus to the shell. |

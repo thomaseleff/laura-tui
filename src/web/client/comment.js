@@ -1,16 +1,23 @@
 // What an HTML page and a browser pane share: the tags, pins and outlines over the page, the place of
-// the cursor's thread, a pin's click, and comment mode. A kind of pane supplies only what differs
-// (`kindOf`).
+// the cursor's thread, a pin's click, comment mode, and what `c` comments on. A kind of pane supplies
+// only what differs (`kindOf`).
 
 import { $, act, draft, layout, pane, root, send, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
-import { emuFit } from "./browser-pane.js";
+import { emuFit, pointOf } from "./browser-pane.js";
 import { paintHint } from "./bottom.js";
 import { frameOf, postPage } from "./pages.js";
-import { authors, paintThreads, who } from "./review.js";
+import { authors, begin, paintThreads, who } from "./review.js";
 
 const same = b => b;
+// `at`: the place under the pointer, as `begin_comment` takes it. `toPane`: a box of the page's in the
+// pane's px. `drawn`: the web app draws the outlines.
 const browser = {
+  // Read at the call, not from `:hover`: the pane can open, move or change size under a still pointer.
+  at(el) {
+    const e = ui.mouse, on = e && document.elementFromPoint(e.clientX, e.clientY);
+    return on && on === el.querySelector(".view canvas") ? { point: pointOf(el, e) } : null;
+  },
   // An emulated page shows scaled, so its boxes scale too.
   toPane(el) {
     const t = emuFit(el);
@@ -19,7 +26,16 @@ const browser = {
   drawn: true,
 };
 // The page outlines its own elements (page.js), so an outline never trails a scroll.
-const page = { toPane: () => same, drawn: false };
+const page = {
+  at(el) {
+    const f = el.querySelector(":scope > iframe");
+    // A page that opens under a still pointer reports no move, and the frame's `:hover` can stay off
+    // after the pointer comes back, so either one counts.
+    return f?.at && (ui.pointed === f || f.matches(":hover")) ? { line: f.at } : null;
+  },
+  toPane: () => same,
+  drawn: false,
+};
 // Looked up at the call: a pane can change its kind.
 const kindOf = id => pane(id)?.kind === "browser" ? browser : page;
 
@@ -63,7 +79,7 @@ export function paintMarks(id) {
   if (!el) return;
   postPage(id);
   const old = el.querySelector(":scope > .marks"), m = el.marks;
-  if (!m) return old?.remove(), void (el.pinAt = null);
+  if (!m) return old?.remove();
   const layer = document.createElement("div"), kind = kindOf(id), to = kind.toPane(el);
   layer.className = "marks";
   const add = (cls, style, text) => {
@@ -97,13 +113,11 @@ export function paintMarks(id) {
       pin.append(Object.assign(document.createElement("span"), { className: agent ? "av agent" : "av", textContent: initial }));
     }
     pin.append(String(t.notes.length));
-    pin.addEventListener("pointerenter", () => (el.pinAt = t.line));
-    pin.addEventListener("pointerleave", () => (el.pinAt = null));
+    pin.dataset.th = t.line;
     pin.addEventListener("click", () => (draft() ? followFocus(true) : pinClick(id, t.line)));
   }
   // The same marks keep their elements, so a frame between a press and its release loses no click.
   if (old?.isEqualNode(layer)) return;
-  el.pinAt = null;
   old ? old.replaceWith(layer) : el.append(layer);
 }
 
@@ -116,6 +130,39 @@ export function place(id) {
   const y = Math.max(8, Math.min(bottom + 10, f.clientHeight - rows.offsetHeight - 8));
   rows.style.setProperty("--fx", f.offsetLeft + x + "px");
   rows.style.setProperty("--fy", f.offsetTop + y + "px");
+}
+
+// Whether pane `p` takes the user's comment, as Laura's gate (`Tab::comment_gate`).
+const takesComment = p => layout.agent && (p?.kind === "file" || p?.kind === "browser") && !p.diff;
+
+// The act of `n`, `N` or a click in the thread list: until the pointer moves, `c` answers the thread
+// that Laura finds.
+export const jump = (id, to) => ((ui.found = id), { act: "jump_thread", pane: id, to });
+
+// A scroll to a thread moves no pointer, so Chrome sends no `pointermove` for it. A move over an HTML
+// page goes to the page, which reports it (`onPointed`).
+addEventListener("pointermove", e => {
+  ui.found = null;
+  if (e.target.tagName !== "IFRAME") (ui.mouse = e), (ui.pointed = null);
+}, true);
+
+// An HTML page's report of the element under the pointer, on `line` or null. Only a pointer that
+// `moved` ends what `n` found: a scroll puts another element under a still pointer.
+export function onPointed(f, { line, moved }) {
+  f.at = Number.isInteger(line) ? line : null;
+  if (moved === true) (ui.pointed = f), (ui.mouse = ui.found = null);
+}
+
+// `c`: the thread that a jump found, else the thread of the card or pin under the pointer, else what
+// is under the pointer. Laura knows the found thread, and says why a pane takes no comment. With no
+// place, comment mode turns on. A file's rows comment on their cursor's line.
+export function commentKey(id) {
+  if (!frameOf(id)) return begin(id, "comment", { at: "cursor" });
+  const el = $("p" + id), found = ui.found === id;
+  const th = el.querySelector(":is(.card, .mk-pin)[data-th]:hover")?.dataset.th;
+  const at = th ? { line: +th } : kindOf(id).at(el);
+  if (!at && !found && takesComment(pane(id))) return setCommentMode(id);
+  begin(id, "comment", { found, at });
 }
 
 // Turns comment mode on for page pane `id`, or off with `null`. Leaving it hides the cursor's

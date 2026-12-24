@@ -87,7 +87,10 @@ fn a_comment_on_a_block_lands_on_its_first_line() -> Result<()> {
     // `set_cursor` on a folded paragraph's second line lands on its first.
     let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 3, "{draft}");
     let acted = rig.act(
@@ -120,7 +123,10 @@ fn arrow_keys_reach_every_block_of_a_markdown_pane() -> Result<()> {
             json!({"act": "move_cursor", "pane": 1, "delta": delta}),
         );
         assert_eq!(acted["ok"], true, "{acted}");
-        rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+        rig.act(
+            &mut ws,
+            json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+        );
         let draft = rig.draft();
         lines.push(draft["line"].clone());
     }
@@ -323,7 +329,10 @@ fn a_thread_on_an_inner_line_shows_under_its_block() -> Result<()> {
     );
     assert_eq!(acted["ok"], true, "{acted}");
     // `↓` in the last block keeps the thread's row.
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 5, "{draft}");
     // `↑` from the card goes to its block.
@@ -332,14 +341,17 @@ fn a_thread_on_an_inner_line_shows_under_its_block() -> Result<()> {
         json!({"act": "move_cursor", "pane": 1, "delta": -1}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 3, "{draft}");
     Ok(())
 }
 
 #[test]
-fn a_comment_beside_a_collapsed_thread_goes_on_the_blocks_first_line() -> Result<()> {
+fn c_answers_a_collapsed_thread_in_a_block() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "# T\n\n> a\n>\n> b\n")?;
@@ -353,9 +365,12 @@ fn a_comment_beside_a_collapsed_thread_goes_on_the_blocks_first_line() -> Result
         let acted = rig.act(&mut ws, act);
         assert_eq!(acted["ok"], true, "{acted}");
     }
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
-    assert_eq!(draft["line"], 3, "{draft}");
+    assert_eq!(draft["line"], 5, "{draft}");
     Ok(())
 }
 
@@ -533,7 +548,10 @@ fn a_comment_in_a_followed_markdown_pane_lands_on_the_blocks_first_line() -> Res
     let (_dir, path) = file("doc.md", "# T\n\n> a\n>\n> b\n")?;
     rig.drive(&["open", "--follow", &path]);
     rig.drive(&["ready"]);
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 3, "{draft}");
     Ok(())
@@ -705,7 +723,10 @@ fn arrow_up_from_an_inner_row_leaves_the_block() -> Result<()> {
         json!({"act": "move_cursor", "pane": 1, "delta": -1}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 1, "{draft}");
     Ok(())
@@ -734,13 +755,19 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
             &mut ws,
             json!({"act": "move_cursor", "pane": 1, "delta": delta}),
         );
-        rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+        rig.act(
+            &mut ws,
+            json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+        );
         let draft = rig.draft();
         lines.push(draft["line"].clone());
     }
     assert_eq!(lines, [5, 6, 9, 6], "{lines:?}");
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 5, "{draft}");
     let acted = rig.act(
@@ -809,7 +836,10 @@ fn a_table_row_is_its_own_unit() -> Result<()> {
         "{table}"
     );
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 4, "{draft}");
     let acted = rig.act(
@@ -996,7 +1026,10 @@ fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {
     }
     rig.drive(&["ready"]);
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 2}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     assert_eq!(rig.draft()["line"], 3);
     Ok(())
 }

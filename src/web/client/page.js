@@ -37,6 +37,11 @@
     name: el => `L${el.dataset.lauraLine} ${label(el)}`,
     onHover: el => ((hov = el), outlineHover()),
   });
+  // Where `c` comments. A scroll puts another element under a still pointer with no `pointermove`. The web
+  // app sees where the pointer goes next: Chrome can send a `mouseout` here while the pointer stays.
+  const point = (e, moved) => post({ laura: "at", line: +pick(e.target)?.dataset.lauraLine || null, moved });
+  addEventListener("pointermove", e => point(e, true), true);
+  addEventListener("mouseover", e => point(e, false), true);
   // In comment mode, a press moves no focus, selects nothing, and reaches no handler of the page's.
   // ponytail: a page's own capture listener on `window`, added before this script, still runs;
   // inject this script at the start of `<head>` if a page needs it.

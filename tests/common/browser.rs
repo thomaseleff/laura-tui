@@ -299,6 +299,12 @@ pub fn route(path: &str) -> (u64, &'static str, &'static str) {
             "Far",
             "<p id=top>Top</p>\n<div id=mid style=height:5000px></div>\n<p id=end style='height:40px; margin:0'>End</p>",
         ),
+        // Three rows, with blank space at their left.
+        "/rows" => (
+            0,
+            "Rows",
+            "<p id=a style='height:60px; margin:0 0 0 60px'>A</p>\n<p id=b style='height:60px; margin:0 0 0 60px'>B</p>\n<p id=c style='height:60px; margin:0 0 0 60px'>C</p>",
+        ),
         // The first element is taller than the view.
         "/tall" => (
             0,
@@ -608,7 +614,7 @@ pub fn press_key(ws: &mut Ws, id: u64, (key, code, key_code, mods, text): Keystr
 pub fn comment_at(r: &mut Rig, ws: &mut Ws, id: u64, (x, y): (f64, f64), text: &str) -> Value {
     let acted = r.act(
         ws,
-        json!({"act": "browser_pick", "pane": id, "x": x, "y": y}),
+        json!({"act": "begin_comment", "pane": id, "at": {"point": {"x": x, "y": y}}}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
     let draft = r.draft();

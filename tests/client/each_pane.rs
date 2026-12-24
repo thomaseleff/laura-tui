@@ -259,34 +259,113 @@ impl Each {
         (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
     }
 
-    /// The user puts the cursor on the element `id`, near its top left.
+    /// The user points at the element `id`, near its top left, and the page reports the element.
+    #[track_caller]
+    fn point(&mut self, id: &str) {
+        let (x, y) = self.at(id);
+        self.c.hover(x + 5.0, y + 5.0);
+        self.pointed(id);
+    }
+
+    #[track_caller]
+    fn pointed(&mut self, id: &str) {
+        self.c.until(
+            &mut self.r,
+            "the element under the pointer",
+            &format!("RegExp('#{id}>?$').test(document.getElementById('p1').marks?.hov?.[1])"),
+        );
+    }
+
+    /// The element `id` is under a pointer that doesn't move. An HTML page reports it; the web app reads
+    /// it for a browser pane.
+    #[track_caller]
+    fn under_the_pointer(&mut self, id: &str) {
+        if self.kind == Kind::Html {
+            return self.pointed(id);
+        }
+        let (x, y) = self.at(id);
+        let on = format!("document.elementFromPoint({x} + 5, {y} + 5)?.matches('#p1 canvas')");
+        self.c.until(&mut self.r, "the page under the pointer", &on);
+    }
+
+    /// The user points at the page's blank space.
+    #[track_caller]
+    fn point_at_nothing(&mut self) {
+        let (x, y) = self.at("a");
+        self.c.hover(x - 30.0, y + 5.0);
+        self.off_the_elements();
+    }
+
+    #[track_caller]
+    fn off_the_elements(&mut self) {
+        self.c.until(
+            &mut self.r,
+            "no element under the pointer",
+            "document.getElementById('p1').marks?.hov === null",
+        );
+    }
+
+    /// `c` opens the comment's box on the element `id`; `Esc` closes it.
+    #[track_caller]
+    fn c_comments_on(&mut self, what: &str, id: &str) {
+        self.c.press(C);
+        self.box_on(what, id);
+        self.no_box();
+    }
+
+    #[track_caller]
+    fn box_on(&mut self, what: &str, id: &str) {
+        let on = match self.kind {
+            Kind::Html => format!("layout.draft?.line === {}", self.on(id)),
+            Kind::Browser => format!("layout.draft?.anchor?.[0] === '#{id}'"),
+        };
+        self.c.until(
+            &mut self.r,
+            what,
+            &format!("{on} && !acts.length && document.activeElement.matches('textarea')"),
+        );
+    }
+
+    #[track_caller]
+    fn no_box(&mut self) {
+        self.c.press(ESCAPE);
+        self.c
+            .until(&mut self.r, "no box", "!layout.draft && !acts.length");
+    }
+
+    #[track_caller]
+    fn comment_mode(&mut self, what: &str, on: bool) {
+        self.c.until(
+            &mut self.r,
+            what,
+            &format!("!acts.length && !layout.draft && document.getElementById('p1').classList.contains('comment-mode') === {on}"),
+        );
+    }
+
+    /// The user clicks the comment-mode button, or **Done**.
+    fn click_comment_mode(&mut self) {
+        self.c
+            .eval("document.querySelector('#p1 [data-act=cm]').click()")
+            .unwrap();
+    }
+
+    /// The agent's thread on the element `id`, which `n` finds while the pointer stays.
+    #[track_caller]
+    fn n_finds(&mut self, id: &str) {
+        self.c.press(N);
+        self.c.until(
+            &mut self.r,
+            "`n`",
+            "!acts.length && !!document.querySelector('#p1 .card.on')",
+        );
+        self.outlined("`n`", "cur", Some(id));
+    }
+
+    /// The user puts the cursor on the element `id`.
     #[track_caller]
     fn put_cursor(&mut self, id: &str) {
-        let (x, y) = self.at(id);
-        let (x, y) = (x + 5.0, y + 5.0);
-        self.c.hover(x, y);
-        match self.kind {
-            Kind::Html => {
-                self.c.click(x, y);
-                let line = self.on(id);
-                self.c.until(
-                    &mut self.r,
-                    "the cursor",
-                    &format!("!acts.length && document.getElementById('p1').line === {line}"),
-                );
-            }
-            Kind::Browser => {
-                self.c.press(C);
-                self.c.until(
-                    &mut self.r,
-                    "the comment's box",
-                    "layout.draft && !acts.length && document.activeElement.matches('textarea')",
-                );
-                self.c.press(ESCAPE);
-                self.c
-                    .until(&mut self.r, "no box", "!layout.draft && !acts.length");
-            }
-        }
+        self.point(id);
+        self.c_comments_on("the cursor", id);
     }
 }
 
@@ -305,6 +384,8 @@ fn the_thread_list_shows_the_thread_again() -> Result<()> {
             e.click_in_the_list(0);
             e.in_view("the thread list", "end");
         }
+        // The pointer has not moved since the click.
+        e.c_comments_on("`c` after the thread list", "end");
         e.scroll(0);
         e.c.press(N);
         e.in_view("`n` again", "end");
@@ -592,6 +673,249 @@ fn a_false_marks_message_draws_nothing() -> Result<()> {
             e.c.eval("document.querySelector('#p1 .marks').children.length"),
             Ok(json!(0))
         );
+        Ok(())
+    })
+}
+
+/// `c` comments on the element under the pointer, or in the thread of the card or pin under it. No click
+/// comes first.
+#[test]
+fn c_comments_on_what_is_under_the_pointer() -> Result<()> {
+    each("/rows", |e| {
+        for id in ["a", "b"] {
+            e.point(id);
+            e.c_comments_on("an element", id);
+        }
+        e.comment("b");
+        e.threads(1);
+        let middle = |e: &Each, sel: &str| {
+            let at = e.c.eval(&format!("(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('{sel}').getBoundingClientRect())")).unwrap();
+            e.c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        };
+        e.point("c");
+        middle(e, "#p1 .mk-pin");
+        e.off_the_elements();
+        // The agent's reply draws the pin again under the still pointer.
+        e.comment("b");
+        e.c.until(
+            &mut e.r,
+            "the new pin",
+            "document.querySelector('#p1 .mk-pin:hover')?.textContent.endsWith('2')",
+        );
+        e.c_comments_on("a pin", "b");
+        e.point("a");
+        e.n_finds("b");
+        middle(e, "#p1 .card .ch");
+        e.off_the_elements();
+        e.c_comments_on("a card", "b");
+        Ok(())
+    })
+}
+
+/// With nothing under the pointer, `c` turns comment mode on. **Done** and `Esc` turn it off, also an
+/// `Esc` that comes before Laura's reply.
+#[test]
+fn c_on_nothing_turns_comment_mode_on() -> Result<()> {
+    each("/rows", |e| {
+        e.point("a");
+        e.point_at_nothing();
+        e.c.press(C);
+        e.comment_mode("`c` on blank space", true);
+        e.c.press(ESCAPE);
+        e.comment_mode("`Esc`", false);
+        e.c.hover(2.0, 2.0);
+        e.c.press(C);
+        e.comment_mode("`c` off the page", true);
+        e.click_comment_mode();
+        e.comment_mode("**Done**", false);
+        // Laura replies only while the test pumps.
+        e.point_at_nothing();
+        e.c.press(C);
+        e.c.press(ESCAPE);
+        e.comment_mode("`Esc` at once", false);
+        Ok(())
+    })
+}
+
+/// A click in comment mode opens the box on the element, and the page gets no click.
+#[test]
+fn a_click_in_comment_mode_comments() -> Result<()> {
+    each("/rows", |e| {
+        e.page(
+            "a click handler",
+            "!addEventListener('click', () => (document.documentElement.dataset.clicked = 1))",
+        );
+        e.click_comment_mode();
+        e.comment_mode("the button", true);
+        for id in ["b", "a"] {
+            let (x, y) = e.at(id);
+            e.c.click(x + 5.0, y + 5.0);
+            e.box_on("a click", id);
+            e.no_box();
+        }
+        let clicked = e.eval("'clicked' in document.documentElement.dataset");
+        assert_eq!(clicked, Ok(json!(false)), "{:?}", e.kind);
+        Ok(())
+    })
+}
+
+/// After `n`, `c` answers the thread that `n` found, also a collapsed one, until the pointer moves.
+#[test]
+fn c_answers_the_thread_that_n_found() -> Result<()> {
+    each("/rows", |e| {
+        e.comment("b");
+        e.threads(1);
+        e.point("a");
+        e.n_finds("b");
+        e.c_comments_on("`n`, `c`", "b");
+        e.c.eval("document.querySelector('#p1 .card [data-act=collapse]').click()")
+            .unwrap();
+        e.c.until(
+            &mut e.r,
+            "a collapsed thread",
+            "!acts.length && document.getElementById('p1').threads[0].collapsed",
+        );
+        e.c.press(N);
+        e.c_comments_on("`n` to a collapsed thread, `c`", "b");
+        // A move inside the element under the pointer.
+        e.c.press(N);
+        e.c.eval("window.moves = 0; for (const t of ['message', 'pointermove']) addEventListener(t, e => (e.type === t && (t !== 'message' || e.data.moved) && moves++))")
+            .unwrap();
+        let (x, y) = e.at("a");
+        e.c.hover(x + 8.0, y + 5.0);
+        e.c.until(&mut e.r, "the move", "moves > 0 && !acts.length");
+        e.c_comments_on("`n`, a move, `c`", "a");
+        Ok(())
+    })
+}
+
+/// When the thread that `n` found goes, or the agent highlights another element, `c` comments under the
+/// pointer.
+#[test]
+fn c_leaves_a_found_thread_that_goes() -> Result<()> {
+    each("/rows", |e| {
+        for ends in ["delete", "refresh", "submit", "highlight"] {
+            e.point("b");
+            e.c.press(C);
+            e.box_on(ends, "b");
+            e.c.type_text("mine");
+            e.c.press(ENTER);
+            e.threads(1);
+            e.point("a");
+            e.n_finds("b");
+            match ends {
+                "delete" => {
+                    e.c.eval("document.querySelector('#p1 .card [data-act=delete]').click()")
+                        .unwrap();
+                }
+                "refresh" => e.c.press(CTRL_R),
+                "submit" => {
+                    e.c.eval("act({ act: 'submit', pane: 1, body: '', after: 'stay' })")
+                        .unwrap();
+                }
+                _ => {
+                    let c = e.on("c");
+                    e.r.drive(&["highlight", &c, "--pane", "1"]);
+                }
+            }
+            e.c.until(&mut e.r, ends, "!acts.length");
+            if ends != "highlight" {
+                e.threads(0);
+            }
+            e.loaded();
+            e.c.focus(&mut e.r, 1);
+            // The drawer covered the pane.
+            e.under_the_pointer("a");
+            e.c_comments_on(ends, "a");
+        }
+        Ok(())
+    })
+}
+
+/// Before `laura ready`, `c` shows Laura's notice, on an element or on nothing.
+#[test]
+fn c_needs_ready() -> Result<()> {
+    each("/rows", |e| {
+        e.r.tab.agent = false;
+        e.c.until(&mut e.r, "no agent", "!layout.agent");
+        for nothing in [false, true] {
+            if nothing {
+                e.c.hover(2.0, 2.0);
+                e.off_the_elements();
+            } else {
+                e.point("a");
+            }
+            e.c.eval("document.getElementById('notice').textContent = ''")
+                .unwrap();
+            e.c.press(C);
+            e.c.until(
+                &mut e.r,
+                "the notice",
+                "!acts.length && document.querySelector('#notice.on')?.textContent.includes('laura ready')",
+            );
+            e.comment_mode("no agent", false);
+        }
+        Ok(())
+    })
+}
+
+/// A page that opens under a pointer that doesn't move takes `c` on the element there.
+#[test]
+fn c_comments_on_a_page_that_opens_under_the_pointer() -> Result<()> {
+    each("/rows", |e| {
+        let (x, y) = e.at("a");
+        let file = e.dir.path().join("a.txt");
+        std::fs::write(&file, "a\n")?;
+        e.r.drive(&["open", "--panel", "1", &file.to_string_lossy()]);
+        e.c.until(
+            &mut e.r,
+            "the file",
+            "document.querySelectorAll('#p1 .rows > *').length === 1",
+        );
+        e.c.hover(x + 5.0, y + 5.0);
+        let target = match e.kind {
+            Kind::Html => e
+                .dir
+                .path()
+                .join("page.html")
+                .to_string_lossy()
+                .into_owned(),
+            Kind::Browser => e.target("/rows", "")?,
+        };
+        e.r.drive(&["open", "--panel", "1", &target]);
+        e.tools = None;
+        e.loaded();
+        e.under_the_pointer("a");
+        e.c.focus(&mut e.r, 1);
+        e.c_comments_on("a still pointer", "a");
+        Ok(())
+    })
+}
+
+/// `c` beside an emulated page, which only a browser pane has, turns on comment mode.
+#[test]
+fn c_beside_an_emulated_page_turns_comment_mode_on() -> Result<()> {
+    let Some((chrome, _one)) = chrome() else {
+        return Ok(());
+    };
+    run(Kind::Browser, &chrome, "/rows", "", |e| {
+        e.page("the page", "true");
+        let mut tools = e.tools.take().expect("attached");
+        tools.call(
+            &mut e.r,
+            "Emulation.setDeviceMetricsOverride",
+            json!({"width": 200, "height": 400, "deviceScaleFactor": 1, "mobile": true}),
+        );
+        e.c.until(
+            &mut e.r,
+            "the emulated page",
+            "document.getElementById('p1').emulated?.w === 200",
+        );
+        let at = e.c.eval("(b => [b.x + 10, b.y + b.height / 2])(document.querySelector('#p1 .view canvas').getBoundingClientRect())").unwrap();
+        e.c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        e.c.press(C);
+        e.comment_mode("`c`", true);
+        e.tools = Some(tools);
         Ok(())
     })
 }

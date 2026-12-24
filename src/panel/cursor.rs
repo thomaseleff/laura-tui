@@ -1,6 +1,6 @@
 //! The web app's file pane cursor: `↑`/`↓` by rendered markdown block, stop and thread card, and
-//! the block's threads that `r` collapses or expands, and the line of a new comment. The TUI's cursor
-//! is `Panel::move_cursor` in `panel`.
+//! the block's threads that `r` collapses or expands, and where `c` comments: the thread that a jump
+//! found, or the line of a new comment. The TUI's cursor is `Panel::move_cursor` in `panel`.
 
 use super::{ChangeKind, Panel};
 use crate::render::Block;
@@ -53,12 +53,34 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
         .map(|t| p.thread_source(t).0 + 1)
 }
 
-/// A new comment goes on the block's first line; on a stop, on that line; on a thread's card, it
-/// joins that thread.
+/// Mark the thread at the cursor as the one that `n`, `N` or a click in the thread list found.
+pub(crate) fn found_thread(p: &mut Panel) {
+    let row = p.canonical_row(p.cursor);
+    for t in &mut p.threads {
+        t.found = t.line == row;
+    }
+}
+
+/// The agent moved the view: `c` leaves the thread that the user's last jump found.
+pub(super) fn forget_found(p: &mut Panel) {
+    for t in &mut p.threads {
+        t.found = false;
+    }
+}
+
+/// The cursor is still on the thread that the user's last jump found, and the page has its element.
+pub(crate) fn on_found_thread(p: &Panel) -> bool {
+    p.cursor_thread()
+        .is_some_and(|t| t.found && !p.lost(t.line))
+}
+
+/// A new comment joins the thread at the cursor, also a collapsed one. Else it goes on the block's
+/// first line; on a stop, on that line.
 pub(crate) fn snap_to_block(p: &mut Panel) {
-    if let Some(start) = cursor_block(p)
-        .filter(|b| !on_card(p, b) && !on_stop(p, b))
-        .map(|b| b.rows.start)
+    if p.cursor_thread().is_none()
+        && let Some(start) = cursor_block(p)
+            .filter(|b| !on_stop(p, b))
+            .map(|b| b.rows.start)
     {
         p.set_cursor(start);
     }

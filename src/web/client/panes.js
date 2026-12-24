@@ -5,7 +5,7 @@
 import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
-import { drawFrame, emuFit } from "./browser-pane.js";
+import { drawFrame, pointOf } from "./browser-pane.js";
 import { paintMarks, place } from "./comment.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
@@ -44,8 +44,7 @@ function makePane(p) {
   btn.addEventListener("click", () => {
     if (draft()) return followFocus(true);
     focusPane(p.id);
-    act({ act: "set_cursor", pane: p.id, line: +btn.dataset.line });
-    begin(p.id, "comment");
+    begin(p.id, "comment", { at: { line: +btn.dataset.line } });
   });
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
   // The `+` follows the hovered line: a row, a block, or a block's code line, table row or item.
@@ -578,10 +577,7 @@ export function sizeView(id) {
 // go once per animation frame; the capture keeps a drag that leaves the canvas.
 function pointer(el, id) {
   const c = el.querySelector(".view canvas");
-  const at = e => {
-    const r = c.getBoundingClientRect(), { x, y, s } = emuFit(el);
-    return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s, mods: mods(e) };
-  };
+  const at = e => ({ ...pointOf(el, e), mods: mods(e) });
   const mouse = m => send({ act: "browser_mouse", pane: id, ...m });
   const flush = () => {
     cancelAnimationFrame(el.raf);
@@ -605,8 +601,6 @@ function pointer(el, id) {
     mouse({ kind: "down", ...p, button: e.button, buttons: e.buttons, clicks: el.press.clicks });
   });
   c.addEventListener("pointermove", e => {
-    // Where `c` comments.
-    el.at = at(e);
     if (off()) return;
     el.move = { kind: "move", ...at(e), buttons: e.buttons };
     later();
@@ -614,8 +608,7 @@ function pointer(el, id) {
   c.addEventListener("pointerup", e => {
     if (off()) return;
     if (ui.commentMode === id && !el.held) {
-      const { x, y } = at(e);
-      return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
+      return begin(id, "comment", { at: { point: pointOf(el, e) } });
     }
     if (!el.held) return;
     el.held = false;
@@ -624,7 +617,6 @@ function pointer(el, id) {
   });
   // A point off the page ends the page's hover.
   c.addEventListener("pointerleave", () => {
-    el.at = null;
     if (el.held || off()) return;
     el.move = { kind: "move", x: -1, y: -1, buttons: 0 };
     later();

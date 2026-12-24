@@ -1379,8 +1379,21 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         &format!("document.getElementById('p1')?.marks && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
+    let c_on_the_text = |r: &mut Rig| {
+        // The middle of the text: a new pane still eases up a few px.
+        let at = c
+            .eval("(b => [b.x + 30, b.y + 15])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+            .unwrap();
+        c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        c.until(
+            r,
+            "the text under the pointer",
+            "document.getElementById('p1').marks?.hov",
+        );
+        c.press(C);
+    };
 
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Comment", true);
     assert_eq!(
         c.eval("document.querySelector('.draft .fhint').textContent"),
@@ -1399,7 +1412,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         "the narrow layout",
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Comment", false);
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
@@ -1407,13 +1420,13 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(&mut r, "the wide layout", AT_COLS);
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Reply", true);
     c.type_text("Mine");
     c.press(ENTER);
     c.until(&mut r, "the reply", "!layout.draft && !acts.length");
 
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Save", true);
     c.press(ESCAPE);
     c.until(

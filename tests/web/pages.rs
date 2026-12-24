@@ -356,9 +356,11 @@ fn a_comment_on_an_element_quotes_its_tag() -> Result<()> {
     let (_dir, path) = file("page.html", PAGE)?;
     rig.drive(&["open", &path]);
     rig.drive(&["ready"]);
-    // A click on the button reports its tag's line.
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    // `c` over the button sends its tag's line.
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": {"line": 4}}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 4, "{draft}");
     rig.act(

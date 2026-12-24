@@ -29,7 +29,7 @@ fn a_pick_names_the_element() -> Result<()> {
     let pick = |r: &mut Rig, ws: &mut Ws, x: f64, y: f64| {
         r.act(
             ws,
-            json!({"act": "browser_pick", "pane": id, "x": x, "y": y}),
+            json!({"act": "begin_comment", "pane": id, "at": {"point": {"x": x, "y": y}}}),
         )
     };
     let acted = pick(&mut r, &mut ws, 50.0, 25.0);
@@ -82,8 +82,11 @@ fn a_pick_names_the_element() -> Result<()> {
         "{draft}"
     );
     assert_eq!(draft["line"], 5, "{draft}");
+    r.act(&mut ws, json!({"act": "cancel_draft"}));
     let acted = pick(&mut r, &mut ws, 600.0, 500.0);
-    assert_eq!(acted["text"], browser::NO_ELEMENT, "{acted}");
+    assert_eq!(acted["ok"], true, "{acted}");
+    assert_eq!(acted["text"], json!(null), "no element: {acted}");
+    assert_eq!(r.draft()["line"], json!(null));
     Ok(())
 }
 
@@ -109,7 +112,7 @@ fn a_browser_review_quotes_selectors() -> Result<()> {
     });
     r.act(
         &mut ws,
-        json!({"act": "browser_pick", "pane": id, "x": 50.0, "y": 25.0}),
+        json!({"act": "begin_comment", "pane": id, "at": {"point": {"x": 50.0, "y": 25.0}}}),
     );
     let draft = r.draft();
     assert_eq!(draft["anchor"], json!(["#b", "Save draft"]), "{draft}");

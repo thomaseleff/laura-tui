@@ -4,7 +4,7 @@
 import { $, act, draft, layout, pane, root, ui } from "./state.js";
 import { tooSmall } from "./head.js";
 import { focusPane, followFocus, placePlus } from "./panes.js";
-import { onMarks, outlines, paintPage, setCommentMode } from "./comment.js";
+import { onMarks, onPointed, outlines, paintPage, setCommentMode } from "./comment.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
 import { begin, goThread, keepDraft, paintThreads, reveal, units } from "./review.js";
 
@@ -135,7 +135,7 @@ export function postPage(id, again) {
 export function dropPage(el) {
   el.querySelector(":scope > iframe")?.remove();
   el.querySelector(":scope > .marks")?.remove();
-  el.marks = el.pinAt = null;
+  el.marks = null;
 }
 
 // An HTML file's page in a sandboxed frame over the pane's body, and the cursor's thread over it.
@@ -156,7 +156,7 @@ export function onPage(m) {
     if (f.getAttribute("src")?.split("?")[0] === m.page.split("?")[0]) reloaded(m.id);
     f.src = m.page;
     // The new document sends its own.
-    el.marks = null;
+    el.marks = f.at = null;
   }
   f.state = { cursor: m.cursor, threads: m.threads.map(t => t.line), highlight: m.highlight, show: m.show };
   // `d` shows the diff view's rows without this request.
@@ -167,7 +167,7 @@ export function onPage(m) {
   paintPage(m.id, { ...m, line: m.cursor });
 }
 
-// A page's click, link, Esc or marks. Only from a frame Laura made; the page's own
+// A page's click, link, Esc, marks or pointer. Only from a frame Laura made; the page's own
 // script can post these too, which only does what a click on the page could.
 addEventListener("message", e => {
   const f = [...root.querySelectorAll(".pane iframe")].find(f => f.contentWindow === e.source);
@@ -177,16 +177,18 @@ addEventListener("message", e => {
   if (pane(id)?.kind !== "file") return;
   // The comment box follows its element while the user types.
   if (m.laura === "marks") return onMarks(id, m.marks);
+  if (m.laura === "at") return onPointed(f, m);
   if (m.laura === "line" || m.laura === "esc") foldSay();
   if (draft()) return followFocus(true);
   if (m.laura === "line") {
     focusPane(id);
-    if (Number.isInteger(m.line)) act({ act: "set_cursor", pane: id, line: m.line });
+    // Only in comment mode, so a page's script can't open a comment box.
+    const picks = m.pick === true && ui.commentMode === id;
+    if (Number.isInteger(m.line) && !picks) act({ act: "set_cursor", pane: id, line: m.line });
     // A text field or a selection keeps the keystrokes; anything else gives them back to Laura.
     if (!m.editable) root.focus({ preventScroll: true });
     paintHint();
-    // Only in comment mode, so a page's script can't open a comment box.
-    if (m.pick === true && ui.commentMode === id && Number.isInteger(m.line)) begin(id, "comment");
+    if (Number.isInteger(m.line) && picks) begin(id, "comment", { at: { line: m.line } });
   } else if (m.laura === "esc") {
     // The field takes `Esc` first: comment mode stays on until the next `Esc`.
     root.focus({ preventScroll: true });

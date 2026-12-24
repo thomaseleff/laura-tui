@@ -48,9 +48,10 @@ impl Panel {
         self.ask(To::Cursor);
     }
 
-    /// The pane header's highlight chip.
+    /// The pane header's highlight chip, or the agent's highlight in a browser pane.
     pub(crate) fn show_highlight(&mut self) {
         if self.highlight.is_some() {
+            super::cursor::forget_found(self);
             self.ask(To::Highlight);
         }
     }

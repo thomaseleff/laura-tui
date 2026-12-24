@@ -414,7 +414,7 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
     let strings = rig.until(&mut ws, "strings", |f| f.is("strings")).json();
     let group = strings["help"]
         .as_array()
-        .and_then(|gs| gs.iter().find(|g| g[0] == "Comment mode on an HTML page"))
+        .and_then(|gs| gs.iter().find(|g| g[0] == "In comment mode"))
         .expect("a comment mode group");
     assert!(
         group[1]
@@ -483,7 +483,7 @@ fn ctrl_enter_names_its_send_with_and_without_hooks() -> Result<()> {
     assert_eq!(rig.act(&mut ws, note)["ok"], true);
     // The mode's hint for the draft `begin` opens, and the Reply field's hint.
     let hints = |rig: &mut Rig, ws: &mut Ws, begin: &str, stay: bool| {
-        rig.act(ws, json!({"act": begin, "pane": 1}));
+        rig.act(ws, json!({"act": begin, "pane": 1, "at": "cursor"}));
         let kind = if begin == "begin_review" {
             "review"
         } else {
