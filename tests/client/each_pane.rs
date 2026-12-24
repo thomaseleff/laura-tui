@@ -1364,24 +1364,6 @@ fn a_link_to_a_line_shows_the_whole_element_in_a_new_page() -> Result<()> {
     })
 }
 
-/// A page that takes another page's place starts at its top, with the space above its first element.
-#[test]
-fn a_new_page_in_the_pane_keeps_the_space_above_its_element() -> Result<()> {
-    with_html("<p>One</p>", |e| {
-        let other = e.dir.path().join("other.html");
-        std::fs::write(&other, format!("{}\n", route("/tall").2))?;
-        e.page(
-            "the old page",
-            "!!(document.documentElement.dataset.old = 1)",
-        );
-        e.r.drive(&["open", "--panel", "1", &other.to_string_lossy()]);
-        e.loaded();
-        e.r.drive(&["comment", "1", "a thread", "--pane", "1"]);
-        e.stays("the new page", 0, 1);
-        Ok(())
-    })
-}
-
 /// `open --panel --highlight` shows its highlight, also on the page that the pane shows already.
 #[test]
 fn a_page_in_an_open_pane_shows_its_highlight() -> Result<()> {

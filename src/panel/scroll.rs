@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use super::{Panel, PanelLayout, is_page};
+use super::{Panel, PanelLayout};
 
 /// Laura's last request to scroll a pane. A front-end does each `n` once, when the pane is large enough
 /// to show it. An HTML page that loads, or a new view, does the last request again; a browser pane's
@@ -81,12 +81,11 @@ impl Panel {
     }
 
     /// This panel takes the place of `old` (`open --panel`): its request is newer than each of `old`'s,
-    /// and a file starts at its own cursor, not at `old`'s scroll. An HTML page loads, so it starts at its top.
+    /// and a file starts at its own cursor, not at `old`'s scroll.
     pub(crate) fn replaces(&mut self, old: &Panel) {
         self.show.n += old.show.n + 1;
         if self.show.to == To::Nothing && !self.browser {
-            let page = is_page(self) && !self.diff_view;
-            self.show.to = if page { To::Load } else { To::Cursor };
+            self.show.to = To::Cursor;
         }
     }
 
