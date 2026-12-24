@@ -13,14 +13,17 @@ mod common;
 mod rig;
 
 use common::Result;
-use laura::tab::Mode;
+use laura::tab::{Jump, Mode, UserAction};
 use serde_json::{Value, json};
 
 use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
-/// The space between a markdown pane's blocks, and a copy across them (#407).
+/// An HTML page and a browser pane scroll in one way (#418).
+#[path = "client/each_pane.rs"]
+mod each_pane;
+/// The space between a markdown pane's blocks, a copy across them (#407), and a jump to a thread (#418).
 #[path = "client/markdown_blocks.rs"]
 mod markdown_blocks;
 
@@ -628,11 +631,11 @@ fn a_click_in_an_html_page_folds_the_shell_buttons_say() -> Result<()> {
     let page = dir.path().join("page.html");
     std::fs::write(&page, "<p>hi</p>\n")?;
     assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
-    // The page's script posts its cursor's rect once the page loads and Laura's state comes.
+    // The page's script posts its marks once the page loads and Laura's state comes.
     c.until(
         &mut r,
         "the page loaded",
-        "'rect' in (document.querySelector('#p1 iframe') ?? {})",
+        "document.getElementById('p1')?.marks",
     );
     r.drive(&["say", &"A long say about the change. ".repeat(6)]);
     c.until(
@@ -1147,6 +1150,42 @@ fn the_pane_selector_focuses_the_shell() -> Result<()> {
     Ok(())
 }
 
+/// The comment button opens the comment's box on the cursor's line, as `c` does.
+#[test]
+fn the_comment_button_comments_on_the_cursor() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    for name in ["a.txt", "a.md"] {
+        eprintln!("{name}");
+        let mut r = bare()?;
+        r.tab.agent = true;
+        let c = Client::open(&mut r, &path);
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join(name);
+        std::fs::write(&file, "one\n\ntwo\n\nthree\n")?;
+        assert_eq!(r.drive(&["open", &file.to_string_lossy()]), "1");
+        c.until(
+            &mut r,
+            "the file's rows",
+            "document.querySelector('#p1 .rows > [data-row]')",
+        );
+        c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+            .map_err(anyhow::Error::msg)?;
+        c.eval("document.querySelector('#p1 .tool[data-act=comment]').click()")
+            .map_err(anyhow::Error::msg)?;
+        c.until(
+            &mut r,
+            "the comment's box on the cursor's line",
+            "!acts.length && layout.draft?.line === 3 \
+             && document.activeElement?.matches('.draft textarea') \
+             && !document.getElementById('p1').classList.contains('comment-mode')",
+        );
+        assert_eq!(c.errors(), json!([]));
+    }
+    Ok(())
+}
+
 /// #245: Laura ends the draft when the socket drops. The web app begins the draft again on the
 /// new socket and keeps the text in the comment's box.
 #[test]
@@ -1373,11 +1412,24 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(
         &mut r,
         "the page loaded, at the page's size",
-        &format!("'rect' in (document.querySelector('#p1 iframe') ?? {{}}) && {AT_COLS}"),
+        &format!("document.getElementById('p1')?.marks && {AT_COLS}"),
     );
     c.focus(&mut r, 1);
+    let c_on_the_text = |r: &mut Rig| {
+        // The middle of the text: a new pane still eases up a few px.
+        let at = c
+            .eval("(b => [b.x + 30, b.y + 15])(document.querySelector('#p1 iframe').getBoundingClientRect())")
+            .unwrap();
+        c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        c.until(
+            r,
+            "the text under the pointer",
+            "document.getElementById('p1').marks?.hov",
+        );
+        c.press(C);
+    };
 
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Comment", true);
     assert_eq!(
         c.eval("document.querySelector('.draft .fhint').textContent"),
@@ -1396,7 +1448,7 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
         "the narrow layout",
         &format!("layout.panes.some(p => p.id === 2) && {AT_COLS}"),
     );
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Comment", false);
     c.press(ESCAPE);
     c.until(&mut r, "no box", "!layout.draft && !acts.length");
@@ -1404,13 +1456,13 @@ fn the_comment_box_on_a_page_shows_its_hint_in_full() -> Result<()> {
     c.until(&mut r, "the wide layout", AT_COLS);
 
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Reply", true);
     c.type_text("Mine");
     c.press(ENTER);
     c.until(&mut r, "the reply", "!layout.draft && !acts.length");
 
-    c.press(C);
+    c_on_the_text(&mut r);
     box_row_fits(&c, &mut r, ".draft", "Save", true);
     c.press(ESCAPE);
     c.until(
@@ -2800,6 +2852,87 @@ fn editor_beside(
            && terms.get(2)?.cols === p.w - 2 && terms.get(2).cols)(layout.panes.find(p => p.id === 2))",
     );
     Ok((c, cols, [five, dir]))
+}
+
+/// The user flips the editor pane 1 to its `editor` or its `file` view.
+#[track_caller]
+fn flip(c: &Client, r: &mut Rig, view: &str) {
+    c.eval("act({ act: 'toggle_editor_view', pane: 1 })")
+        .unwrap();
+    let on = format!("!acts.length && layout.panes.find(p => p.id === 1).kind === '{view}'");
+    c.until(r, view, &on);
+}
+
+/// #418: a flip of an editor pane to its editor view and back keeps its file's scroll, and shows the line
+/// of a link that came in between.
+#[test]
+fn a_flip_of_the_view_keeps_the_scroll() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    r.tab.editor = Ok(fake_nvim());
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("long.txt");
+    std::fs::write(&file, "a line\n".repeat(400))?;
+    let file = file.to_string_lossy().into_owned();
+    r.drive(&["open", "--edit", &file]);
+    let c = Client::open(&mut r, &path);
+    flip(&c, &mut r, "file");
+    let top = "document.querySelector('#p1 .rows').scrollTop";
+    let scrolled = format!("({top} = 2000, {top} === 2000)");
+    c.until(&mut r, "a scroll", &scrolled);
+    flip(&c, &mut r, "editor");
+    flip(&c, &mut r, "file");
+    // The pane has Laura's rows again when it shows this thread.
+    r.drive(&["comment", "400", "a thread", "--pane", "1"]);
+    let thread = "document.getElementById('p1').threads?.length === 1";
+    c.until(&mut r, "the thread", thread);
+    assert_eq!(c.eval(top), Ok(json!(2000)), "two flips");
+    flip(&c, &mut r, "editor");
+    let link = json!({"act": "open_path", "path": file, "line": 300});
+    c.eval(&format!("act({link})")).unwrap();
+    flip(&c, &mut r, "file");
+    c.until(
+        &mut r,
+        "the link's line",
+        "((l, b) => l.top >= b.top && l.bottom <= b.bottom)(document.querySelector('#p1 .rows [data-row=\"299\"]').getBoundingClientRect(), document.querySelector('#p1 .rows').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #418: a file that takes another's place (`open --panel`) starts at its top, also when its first block
+/// is taller than the pane.
+#[test]
+fn a_file_in_an_open_pane_starts_at_its_top() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let dir = tempfile::tempdir()?;
+    let (long, tall) = (dir.path().join("long.txt"), dir.path().join("tall.md"));
+    std::fs::write(&long, "a line\n".repeat(400))?;
+    std::fs::write(&tall, "word ".repeat(4000) + "\n\nThe end\n")?;
+    r.drive(&["open", &long.to_string_lossy()]);
+    let c = Client::open(&mut r, &path);
+    let top = "document.querySelector('#p1 .rows').scrollTop";
+    c.until(
+        &mut r,
+        "a scroll",
+        &format!("({top} = 2000, {top} === 2000)"),
+    );
+    r.drive(&["open", "--panel", "1", &tall.to_string_lossy()]);
+    c.until(
+        &mut r,
+        "the new file",
+        "(p => p && p.offsetHeight > p.closest('.rows').clientHeight)(document.querySelector('#p1 .rows .md p'))",
+    );
+    assert_eq!(c.eval(top), Ok(json!(0)));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
 }
 
 /// #211: while the user drags a line, an editor pane's xterm keeps Neovim's size, which Laura holds

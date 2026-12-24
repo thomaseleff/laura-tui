@@ -6,6 +6,7 @@ import { $, act, draft, esc, layout, pane, patchModes, ui } from "./state.js";
 import { headClick, ic, tip, TOOLS } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { clearRetryNotice, paintHint, paintStatus } from "./bottom.js";
+import { jump, setCommentMode } from "./comment.js";
 import { frameOf } from "./pages.js";
 import { strings } from "./main.js";
 
@@ -94,16 +95,17 @@ export function keepDraft(fn) {
 }
 
 // Each thread as a card below its line, after the last unit at or above the line, and the draft
-// in its line's thread, or below its line. A page shows the cursor's thread below its element (`place`), unless the thread is
-// collapsed or comment mode just ended on it (`el.shut`), so the card doesn't cover the page. A page shows no thread whose
-// element the page lost: that thread and its draft are in the thread list (`paintPop`). The diff view shows each
-// thread below its line's own row, after the line's removed (`-`) rows, which carry the same `data-line`.
+// in its line's thread, or below its line. A page shows the cursor's thread below its element (`place`),
+// unless the thread is collapsed, so the card doesn't cover the page. A page shows no thread whose
+// element the page lost: that thread and its draft are in the thread list (`paintPop`). The diff view
+// shows each thread below its line's own row, after the line's removed (`-`) rows, which carry the same
+// `data-line`.
 export function paintThreads(id) {
   const el = $("p" + id), rows = el?.querySelector(".rows"), p = pane(id);
   if (!rows || !p) return;
   const f = frameOf(id), all = el.threads ?? [];
   const d = draft()?.pane === id && draft().kind === "comment" ? draft() : null;
-  const ts = f ? all.filter(t => t.line === el.line && t.line !== el.shut && !t.collapsed && !t.lost) : all;
+  const ts = f ? all.filter(t => t.line === el.line && !t.collapsed && !t.lost) : all;
   const us = [...units(rows)];
   // The cards start at the text column, past the gutter.
   const g = us[0]?.querySelector(".g");
@@ -265,28 +267,20 @@ function popClick(id, e) {
     ui.listOpen = null;
     paintPop(id);
     focusPane(id);
-    // The cursor may already be on the thread's line and send no frame, so the reply scrolls too.
-    const line = +b.dataset.th;
-    el.goTh = { th: b.dataset.th, block: "center" };
-    // Comment mode hid the card of the cursor's thread (`el.shut`): the click shows it again.
-    if (el.shut === line) (el.shut = null), paintThreads(id);
-    // A collapsed thread expands, as a click on its pin or its card does.
-    const a = el.threads?.find(t => t.line === line)?.collapsed ? "toggle_thread" : "set_cursor";
-    return act({ act: a, pane: id, line }, () => goThread(id));
+    return act(jump(id, { line: +b.dataset.th }));
   }
   if (b?.dataset.act === "cancel") closeDraft();
   else if (b?.dataset.act === "save") confirmDraft();
 }
 
-// After a click in the thread list or a new comment, the pane scrolls the card of the thread into
-// view. The pane keeps the request until the card shows, because the thread of a new comment can
-// arrive after the reply.
+// After a new comment, the pane scrolls the card of its thread into view. The pane keeps the line until
+// the card shows, because the thread can arrive after the reply.
 export function goThread(id) {
-  const el = $("p" + id), go = el?.goTh;
-  const card = go && el.querySelector(`.card[data-th="${go.th}"]`);
+  const el = $("p" + id);
+  const card = el?.goTh && el.querySelector(`.card[data-th="${el.goTh}"]`);
   if (!card) return;
   el.goTh = null;
-  reveal(card, go.block);
+  reveal(card, "nearest");
 }
 
 // Below the workspace's minimum size the window scrolls (style.css); a pane's scroll leaves it
@@ -322,15 +316,16 @@ export function cardClick(id, e) {
   focusPane(id);
   if (b.dataset.act === "delete") return act({ act: "comment", pane: id, line: +c.dataset.th, text: "" });
   if (b.dataset.act !== "reply") return act({ act: "toggle_thread", pane: id, line: +c.dataset.th });
-  act({ act: "set_cursor", pane: id, line: +c.dataset.th });
-  begin(id, "comment");
+  begin(id, "comment", { at: { line: +c.dataset.th } });
 }
 
-// `msg`: the act that starts the draft, when not `begin_comment` or `begin_review`, such as a
-// browser pane's `browser_pick`. Laura opens the draft, and its layout frame shows it (`followDraft`).
-export function begin(id, kind, msg) {
-  act(msg ?? { act: kind === "comment" ? "begin_comment" : "begin_review", pane: id }, r => {
+// `place`: a comment's `found` and `at` (`UserAction::BeginComment`). Laura opens the draft, and its
+// layout frame shows it (`followDraft`). When Laura finds no place to comment on, comment mode turns
+// on, unless the user went on with another keystroke or click.
+export function begin(id, kind, place) {
+  act({ act: kind === "comment" ? "begin_comment" : "begin_review", pane: id, ...place }, r => {
     if (!r.ok) return;
+    if (kind === "comment" && r.text === null) return acts.length || setCommentMode(id);
     ui.listOpen = null;
     ui.box = { text: r.text ?? "", busy: false, failed: false };
   });
@@ -364,7 +359,7 @@ export function confirmDraft(now = false) {
     r => {
       if (r.ok) {
         // The saved card is taller than the draft, so the saved card can overflow the bottom edge of the pane.
-        if (a.act === "comment") $("p" + d.pane).goTh = { th: d.line, block: "nearest" };
+        if (a.act === "comment") $("p" + d.pane).goTh = d.line;
         endDraft(d.pane);
         return goThread(d.pane);
       }

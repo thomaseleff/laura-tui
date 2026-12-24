@@ -5,10 +5,11 @@
 import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
-import { drawFrame, emuFit, paintMarks } from "./browser-pane.js";
+import { drawFrame, pointOf } from "./browser-pane.js";
+import { paintMarks, place, setCommentMode } from "./comment.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
-import { frameOf, place, toHighlight } from "./pages.js";
+import { dropPage, frameOf, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
@@ -43,8 +44,7 @@ function makePane(p) {
   btn.addEventListener("click", () => {
     if (draft()) return followFocus(true);
     focusPane(p.id);
-    act({ act: "set_cursor", pane: p.id, line: +btn.dataset.line });
-    begin(p.id, "comment");
+    begin(p.id, "comment", { at: { line: +btn.dataset.line } });
   });
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
   // The `+` follows the hovered line: a row, a block, or a block's code line, table row or item.
@@ -69,11 +69,11 @@ function makePane(p) {
   new ResizeObserver(() => sizeView(p.id)).observe(el.querySelector(".view"));
   // The line's box changes with the pane and when the line shows; `data-clip` changes only the
   // font, so this doesn't loop. A terminal that shows again takes the focus that it could not take
-  // while it was hidden, and rows that show again scroll to the highlight they missed.
+  // while it was hidden, and a pane that shows again does the request to scroll that it missed.
   new ResizeObserver(() => {
     fitNarrow(el);
     if (layout?.focus === p.id) followFocus(true);
-    if (el.hlLater && !tooSmall(el)) toHighlight(p.id, el.hlLater.jump);
+    show(p.id);
   }).observe(el.querySelector(".narrow"));
   if (p.id === 0) grip(el), historyList(el);
   pointer(el, p.id);
@@ -409,13 +409,13 @@ export function onLayout(m) {
       width: `calc(var(--cw) * ${p.w})`, height: `calc(var(--ch) * ${p.h})`,
     });
     el.style.setProperty("--w", p.w);
-    // A browser pane that turned into a file pane drops the page's state.
+    // Another kind of page: the old one goes, with its state.
+    if (p.kind === "browser" !== el.classList.contains("browser")) dropPage(el);
     if (p.kind !== "browser" && el.classList.contains("browser")) {
-      el.emulated = el.dialog = el.marks = null;
+      el.emulated = el.dialog = null;
       el.typing = el.acting = false;
       el.querySelector(".view").classList.remove("emu");
       el.querySelector(".dlgwrap")?.remove();
-      el.querySelector(".marks")?.remove();
     }
     el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
       + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
@@ -423,6 +423,7 @@ export function onLayout(m) {
     paintHead(el, p);
     // The focus, the diff view and a freeze change how threads show.
     paintThreads(p.id);
+    paintMarks(p.id);
     sizeView(p.id);
   }
   // Laura holds an editor's size during a drag (`Tab::tick`), so its xterm waits for the release.
@@ -430,11 +431,12 @@ export function onLayout(m) {
   for (const el of root.querySelectorAll(":scope > .pane")) {
     if (seen.has(el.id)) continue;
     const id = +el.id.slice(1);
-    if (id === ui.commentMode) ui.commentMode = null;
     terms.get(id)?.dispose();
     terms.delete(id);
     el.remove();
   }
+  // The pane closed, or shows its diff view or editor view, or no agent takes a comment.
+  if (ui.commentMode !== null && !pane(ui.commentMode)?.takes_comment) setCommentMode(null);
   followFocus();
   paintHint();
   paintStatus();
@@ -576,10 +578,7 @@ export function sizeView(id) {
 // go once per animation frame; the capture keeps a drag that leaves the canvas.
 function pointer(el, id) {
   const c = el.querySelector(".view canvas");
-  const at = e => {
-    const r = c.getBoundingClientRect(), { x, y, s } = emuFit(el);
-    return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s, mods: mods(e) };
-  };
+  const at = e => ({ ...pointOf(el, e), mods: mods(e) });
   const mouse = m => send({ act: "browser_mouse", pane: id, ...m });
   const flush = () => {
     cancelAnimationFrame(el.raf);
@@ -603,8 +602,6 @@ function pointer(el, id) {
     mouse({ kind: "down", ...p, button: e.button, buttons: e.buttons, clicks: el.press.clicks });
   });
   c.addEventListener("pointermove", e => {
-    // Where `c` comments.
-    el.at = at(e);
     if (off()) return;
     el.move = { kind: "move", ...at(e), buttons: e.buttons };
     later();
@@ -612,8 +609,7 @@ function pointer(el, id) {
   c.addEventListener("pointerup", e => {
     if (off()) return;
     if (ui.commentMode === id && !el.held) {
-      const { x, y } = at(e);
-      return begin(id, "comment", { act: "browser_pick", pane: id, x, y });
+      return begin(id, "comment", { at: { point: pointOf(el, e) } });
     }
     if (!el.held) return;
     el.held = false;
@@ -622,7 +618,6 @@ function pointer(el, id) {
   });
   // A point off the page ends the page's hover.
   c.addEventListener("pointerleave", () => {
-    el.at = null;
     if (el.held || off()) return;
     el.move = { kind: "move", x: -1, y: -1, buttons: 0 };
     later();

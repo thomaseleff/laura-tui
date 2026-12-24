@@ -29,7 +29,7 @@ fn a_pick_names_the_element() -> Result<()> {
     let pick = |r: &mut Rig, ws: &mut Ws, x: f64, y: f64| {
         r.act(
             ws,
-            json!({"act": "browser_pick", "pane": id, "x": x, "y": y}),
+            json!({"act": "begin_comment", "pane": id, "at": {"point": {"x": x, "y": y}}}),
         )
     };
     let acted = pick(&mut r, &mut ws, 50.0, 25.0);
@@ -82,8 +82,11 @@ fn a_pick_names_the_element() -> Result<()> {
         "{draft}"
     );
     assert_eq!(draft["line"], 5, "{draft}");
+    r.act(&mut ws, json!({"act": "cancel_draft"}));
     let acted = pick(&mut r, &mut ws, 600.0, 500.0);
-    assert_eq!(acted["text"], browser::NO_ELEMENT, "{acted}");
+    assert_eq!(acted["ok"], true, "{acted}");
+    assert_eq!(acted["text"], json!(null), "no element: {acted}");
+    assert_eq!(r.draft()["line"], json!(null));
     Ok(())
 }
 
@@ -109,7 +112,7 @@ fn a_browser_review_quotes_selectors() -> Result<()> {
     });
     r.act(
         &mut ws,
-        json!({"act": "browser_pick", "pane": id, "x": 50.0, "y": 25.0}),
+        json!({"act": "begin_comment", "pane": id, "at": {"point": {"x": 50.0, "y": 25.0}}}),
     );
     let draft = r.draft();
     assert_eq!(draft["anchor"], json!(["#b", "Save draft"]), "{draft}");
@@ -210,8 +213,9 @@ fn n_skips_a_lost_thread() -> Result<()> {
         });
     };
     let jump = |r: &mut Rig, ws: &mut Ws, from: u32, next: bool| {
+        let to = if next { "next" } else { "previous" };
         r.act(ws, json!({"act": "set_cursor", "pane": id, "line": from}));
-        r.act(ws, json!({"act": "jump_thread", "pane": id, "next": next}));
+        r.act(ws, json!({"act": "jump_thread", "pane": id, "to": to}));
         r.tab.panels[&id].cursor_line()
     };
     lost(&mut r, &mut ws, "three threads", [false; 3]);
@@ -709,53 +713,6 @@ fn a_selector_must_match() -> Result<()> {
 }
 
 #[test]
-fn comment_mode_ends_with_its_view() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let (id, _) = load(&mut r, &mut ws, "/type");
-    send(
-        &mut ws,
-        json!({"act": "browser_comment_mode", "pane": id, "on": true}),
-    );
-    r.idle(&mut ws, 5);
-    // The web app reloads: the new view starts with comment mode off, so the page gets the click.
-    let mut ws2 = r.connect();
-    r.until(&mut ws2, "layout", |f| f.is("layout"));
-    r.idle(&mut ws2, 5);
-    click(&mut ws2, id, 50.0, 25.0);
-    type_key(&mut ws2, id, 'a');
-    state_until(&mut r, &mut ws2, "the typed title", id, |v| {
-        v["title"] == "a"
-    });
-    Ok(())
-}
-
-#[test]
-fn comment_mode_turns_off() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let (mut r, mut ws) = rig(path)?;
-    let (id, _) = load(&mut r, &mut ws, "/type");
-    // `Esc` in the web app sends comment mode off, as **Done** does.
-    for on in [true, false] {
-        send(
-            &mut ws,
-            json!({"act": "browser_comment_mode", "pane": id, "on": on}),
-        );
-        // The act has no reply and arrives through the view's reader thread: pump until it applies.
-        let start = Instant::now();
-        while r.tab.browsers[&id].comment != on {
-            assert!(start.elapsed() < common::DEADLINE, "comment mode {on}");
-            r.idle(&mut ws, 1);
-        }
-    }
-    Ok(())
-}
-
-#[test]
 fn a_new_view_gets_the_cards_place() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
@@ -767,16 +724,21 @@ fn a_new_view_gets_the_cards_place() -> Result<()> {
     // browser.js sends the box on a later frame, and `comment_at` can read past it: wait for Laura
     // to hold it. A new view takes over, so the first view is read no more after the connect.
     let start = Instant::now();
-    while r.tab.browsers.get(&id).is_none_or(|p| p.rect().is_null()) {
+    while r
+        .tab
+        .browsers
+        .get(&id)
+        .is_none_or(|p| p.marks()["th"][0].is_null())
+    {
         assert!(
             start.elapsed() < common::DEADLINE,
             "timed out: the card's place"
         );
         r.idle(&mut ws, 1);
     }
-    let rect = r.tab.browsers[&id].rect().clone();
+    let marks = r.tab.browsers[&id].marks().clone();
     let mut ws2 = r.connect();
-    assert_eq!(event(&mut r, &mut ws2, "rect", id)["rect"], rect);
+    assert_eq!(event(&mut r, &mut ws2, "marks", id)["marks"], marks);
     Ok(())
 }
 

@@ -58,7 +58,7 @@ if (window === top) {
   // A hash-routed app's route, such as `#/settings`, is a page of its own.
   const here = () => /^#!?\//.test(location.hash) ? location.href : location.href.split("#")[0];
   const vv = visualViewport;
-  let state = null, apply = null, lastCursor, lastHl, lastLost = null, timer = 0, rect;
+  let state = null, apply = null, lastLost = null, timer = 0;
   // The lines of the threads whose element this document has shown.
   const seen = new Set();
   // Draws the threads on this page; returns the lines of those whose element is not on the page.
@@ -69,17 +69,14 @@ if (window === top) {
       if (t.url !== here()) continue;
       const el = real(find(t));
       if (el) {
-        threads.push([el, t]);
+        threads.push([el, t.line]);
         seen.add(t.line);
       } else lost.push(t.line);
     }
     const c = state.cursor?.url === here() ? real(find(state.cursor)) : null;
     const hl = state.highlight?.url === here() ? real(find(state.highlight)) : null;
-    apply({ threads, cur: state.focus ? c : null, anchor: c, hl, comment: state.comment });
-    if (state.cursor?.line !== lastCursor) c?.scrollIntoView({ block: "nearest" });
-    if (state.highlight?.line !== lastHl) hl?.scrollIntoView({ block: "center" });
-    lastCursor = state.cursor?.line;
-    lastHl = state.highlight?.line;
+    apply({ threads, cur: c, hl });
+    lauraShow(state.show.to === "highlight" ? hl : c, state.show, draw);
     return lost;
   };
   // 500 ms after the page stops changing, once it has loaded: a hot update or a script's render
@@ -130,68 +127,17 @@ if (window === top) {
       try { el = real(document.querySelector(sel)); } catch { return { error: "invalid" }; }
       return el && name(el, sel);
     },
-    // The pane header's highlight chip.
-    reveal() {
-      const hl = state?.highlight?.url === here() && real(find(state.highlight));
-      hl && hl.scrollIntoView({ block: "center" });
-    },
-  };
-  // What Laura shows on the page, as boxes `[top, left, bottom, right]` in the frame's px. The web
-  // app draws the outlines, tags and pins over the canvas, so the agent's screenshots and snapshots
-  // show none of them. `rect` is the cursor's element's box, which the cursor's thread floats beside.
-  // shortcut: the boxes reach the web app beside the frames, not in them, and can trail the page by
-  // a frame while it scrolls; place them by the frame's timestamp if users see them lag.
-  const reporter = () => {
-    let s = null, hov = null, raf = 0, sent = "";
-    const box = el => {
-      if (!el?.getClientRects().length) return null;
-      const r = el.getBoundingClientRect(), [l, t] = toFrame(r.left, r.top), [rt, b] = toFrame(r.right, r.bottom);
-      return [t, l, b, rt];
-    };
-    const sync = () => raf ||= requestAnimationFrame(() => {
-      raf = 0;
-      if (!s) return;
-      const a = box(s.anchor);
-      if (String(a) !== rect) reply({ rect: a });
-      rect = String(a);
-      // The hovered element's tag, and the cursor's element's tag when no hover covers it.
-      const tag = el => cut(selectorOf(el), 40);
-      const cur = box(s.cur), h = box(hov);
-      const m = {
-        th: s.threads.flatMap(([el, t]) => (b => (b ? [[t.line, ...b]] : []))(box(el))),
-        hl: box(s.hl),
-        cur: cur && [cur, s.comment || s.cur === hov ? null : tag(s.cur)],
-        hov: h && [h, tag(hov)],
-      };
-      const k = JSON.stringify(m);
-      if (k !== sent) reply({ marks: m });
-      sent = k;
-    });
-    // In comment mode, the web app sends the pointer's moves and no press; a hover outlines the
-    // element under the pointer.
-    const hover = el => ((hov = el), sync());
-    addEventListener("mouseover", e => s?.comment && hover(real(e.target?.closest?.("body *") ?? null)), true);
-    addEventListener("mouseout", e => s?.comment && !e.relatedTarget && hover(null), true);
-    addEventListener("scroll", sync, true);
-    addEventListener("resize", sync);
-    // The page moves its elements without a scroll: a script's DOM change, an image that loads, a
-    // transition that ends.
-    new MutationObserver(sync).observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
-    for (const type of ["load", "transitionend", "animationend"]) addEventListener(type, sync, true);
-    // Laura drops the marks when the top frame navigates; a page back from the back/forward cache
-    // sends its own again.
-    addEventListener("pageshow", e => e.persisted && ((sent = rect = ""), sync()));
-    return state => {
-      s = state;
-      if (!s.comment) hov = null;
-      sync();
-    };
   };
   // The script runs before the page has a `body`. A document with no `body` (an SVG file) gets no
   // threads.
   const start = () => {
     if (!document.body) return;
-    apply = reporter();
+    apply = lauraMarks({
+      send: marks => reply({ marks }),
+      at: toFrame,
+      pick: t => real(t?.closest?.("body *") ?? null),
+      name: el => cut(selectorOf(el), 40),
+    });
     new MutationObserver(check)
       .observe(document.body, { subtree: true, childList: true, attributes: true, characterData: true });
     addEventListener("load", check);

@@ -219,7 +219,7 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 | Keystroke | Button | What Laura does |
 |---|---|---|
 | `↑` `↓` | — | Moves the cursor. |
-| `n` `N` | — | Moves the cursor to the next or previous thread. |
+| `n` `N` | — | Moves the cursor to the next or previous thread, and scrolls to that thread. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
 | `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
@@ -252,7 +252,7 @@ In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for 
 - Laura shows each thread below its line, also in the diff view. Click **Reply…** to add a comment. On a thread that ends with your comment, click **Edit…** or **Delete**.
 - Laura shows a collapsed thread as one row below its line, with the line number, the authors of the comments and the number of comments. Click the row to expand the thread.
 - On an HTML page or in a browser pane, Laura hides a collapsed thread.
-- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it.
+- Click the thread count in the pane header to list the pane's threads, then click a thread to move the cursor to it and scroll it into view.
 - While you type a comment or a review body, Laura holds the agent's commands until you press `Enter` or `Esc`, close the browser tab, or open the workspace in another tab.
 - When a submit fails, Laura keeps the threads and the review body. Click **Retry submit** or press `Enter` to try again.
 
@@ -345,9 +345,10 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 
 - Laura loads the page's stylesheets, scripts, images and fonts by relative path from the page's folder or below it, outside hidden folders. Laura doesn't load a path that starts with `/`, such as `/style.css`.
 - The page can't show `alert()` dialogs or keep data in browser storage or cookies.
-- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to move the cursor to the thread.
+- Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to open the thread, and click the pin again to collapse the thread.
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
+- Press `c` to comment on the element under the pointer. Right after `n`, `N` or a click in the thread list, `c` answers that thread until you move the pointer. When the pointer is on no element, `c` turns on comment mode.
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.
 - To comment with a click, see [Comment on an HTML page](workspace.md#comment-on-an-html-page).
 
@@ -359,7 +360,7 @@ A [browser pane](workspace.md#show-a-web-app-in-a-browser-pane) shows a page fro
 |---|---|---|
 | `Alt+←` `Alt+→` | Back, Forward | Goes to the previous or next page. |
 | `↑` `↓` `PageUp` `PageDown` `Space` | — | Scrolls the page. |
-| `c` | Comment mode | Comments on the element under the pointer. When the pointer is not on the page, turns on comment mode. |
+| `c` | Comment mode | Comments as on an [HTML page](#html-files). |
 | `n` `N`, `r`, `Shift+S`, `h`, `x` | — | Work as in a file pane. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and the highlight, and reloads the page. Starts Laura's browser again when it stopped. |
 | `Esc` | — | Gives the keystrokes back to Laura, or else moves the focus to the shell. |

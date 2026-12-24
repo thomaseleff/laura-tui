@@ -116,7 +116,7 @@ const GAP: &str = r#"<span class="g"> "#;
 
 /// One layout row. `data-line` is the 1-based source line the browser sends back; `data-row` the
 /// rendered line, which copy joins on. The gutter, after [`GAP`], can't be selected. `hl` marks a highlighted row,
-/// which the browser scrolls to on `recenter`; `cur` marks the cursor's row.
+/// which the browser scrolls to on a request (`Show`); `cur` marks the cursor's row.
 pub(super) fn row_html(panel: &Panel, row: &PanelRow, line: &Line) -> String {
     let highlighted = !row.comment
         && panel

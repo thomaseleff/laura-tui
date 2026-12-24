@@ -190,15 +190,26 @@ pub enum UserAction {
     },
     JumpThread {
         pane: PaneId,
-        next: bool,
+        to: Jump,
     },
     ClearHighlight {
         pane: PaneId,
     },
-    /// `c` on the cursor's line opens the comment's draft; `Ok(Some(seed))`: the user's own
-    /// comment to edit, else empty.
+    /// The pane header's highlight chip: scroll to the highlight.
+    ShowHighlight {
+        pane: PaneId,
+    },
+    /// `c`, a click in comment mode, **+**, **Reply…**, or a draft that a new connection opens again:
+    /// `Ok(Some(seed))` opens the comment's draft with the user's own comment to edit, else empty.
+    /// `Ok(None)`: there is no place to comment on.
     BeginComment {
         pane: PaneId,
+        /// The pointer has not moved since the user's last `JumpThread`, so the thread that the jump
+        /// found comes before `at`.
+        #[serde(default)]
+        found: bool,
+        #[serde(default)]
+        at: Option<At>,
     },
     /// `Shift+S`: `Ok` opens the review body's draft.
     BeginReview {
@@ -371,21 +382,28 @@ pub enum UserAction {
         pane: PaneId,
         url: String,
     },
-    /// Start a comment on the element at the point, in CSS px from the canvas's top left.
-    BrowserPick {
-        pane: PaneId,
-        x: f64,
-        y: f64,
-    },
-    /// Comment mode on a browser pane: a hover outlines the element under the pointer.
-    BrowserCommentMode {
-        pane: PaneId,
-        on: bool,
-    },
-    /// The pane header's highlight chip: scroll the highlight's element into view.
-    BrowserReveal {
-        pane: PaneId,
-    },
+}
+
+/// The thread that a jump goes to: `n`, `N`, or the row of the thread on the 1-based line in the thread
+/// list, which also expands the thread.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Jump {
+    Next,
+    Previous,
+    Line(u32),
+}
+
+/// Where a comment goes.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum At {
+    /// The cursor's line: the TUI's `c`, and `c` on a file's rows in the web app.
+    Cursor,
+    /// A 1-based line, or a browser pane's row.
+    Line(u32),
+    /// The element at a point of a browser pane's page, in CSS px.
+    Point { x: f64, y: f64 },
 }
 
 /// The docked shell's share of the workspace's width, in %.

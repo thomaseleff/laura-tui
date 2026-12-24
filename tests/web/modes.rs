@@ -149,7 +149,10 @@ fn a_comment_ends_its_draft_and_the_wait_of_the_agent() -> Result<()> {
     let mut ws = rig.connect();
     let _dir = file_focused(&mut rig, &mut ws)?;
     rig.drive(&["ready"]);
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let layout = modes(&mut rig, &mut ws, json!(["draft"]), 1);
     assert_eq!(
         layout["draft"],
@@ -182,7 +185,10 @@ fn esc_cancels_the_draft() -> Result<()> {
     let mut ws = rig.connect();
     let _dir = file_focused(&mut rig, &mut ws)?;
     rig.drive(&["ready"]);
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     modes(&mut rig, &mut ws, json!(["draft"]), 1);
     rig.act(&mut ws, json!({"act": "cancel_draft"}));
     modes(&mut rig, &mut ws, json!([]), 1);
@@ -196,7 +202,10 @@ fn a_new_view_ends_the_modes() -> Result<()> {
     let mut first = rig.connect();
     let _dir = file_focused(&mut rig, &mut first)?;
     rig.drive(&["ready"]);
-    rig.act(&mut first, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut first,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     rig.act(&mut first, json!({"act": "lock"}));
     rig.act(&mut first, json!({"act": "overlay", "overlay": "help"}));
     modes(&mut rig, &mut first, json!(["help", "locked", "draft"]), 1);

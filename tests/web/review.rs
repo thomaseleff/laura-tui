@@ -163,7 +163,7 @@ fn a_thread_list_click_expands_a_collapsed_thread() -> Result<()> {
 }
 
 #[test]
-fn an_unfocused_page_keeps_its_cursor_line() -> Result<()> {
+fn a_page_outlines_a_cursor_with_a_thread() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file(
@@ -174,10 +174,12 @@ fn an_unfocused_page_keeps_its_cursor_line() -> Result<()> {
     rig.drive(&["ready"]);
     rig.drive(&["comment", "--pane", "1", "4", "agent note"]);
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    // The browser shows the cursor's thread below the page; the frame's band follows the focus.
     page_frame(&mut rig, &mut ws, 1, |v| {
-        v["cursor"].is_null() && v["line"] == 4
+        v["cursor"] == 4 && v["outlined"] == true
+    });
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
+    page_frame(&mut rig, &mut ws, 1, |v| {
+        v["cursor"] == 3 && v["outlined"] == false
     });
     Ok(())
 }
@@ -221,7 +223,7 @@ fn comment_and_submit_from_the_browser() -> Result<()> {
         &mut ws,
         json!({"act": "move_cursor", "pane": 1, "delta": 1}),
     );
-    let begin = json!({"act": "begin_comment", "pane": 1});
+    let begin = json!({"act": "begin_comment", "pane": 1, "at": "cursor"});
     let acted = rig.act(&mut ws, begin.clone());
     assert_eq!(acted["ok"], true, "{acted}");
     assert_eq!(acted["text"], "", "{acted}");
@@ -286,7 +288,10 @@ fn submit_thread_submits_one_thread_at_once() -> Result<()> {
     rig.drive(&["comment", "--pane", "1", "2", "agent note"]);
     rig.drive(&["comment", "--pane", "1", "4", "other note"]);
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 2}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let empty = json!({"act": "submit_thread", "pane": 1, "line": 2, "text": " "});
     let acted = rig.act(&mut ws, empty);
     assert_eq!(acted["text"], NO_THREADS, "{acted}");
@@ -408,7 +413,10 @@ fn a_draft_holds_the_agent() -> Result<()> {
     let (_dir_b, b) = file("b.rs", &five_lines())?;
     rig.drive(&["open", &a]);
     rig.drive(&["ready"]);
-    let acted = rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    let acted = rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     assert_eq!(acted["ok"], true, "{acted}");
     // A failed begin, here a review with no comments yet, keeps the open draft's hold.
     let acted = rig.act(&mut ws, json!({"act": "begin_review", "pane": 1}));
@@ -436,7 +444,7 @@ fn a_takeover_or_a_closed_view_ends_the_draft() -> Result<()> {
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
     rig.drive(&["ready"]);
-    let begin = json!({"act": "begin_comment", "pane": 1});
+    let begin = json!({"act": "begin_comment", "pane": 1, "at": "cursor"});
     assert_eq!(rig.act(&mut first, begin.clone())["ok"], true);
     assert!(rig.tab.held());
     let highlight = rig.start(&["highlight", "--pane", "1", "2"]);

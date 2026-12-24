@@ -1,11 +1,13 @@
 //! A file's review state: an opened file rendered beside the PTY, its cursor, comments, and live reload.
 //! Its children read the file: [`render`] styles it, and [`gitdiff`] diffs it against git HEAD.
-//! [`cursor`] moves the web app's cursor by block. [`card`] draws a thread's card rows.
+//! [`cursor`] moves the web app's cursor by block, and [`scroll`] holds Laura's requests to scroll and
+//! the TUI's view. [`card`] draws a thread's card rows.
 
 mod card;
 pub(crate) mod cursor;
 pub mod gitdiff;
 pub mod render;
+mod scroll;
 
 use std::cell::Cell;
 use std::ops::{Range, RangeInclusive};
@@ -20,6 +22,7 @@ use crate::browser::page_of;
 use crate::gitdiff::{ChangeKind, DiffOutcome};
 use crate::protocol::PaneId;
 use crate::render::{Block, CODE_BG, RULE_SENTINEL, Rendered, plain, render};
+use scroll::{Show, To};
 
 /// The gutter's cells between the line number and the text: the space after the number
 /// (`view::panel_lines`).
@@ -65,10 +68,10 @@ pub struct Panel {
     /// view only moves at its edges, and a card added or collapsed above it doesn't shift the lines
     /// on screen (#69). `Cell` because render holds `&Panel`; a panel never crosses threads.
     scroll: Cell<(usize, usize)>,
-    /// Set by `set_highlight` (`Some(true)`) and `jump_to_line` (`Some(false)`); the next
-    /// `scroll_offset` centers the highlight (or the jumped-to line, if it's off screen) and clears it.
-    /// The web app takes it too: rows as a frame's `recenter`, an HTML page as `page`'s `jump`.
-    recenter: Cell<Option<bool>>,
+    /// The last request to scroll the view, which the web app gets in each frame.
+    show: Show,
+    /// The number of the last request that the TUI did.
+    shown: Cell<u64>,
     /// Review threads, keyed by rendered-line index (1:1 with `styled`); cleared on submit (#45).
     pub threads: Vec<Thread>,
     /// Autoscroll: pin the cursor to the last line on every reload (tail/`--follow`).
@@ -154,6 +157,8 @@ pub struct Thread {
     pub root: Note,
     /// Newest last, one level deep.
     pub replies: Vec<Note>,
+    /// The user's last jump went to this thread (`cursor::on_found_thread`).
+    found: bool,
 }
 
 impl Thread {
@@ -163,6 +168,7 @@ impl Thread {
             collapsed: false,
             root,
             replies: vec![],
+            found: false,
         }
     }
 
@@ -227,7 +233,8 @@ impl Panel {
             cursor: 0,
             highlight: None,
             scroll: Cell::default(),
-            recenter: Cell::default(),
+            show: Show::default(),
+            shown: Cell::default(),
             threads: vec![],
             follow: false,
             tail: false,
@@ -312,41 +319,23 @@ impl Panel {
         gone
     }
 
-    /// A browser pane's threads, cursor and highlight, for browser.js to draw. The cursor shows only on a
-    /// thread, or while the user writes a comment in this pane (`focus` and `hold`).
-    pub fn scene(&self, focus: bool, hold: bool) -> Value {
+    /// Whether the web app outlines the cursor's line while the pane has the focus: the line has a
+    /// thread, or the user writes a comment on it (`commenting`).
+    pub(crate) fn outlined(&self, commenting: bool) -> bool {
+        commenting || self.cursor_thread().is_some()
+    }
+
+    /// A browser pane's threads, cursor and highlight, for browser.js to find on the page, and the
+    /// last request to scroll.
+    pub fn scene(&self) -> Value {
         let at = |line: usize| {
             let a = self.anchors.get(line)?;
             Some(json!({"line": line + 1, "selector": a.selector, "quote": a.quote, "url": a.url}))
         };
-        let threads: Vec<Value> = self
-            .threads
-            .iter()
-            .filter_map(|t| {
-                let mut v = at(t.line)?;
-                // Each author once, as the web app's pins: an initial, and whether it's an agent.
-                let mut who: Vec<(String, bool)> = vec![];
-                for n in t.notes() {
-                    let w = match &n.author {
-                        Author::User => ("Y".to_string(), false),
-                        Author::Agent(a) if a == "agent" => ("A".to_string(), true),
-                        Author::Agent(a) => {
-                            (a.chars().take(1).collect::<String>().to_uppercase(), true)
-                        }
-                    };
-                    if !who.contains(&w) {
-                        who.push(w);
-                    }
-                }
-                v["n"] = t.notes().count().into();
-                v["who"] = json!(who);
-                Some(v)
-            })
-            .collect();
-        let shown = self.cursor_thread().is_some() || focus && hold;
-        let cursor = at(self.cursor).filter(|_| shown);
+        let threads: Vec<Value> = self.threads.iter().filter_map(|t| at(t.line)).collect();
         let highlight = self.highlight.and_then(|(row, _)| at(row));
-        json!({"focus": focus, "cursor": cursor, "threads": threads, "highlight": highlight})
+        json!({"cursor": at(self.cursor), "threads": threads,
+               "highlight": highlight, "show": self.page_show()})
     }
 
     /// Recompute per-source-line git-diff markers vs HEAD, in source-line space (what `line_changes`
@@ -398,18 +387,23 @@ impl Panel {
     pub fn set_follow(&mut self, on: bool) {
         self.follow = on;
         if on {
-            self.cursor = self.line_count() - 1;
+            self.show_last_line();
         }
     }
 
-    /// Highlight the rows covering source lines `start..=end` (1-based); the next frame centers them once.
+    fn show_last_line(&mut self) {
+        self.set_cursor(self.line_count() - 1);
+        self.show_cursor();
+    }
+
+    /// Highlight the rows covering source lines `start..=end` (1-based); the view centers them once.
     /// An error leaves the highlight and the cursor as they were.
     pub fn set_highlight(&mut self, start: u32, end: u32) -> Result<(), Error> {
         let (lo, hi) = self.highlight_rows(start, end)?;
         self.highlight = Some((lo, hi));
         // Cursor on `lo` so `c` right after a highlight comments on its first line.
         self.cursor = lo;
-        self.recenter.set(Some(true));
+        self.ask(To::Highlight);
         Ok(())
     }
 
@@ -464,10 +458,7 @@ impl Panel {
     /// No viewport change — cursor/scroll stay put.
     pub fn clear_highlight(&mut self) {
         self.highlight = None;
-        // A highlight cleared before its frame centers nothing; a pending jump stays.
-        if self.recenter.get() == Some(true) {
-            self.recenter.set(None);
-        }
+        self.forget_highlight();
     }
 
     /// Row `i`'s source lines for diff marks. A code block's hidden fences have no row, so their
@@ -518,19 +509,19 @@ impl Panel {
     /// Move the line cursor by `delta`, clamped to `[0, line_count-1]`.
     pub fn move_cursor(&mut self, delta: isize) {
         let last = self.line_count() as isize - 1;
-        self.cursor = (self.cursor as isize).saturating_add(delta).clamp(0, last) as usize;
+        self.set_cursor((self.cursor as isize).saturating_add(delta).clamp(0, last) as usize);
     }
 
     /// Put the cursor on 1-based source `line`'s first row; `0` and past-EOF clamp to the ends.
     pub fn set_cursor_line(&mut self, line: u32) {
-        self.cursor = self.source_line_to_row(line);
+        self.set_cursor(self.source_line_to_row(line));
     }
 
-    /// `set_cursor_line` for a jump (a shell link, a heading link): the next frame centers the
-    /// line once, if it's off screen.
+    /// `set_cursor_line` for a jump (a shell link, a heading link): the view centers the line once,
+    /// if it's off screen.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
-        self.recenter.set(Some(false));
+        self.show_cursor();
     }
 
     /// The cursor row's first source line, 1-based: the `L<n>` an inline review quotes.
@@ -580,12 +571,6 @@ impl Panel {
     /// The 1-based line of the markdown heading `slug` names, in the content the pane shows.
     pub(crate) fn heading_line(&self, slug: &str) -> Option<u32> {
         crate::render::heading_line(&self.source_lines.join("\n"), slug)
-    }
-
-    /// A pending one-time recenter, cleared: `Some(true)` for a fresh highlight, `Some(false)` for
-    /// a jump to the cursor's line.
-    pub fn take_recenter(&self) -> Option<bool> {
-        self.recenter.take()
     }
 
     /// Mouse wheel: scroll the view and carry the cursor along, both by `delta` lines.
@@ -653,12 +638,16 @@ impl Panel {
         }
     }
 
-    /// `c` seam: expand the cursor's thread and return the edit-prefill seed (edited note, else empty).
-    pub fn begin_comment(&mut self) -> String {
-        let row = self.canonical_row(self.cursor);
-        if let Some(t) = self.thread_at_mut(row) {
+    pub(crate) fn expand_cursor_thread(&mut self) {
+        if let Some(t) = self.thread_at_mut(self.canonical_row(self.cursor)) {
             t.collapsed = false;
         }
+    }
+
+    /// `c` seam: expand the cursor's thread and return the edit-prefill seed (edited note, else empty).
+    pub fn begin_comment(&mut self) -> String {
+        self.expand_cursor_thread();
+        let row = self.canonical_row(self.cursor);
         match self.user_intent() {
             UserIntent::Edit => self
                 .thread_at(row)
@@ -756,6 +745,11 @@ impl Panel {
         (self.threads.len() - below, below)
     }
 
+    /// The page lost the element of row `line`, in a browser pane.
+    fn lost(&self, line: usize) -> bool {
+        self.anchors.get(line).is_some_and(|a| a.lost)
+    }
+
     /// Rendered row of the nearest thread after (`fwd`) or before the cursor — the `n`/`N` target,
     /// wrapping around the ends. A browser pane's thread whose element the page lost shows only in
     /// the thread list, so `n`/`N` skip it (#124). None with no other thread to stop on.
@@ -765,7 +759,7 @@ impl Panel {
             .threads
             .iter()
             .map(|t| t.line)
-            .filter(|&l| !self.anchors.get(l).is_some_and(|a| a.lost));
+            .filter(|&l| !self.lost(l));
         if fwd {
             lines
                 .clone()
@@ -1055,52 +1049,6 @@ impl Panel {
         }
     }
 
-    /// Rows scrolled off the top. The offset is remembered and moves only when the cursor line
-    /// (with its wrapped rows and card) leaves the view (#69). Idempotent for the same inputs, so
-    /// render and copy read the same viewport.
-    pub fn scroll_offset(&self, layout: &PanelLayout, view_h: usize) -> usize {
-        let last_row = layout.rows.len().saturating_sub(1);
-        // Clamps a stale offset after reload/resize/collapse.
-        let max_off = layout.rows.len().saturating_sub(view_h);
-        // Rows are sorted by `line` (gap, line, card rows all tag `i`), so a line's first row bisects.
-        let first = |line: usize| layout.rows.partition_point(|r| r.line < line);
-        let anchor = |off: usize| {
-            layout
-                .rows
-                .get(off)
-                .map_or((0, off), |r| (r.line, off - first(r.line)))
-        };
-        let (line, past) = self.scroll.get();
-        let mut off = (first(line) + past).min(max_off);
-        // Fresh agent highlight (`set_highlight` leaves the cursor on its first line), or a jump:
-        // center the span once, or top-anchor it when it's taller than the pane (margin saturates
-        // to 0) so the reader starts at its top. A jump to a line on screen keeps the view.
-        if let Some(hl) = self.take_recenter() {
-            let (lo, hi) = self
-                .highlight
-                .filter(|_| hl)
-                .unwrap_or((self.cursor, self.cursor));
-            let start = layout.starts.get(lo).copied().unwrap_or(0);
-            let end = line_end_row(layout, hi).unwrap_or(last_row);
-            if hl || start < off || end >= off + view_h {
-                let margin = view_h.saturating_sub(end - start + 1) / 2;
-                let off = start.saturating_sub(margin).min(max_off);
-                self.scroll.set(anchor(off));
-                return off;
-            }
-        }
-        let start = layout.starts.get(self.cursor).copied().unwrap_or(last_row);
-        let end = line_end_row(layout, self.cursor).unwrap_or(last_row);
-        if end >= off + view_h {
-            off = (end + 1).saturating_sub(view_h);
-        }
-        if start < off {
-            off = start; // a line taller than the view shows its top
-        }
-        self.scroll.set(anchor(off));
-        off
-    }
-
     /// Re-read `content` when the source's `(mtime, len)` changed; returns whether it reloaded. Errors surface as text but still update `sig`, so a missing file doesn't respin.
     ///
     /// ponytail: same-length edit within one mtime tick is missed — content hash or `notify` if it bites.
@@ -1128,11 +1076,11 @@ impl Panel {
         self.sig = sig;
         // Keep the scroll offset unless the new content is now too narrow to reach it.
         self.h_offset = self.h_offset.min(self.max_nowrap_width().saturating_sub(1));
-        self.cursor = if self.follow {
-            self.line_count() - 1 // autoscroll: newest line stays selected, so it renders at the bottom
+        if self.follow {
+            self.show_last_line(); // autoscroll: newest line stays selected, so it renders at the bottom
         } else {
-            self.cursor.min(self.line_count() - 1)
-        };
+            self.cursor = self.cursor.min(self.line_count() - 1);
+        }
         // Clamp a stored highlight so a shrunk file doesn't strand it past EOF, and clear one that no
         // longer shows: it would dim every block.
         if let Some((lo, hi)) = self.highlight {
@@ -1159,7 +1107,7 @@ impl Panel {
             self.reload_if_changed();
             // A resume with no new output still moves the cursor to the last line.
             if self.follow && !self.source_changed {
-                self.cursor = self.line_count() - 1;
+                self.show_last_line();
             }
         }
     }
@@ -1175,6 +1123,7 @@ impl Panel {
             self.anchors.clear();
             self.set_rendered(plain(String::new()));
             self.cursor = 0;
+            self.show_nothing();
         }
         self.sig = None;
         self.reload_if_changed();
@@ -1239,21 +1188,6 @@ fn gap_row(n: usize, line: usize, tw: usize) -> PanelRow {
         comment: true,
         change: Some(ChangeKind::Removed(n)),
     }
-}
-
-/// The last row belonging to source `line`, scanning forward from its `starts` entry.
-///
-/// A git-diff gap/deletion row is tagged with the line it precedes but sits *before* that
-/// line's `starts` entry (deliberately outside its selectable span — see `layout`/`diff_layout`).
-/// So `starts[line + 1] - 1` is not reliably `line`'s own last row: it can land on a gap row
-/// queued for `line + 1` instead, off by however many rows that gap spans. Scanning forward from
-/// `starts[line]` while rows keep matching `line` sidesteps that regardless of gap size.
-fn line_end_row(layout: &PanelLayout, line: usize) -> Option<usize> {
-    let mut end = *layout.starts.get(line)?;
-    while layout.rows.get(end + 1).is_some_and(|r| r.line == line) {
-        end += 1;
-    }
-    Some(end)
 }
 
 /// A fenced-code row: ≥1 span carrying the `code()` bg box (an empty code line's only span is

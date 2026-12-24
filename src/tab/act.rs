@@ -7,12 +7,13 @@ use anyhow::Result;
 
 use crate::browser::{self, Page};
 use crate::layout::{Layout, all_panes_fit, pane_fits, resize_fits, split_rect};
+use crate::panel::cursor::{found_thread, on_found_thread, snap_to_block};
 use crate::panel::{Panel, bracketed_paste};
 use crate::protocol::{Dir, PTY_PANE, PaneId, Response};
 
 use super::{
-    DOCK, Draft, Error, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR, NO_ROOM_TO_DOCK,
-    NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
+    At, DOCK, Draft, Error, Jump, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR,
+    NO_ROOM_TO_DOCK, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
 };
 
 /// Whether `b` holds only reports of pointer motion with no button, SGR (`\e[<b;x;yM`) or X10
@@ -76,29 +77,14 @@ impl Tab {
                     p.set_paused(on);
                 }
             }
-            A::ToggleThread { pane, line } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(l) = line {
-                    p.set_cursor_line(l);
-                }
-                if p.cursor_thread().is_some() {
-                    p.toggle_collapsed(p.cursor);
-                } else {
-                    let any_open = p.threads.iter().any(|t| !t.collapsed);
-                    p.set_all_collapsed(any_open);
-                }
-            }
-            A::JumpThread { pane, next } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(row) = p.thread_jump(next) {
-                    p.cursor = row;
-                }
-            }
+            A::ToggleThread { pane, line } => toggle_thread(self.panel_mut(pane)?, line),
+            A::JumpThread { pane, to } => jump_thread(self.panel_mut(pane)?, to),
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
+            A::ShowHighlight { pane } => self.panel_mut(pane)?.show_highlight(),
             A::SetCursor { pane, line } => self.panel_mut(pane)?.set_cursor_line(line),
             A::OpenLink { pane, href } => self.open_link(pane, &href)?,
             A::OpenPath { path, line, diff } => self.open_path(&path, line, diff)?,
-            A::BeginComment { pane } => return self.begin_comment(pane).map(Some),
+            A::BeginComment { pane, found, at } => return self.begin_comment(pane, found, at),
             A::Comment { pane, line, text } => self.comment(pane, line, text)?,
             A::BeginReview { pane } => self.begin_review(pane)?,
             A::Submit { pane, body, after } => self.submit(pane, &body, after)?,
@@ -131,10 +117,7 @@ impl Tab {
                     self.saw(self.pty.bells());
                 }
             }
-            A::ToggleEditorView { pane } => {
-                let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
-                e.editor_view = !e.editor_view;
-            }
+            A::ToggleEditorView { pane } => self.toggle_editor_view(pane)?,
             A::Dock => self.dock()?,
             A::Drawer => self.docked = false,
             A::Resize { a, b, ratio } => self.resize(a, b, Some(ratio))?,
@@ -169,9 +152,6 @@ impl Tab {
                 let url = browser::address(&url)?;
                 self.navigate(pane, url)?;
             }
-            A::BrowserPick { pane, x, y } => return self.pick(pane, x, y).map(Some),
-            A::BrowserCommentMode { pane, on } => self.page(pane)?.comment = on,
-            A::BrowserReveal { pane } => self.page(pane)?.reveal(),
         }
         Ok(None)
     }
@@ -194,52 +174,67 @@ impl Tab {
         Ok(())
     }
 
-    /// `c`: the comment's draft on the cursor's line, seeded with the user's own comment there.
-    fn begin_comment(&mut self, pane: PaneId) -> Result<String, Error> {
+    /// Whether `pane` takes the user's comment, or the notice that says why not.
+    pub(crate) fn comment_gate(&self, pane: PaneId) -> Result<(), Error> {
         if !self.agent {
             return Err(NEEDS_READY.into());
         }
-        let p = self.panel_mut(pane)?;
+        self.file_view(pane)?;
+        let p = self.panels.get(&pane).ok_or_else(|| no_pane(pane))?;
         if p.diff_view {
             return Err(NO_COMMENT_IN_DIFF.into());
         }
-        p.set_cursor_line(p.cursor_line()); // snaps to a markdown block's first row
-        Ok(self.open_comment(pane))
+        Ok(())
     }
 
-    /// A click in comment mode: the comment's draft on the element at the point.
-    fn pick(&mut self, pane: PaneId, x: f64, y: f64) -> Result<String, Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
-        let (selector, quote, url) = self.page(pane)?.pick(x, y)?.ok_or(browser::NO_ELEMENT)?;
+    /// Open the comment's draft on the thread that the user's last jump `found`, else at `at`. Returns
+    /// the seed, the user's own comment there, or `None` for no place to comment on.
+    fn begin_comment(
+        &mut self,
+        pane: PaneId,
+        found: bool,
+        at: Option<At>,
+    ) -> Result<Option<String>, Error> {
+        self.comment_gate(pane)?;
         let p = self.panel_mut(pane)?;
-        p.cursor = p.anchor(&selector, &quote, &url);
-        Ok(self.open_comment(pane))
-    }
-
-    /// Open the comment's draft on pane `pane`'s cursor, which `panel_mut` found. Returns the seed.
-    fn open_comment(&mut self, pane: PaneId) -> String {
-        let p = self
-            .panels
-            .get_mut(&pane)
-            .expect("the caller found the pane");
+        if !(found && on_found_thread(p)) && !self.cursor_to(pane, at)? {
+            return Ok(None);
+        }
+        let web = self.web;
+        let p = self.panel_mut(pane)?;
+        if web {
+            snap_to_block(p);
+        }
+        p.set_cursor_line(p.cursor_line()); // snaps to a markdown block's first row
         let seed = p.begin_comment();
         let line = p.cursor_line();
         let edit = !seed.is_empty();
         self.open_draft(Draft::Comment { pane, line, edit });
-        seed
+        Ok(Some(seed))
+    }
+
+    /// The cursor to `at`. False when `at` names no place, such as a point with no element.
+    fn cursor_to(&mut self, pane: PaneId, at: Option<At>) -> Result<bool, Error> {
+        match at {
+            None => return Ok(false),
+            Some(At::Cursor) => {}
+            Some(At::Line(line)) => self.panel_mut(pane)?.set_cursor_line(line),
+            Some(At::Point { x, y }) => {
+                let Some((selector, quote, url)) = self.page(pane)?.pick(x, y)? else {
+                    return Ok(false);
+                };
+                let p = self.panel_mut(pane)?;
+                let row = p.anchor(&selector, &quote, &url);
+                p.set_cursor(row);
+            }
+        }
+        Ok(true)
     }
 
     /// `Enter` on a comment, or **Delete** on the user's own: `text` on `line`, then the draft closes.
     fn comment(&mut self, pane: PaneId, line: u32, text: String) -> Result<(), Error> {
-        if !self.agent {
-            return Err(NEEDS_READY.into());
-        }
+        self.comment_gate(pane)?;
         let p = self.panel_mut(pane)?;
-        if p.diff_view {
-            return Err(NO_COMMENT_IN_DIFF.into());
-        }
         p.set_cursor_line(line);
         p.author_note(text);
         self.close_draft();
@@ -303,6 +298,13 @@ impl Tab {
         if ratio.is_some() {
             self.dragged = Some(Instant::now());
         }
+        Ok(())
+    }
+
+    /// `Ctrl+L` on an editor pane: its editor view, or its file view, which keeps its scroll.
+    fn toggle_editor_view(&mut self, pane: PaneId) -> Result<(), Error> {
+        let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
+        e.editor_view = !e.editor_view;
         Ok(())
     }
 
@@ -384,4 +386,37 @@ impl Tab {
         let _ = pty.write(bytes);
         Ok(())
     }
+}
+
+/// Collapse or expand the thread on `line`, else the cursor's, else every thread.
+fn toggle_thread(p: &mut Panel, line: Option<u32>) {
+    if let Some(l) = line {
+        p.set_cursor_line(l);
+    }
+    if p.cursor_thread().is_some() {
+        p.toggle_collapsed(p.cursor);
+    } else {
+        let any_open = p.threads.iter().any(|t| !t.collapsed);
+        p.set_all_collapsed(any_open);
+    }
+    // `r` shows the thread that it expands; a click on a card doesn't scroll.
+    if line.is_none() && p.cursor_thread().is_some_and(|t| !t.collapsed) {
+        p.show_thread();
+    }
+}
+
+/// The cursor to the thread `to`, which the view shows, also when the cursor is on it already (#418).
+fn jump_thread(p: &mut Panel, to: Jump) {
+    match to {
+        Jump::Next | Jump::Previous => match p.thread_jump(matches!(to, Jump::Next)) {
+            Some(row) => p.set_cursor(row),
+            None => return,
+        },
+        Jump::Line(line) => {
+            p.set_cursor_line(line);
+            p.expand_cursor_thread();
+        }
+    }
+    found_thread(p);
+    p.show_thread();
 }
