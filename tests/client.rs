@@ -1150,6 +1150,42 @@ fn the_pane_selector_focuses_the_shell() -> Result<()> {
     Ok(())
 }
 
+/// The comment button opens the comment's box on the cursor's line, as `c` does.
+#[test]
+fn the_comment_button_comments_on_the_cursor() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    for name in ["a.txt", "a.md"] {
+        eprintln!("{name}");
+        let mut r = bare()?;
+        r.tab.agent = true;
+        let c = Client::open(&mut r, &path);
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join(name);
+        std::fs::write(&file, "one\n\ntwo\n\nthree\n")?;
+        assert_eq!(r.drive(&["open", &file.to_string_lossy()]), "1");
+        c.until(
+            &mut r,
+            "the file's rows",
+            "document.querySelector('#p1 .rows > [data-row]')",
+        );
+        c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+            .map_err(anyhow::Error::msg)?;
+        c.eval("document.querySelector('#p1 .tool[data-act=comment]').click()")
+            .map_err(anyhow::Error::msg)?;
+        c.until(
+            &mut r,
+            "the comment's box on the cursor's line",
+            "!acts.length && layout.draft?.line === 3 \
+             && document.activeElement?.matches('.draft textarea') \
+             && !document.getElementById('p1').classList.contains('comment-mode')",
+        );
+        assert_eq!(c.errors(), json!([]));
+    }
+    Ok(())
+}
+
 /// #245: Laura ends the draft when the socket drops. The web app begins the draft again on the
 /// new socket and keeps the text in the comment's box.
 #[test]
