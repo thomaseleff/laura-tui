@@ -1470,9 +1470,9 @@ impl Page {
         }
     }
 
-    /// browser.js's reply: the boxes that the web app draws over the page, the lost threads, or a click or an input on the page, for the agent's marks. The page's content
-    /// shapes the reply, so each field's type is checked. A frame in the page (`top` false) reports
-    /// only clicks and input.
+    /// browser.js's reply: the boxes that the web app draws over the page, the lost threads, or a
+    /// click or an input on the page, for the agent's marks. The page's content shapes the reply, so
+    /// each field's type is checked. A frame in the page (`top` false) reports only clicks and input.
     fn on_binding(&mut self, payload: &str, top: bool, out: &mut Vec<Event>) {
         let Ok(m) = serde_json::from_str::<Value>(payload) else {
             return;

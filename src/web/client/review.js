@@ -95,10 +95,11 @@ export function keepDraft(fn) {
 }
 
 // Each thread as a card below its line, after the last unit at or above the line, and the draft
-// in its line's thread, or below its line. A page shows the cursor's thread below its element (`place`), unless the thread is
-// collapsed, so the card doesn't cover the page. A page shows no thread whose
-// element the page lost: that thread and its draft are in the thread list (`paintPop`). The diff view shows each
-// thread below its line's own row, after the line's removed (`-`) rows, which carry the same `data-line`.
+// in its line's thread, or below its line. A page shows the cursor's thread below its element (`place`),
+// unless the thread is collapsed, so the card doesn't cover the page. A page shows no thread whose
+// element the page lost: that thread and its draft are in the thread list (`paintPop`). The diff view
+// shows each thread below its line's own row, after the line's removed (`-`) rows, which carry the same
+// `data-line`.
 export function paintThreads(id) {
   const el = $("p" + id), rows = el?.querySelector(".rows"), p = pane(id);
   if (!rows || !p) return;

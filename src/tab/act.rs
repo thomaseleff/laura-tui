@@ -77,22 +77,7 @@ impl Tab {
                     p.set_paused(on);
                 }
             }
-            A::ToggleThread { pane, line } => {
-                let p = self.panel_mut(pane)?;
-                if let Some(l) = line {
-                    p.set_cursor_line(l);
-                }
-                if p.cursor_thread().is_some() {
-                    p.toggle_collapsed(p.cursor);
-                } else {
-                    let any_open = p.threads.iter().any(|t| !t.collapsed);
-                    p.set_all_collapsed(any_open);
-                }
-                // `r` shows the thread that it expands; a click on a card doesn't scroll.
-                if line.is_none() && p.cursor_thread().is_some_and(|t| !t.collapsed) {
-                    p.show_cursor();
-                }
-            }
+            A::ToggleThread { pane, line } => toggle_thread(self.panel_mut(pane)?, line),
             A::JumpThread { pane, to } => jump_thread(self.panel_mut(pane)?, to),
             A::ClearHighlight { pane } => self.panel_mut(pane)?.clear_highlight(),
             A::ShowHighlight { pane } => self.panel_mut(pane)?.show_highlight(),
@@ -132,13 +117,7 @@ impl Tab {
                     self.saw(self.pty.bells());
                 }
             }
-            A::ToggleEditorView { pane } => {
-                let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
-                e.editor_view = !e.editor_view;
-                if let Some(p) = self.panels.get_mut(&pane) {
-                    p.show_cursor();
-                }
-            }
+            A::ToggleEditorView { pane } => self.toggle_editor_view(pane)?,
             A::Dock => self.dock()?,
             A::Drawer => self.docked = false,
             A::Resize { a, b, ratio } => self.resize(a, b, Some(ratio))?,
@@ -319,6 +298,16 @@ impl Tab {
         Ok(())
     }
 
+    /// `Ctrl+L` on an editor pane: its editor view, or its file view, which shows the cursor.
+    fn toggle_editor_view(&mut self, pane: PaneId) -> Result<(), Error> {
+        let e = self.editors.get_mut(&pane).ok_or_else(|| no_pane(pane))?;
+        e.editor_view = !e.editor_view;
+        if let Some(p) = self.panels.get_mut(&pane) {
+            p.show_cursor();
+        }
+        Ok(())
+    }
+
     /// Pane `pane`'s page in Laura's browser.
     fn page(&mut self, pane: PaneId) -> Result<&mut Page, String> {
         self.browsers.get_mut(&pane).ok_or_else(|| no_pane(pane))
@@ -396,6 +385,23 @@ impl Tab {
         pty.to_live();
         let _ = pty.write(bytes);
         Ok(())
+    }
+}
+
+/// Collapse or expand the thread on `line`, else the cursor's, else every thread.
+fn toggle_thread(p: &mut Panel, line: Option<u32>) {
+    if let Some(l) = line {
+        p.set_cursor_line(l);
+    }
+    if p.cursor_thread().is_some() {
+        p.toggle_collapsed(p.cursor);
+    } else {
+        let any_open = p.threads.iter().any(|t| !t.collapsed);
+        p.set_all_collapsed(any_open);
+    }
+    // `r` shows the thread that it expands; a click on a card doesn't scroll.
+    if line.is_none() && p.cursor_thread().is_some_and(|t| !t.collapsed) {
+        p.show_cursor();
     }
 }
 

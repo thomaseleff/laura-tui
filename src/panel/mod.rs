@@ -1,6 +1,7 @@
 //! A file's review state: an opened file rendered beside the PTY, its cursor, comments, and live reload.
 //! Its children read the file: [`render`] styles it, and [`gitdiff`] diffs it against git HEAD.
-//! [`cursor`] moves the web app's cursor by block, and [`scroll`] keeps the TUI's view. [`card`] draws a thread's card rows.
+//! [`cursor`] moves the web app's cursor by block, and [`scroll`] holds Laura's requests to scroll and
+//! the TUI's view. [`card`] draws a thread's card rows.
 
 mod card;
 pub(crate) mod cursor;
