@@ -166,7 +166,7 @@ pub(crate) fn toggle_block_threads(p: &mut Panel) -> bool {
         t.collapsed = open;
     }
     if !open {
-        p.show_cursor();
+        p.show_thread();
     }
     true
 }

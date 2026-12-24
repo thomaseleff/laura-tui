@@ -80,16 +80,16 @@ export function onPane(m) {
 export const frameOf = id => $("p" + id)?.querySelector(pane(id)?.kind === "browser" ? ":scope > .view" : ":scope > iframe");
 
 // Does the pane's last request to scroll (`Show` in panel/scroll.rs) once: to the highlight, or to the
-// cursor's line, also the line inside a markdown block, only when that line is off screen. A page does
-// its requests itself (`lauraShow`). A too-small pane hides its rows and its page, which can't scroll,
-// so the `.narrow` observer calls this again.
+// cursor's line, also the line inside a markdown block, and its thread's card, only when they are off
+// screen. A page does its requests itself (`lauraShow`). A too-small pane hides its rows and its page,
+// which can't scroll, so the `.narrow` observer calls this again.
 export function show(id) {
   const el = $("p" + id), rows = el?.querySelector(".rows");
   if (!rows || tooSmall(el)) return;
   if (frameOf(id)) return postPage(id, true);
   if (!el.show || el.show.n === el.shown) return;
   el.shown = el.show.n;
-  if (el.show.to === "cursor") {
+  if (el.show.to === "cursor" || el.show.to.thread) {
     // A block's first line has no `.cur`; its element carries the block's `data-line`.
     const u = units(rows)[rows.dataset.cursor];
     const t = u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
@@ -105,10 +105,11 @@ export function show(id) {
     else if (end !== t) g.setEndAfter(end);
     let r = g.getBoundingClientRect();
     if (!r.height) r = t.getBoundingClientRect(); // an item with no text before its list
-    // With the card of the thread that holds the cursor. A block can put its card far below the line,
-    // so the card shows alone.
-    const c = rows.querySelector(`.card[data-th="${el.card}"]`)?.getBoundingClientRect();
-    if (c) r = u.classList.contains("row") ? new DOMRect(r.x, r.y, r.width, c.bottom - r.top) : c;
+    // With the card of the thread that Laura asks for, or that holds the cursor. A block can put its
+    // card far below the line: the card shows alone when the pane can't show both.
+    const c = rows.querySelector(`.card[data-th="${el.show.to.thread ?? el.card}"]`)?.getBoundingClientRect();
+    const both = c && new DOMRect(r.x, r.y, r.width, c.bottom - r.top);
+    if (c) r = u.classList.contains("row") || both.height <= rows.clientHeight ? both : c;
     const b = rows.getBoundingClientRect();
     // A target taller than the pane shows its top, as the TUI and an HTML page do.
     if (r.top < b.top || r.bottom > b.bottom) rows.scrollTop += r.top - b.top - Math.max(0, (rows.clientHeight - r.height) / 2);

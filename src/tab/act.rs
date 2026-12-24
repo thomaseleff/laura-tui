@@ -401,7 +401,7 @@ fn toggle_thread(p: &mut Panel, line: Option<u32>) {
     }
     // `r` shows the thread that it expands; a click on a card doesn't scroll.
     if line.is_none() && p.cursor_thread().is_some_and(|t| !t.collapsed) {
-        p.show_cursor();
+        p.show_thread();
     }
 }
 
@@ -418,5 +418,5 @@ fn jump_thread(p: &mut Panel, to: Jump) {
         }
     }
     found_thread(p);
-    p.show_cursor();
+    p.show_thread();
 }

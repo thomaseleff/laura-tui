@@ -24,6 +24,8 @@ pub(crate) enum To {
     Cursor,
     /// The cursor moved with no request: only a page that loads shows its element.
     Load,
+    /// The cursor, with the card of its thread on this 1-based line.
+    Thread(usize),
     Highlight,
 }
 
@@ -36,7 +38,7 @@ impl Panel {
     /// page shows the cursor's element only for a thread (#418).
     pub(super) fn page_show(&self) -> Show {
         let to = match self.show.to {
-            To::Cursor | To::Load if self.cursor_thread().is_none() => To::Nothing,
+            To::Cursor | To::Load | To::Thread(_) if self.cursor_thread().is_none() => To::Nothing,
             to => to,
         };
         Show { to, ..self.show }
@@ -53,15 +55,21 @@ impl Panel {
     /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor. `c` on
     /// the thread that `n` just found keeps `n`'s request.
     pub(crate) fn set_cursor(&mut self, row: usize) {
-        if row != self.cursor || self.show.to != To::Cursor {
+        if row != self.cursor || !matches!(self.show.to, To::Cursor | To::Thread(_)) {
             self.show.to = To::Load;
         }
         self.cursor = row;
     }
 
-    /// Ask for the cursor: a jump, a thread that opened, or a flip to the file view.
+    /// Ask for the cursor: a jump to a line, or a flip to the file view.
     pub(crate) fn show_cursor(&mut self) {
         self.ask(To::Cursor);
+    }
+
+    /// Ask for the cursor's thread, which a jump found or `r` expanded, else for the cursor.
+    pub(crate) fn show_thread(&mut self) {
+        let line = self.cursor_thread().map(|t| self.thread_source(t).0 + 1);
+        self.ask(line.map_or(To::Cursor, To::Thread));
     }
 
     /// The pane header's highlight chip, or the agent's highlight in a browser pane.
