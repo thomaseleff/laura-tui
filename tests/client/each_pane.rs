@@ -790,6 +790,25 @@ fn only_a_comment_and_a_thread_are_outlined() -> Result<()> {
     })
 }
 
+/// A pin on an HTML page names its source line, as on `main`. A browser pane's pin has no title.
+#[test]
+fn a_pin_on_a_page_names_its_line() -> Result<()> {
+    each("/far", |e| {
+        e.comment("end");
+        e.threads(1);
+        let title = match e.kind {
+            Kind::Html => format!("L{}", e.on("end")),
+            Kind::Browser => String::new(),
+        };
+        e.c.until(
+            &mut e.r,
+            "the pin's title",
+            &format!("document.querySelector('#p1 .mk-pin')?.title === {title:?}"),
+        );
+        Ok(())
+    })
+}
+
 /// A click on a pin never scrolls, also when its element is partly out of view.
 #[test]
 fn a_click_on_a_pin_keeps_the_scroll() -> Result<()> {

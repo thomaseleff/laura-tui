@@ -110,6 +110,8 @@ export function paintMarks(id) {
     }
     pin.append(String(t.notes.length));
     pin.dataset.th = t.line;
+    // An HTML page's pin names its source line, as a file's thread does.
+    if (kind === page) pin.title = "L" + t.line;
     pin.addEventListener("click", () => (draft() ? followFocus(true) : pinClick(id, t.line)));
   }
   // The same marks keep their elements, so a frame between a press and its release loses no click.
