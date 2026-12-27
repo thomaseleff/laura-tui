@@ -89,7 +89,7 @@ The TUI needs a terminal of at least 40 columns and 10 rows. In a smaller termin
 
 In the shell, press `PageUp` or `PageDown` or use the mouse wheel to scroll back through the output. When a full-screen program runs in the shell, such as claude, vim or less, Laura passes those keystrokes to the program.
 
-In a file pane, Laura scrolls only when the cursor reaches the top or bottom edge of the pane. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
+In a file pane, `↑` and `↓` scroll only when the cursor reaches the top or bottom edge of the pane. `n` and `N` show a thread that is out of view in the middle of the pane, and so does `r` when it expands the cursor's thread. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
 
 ## Selection
 

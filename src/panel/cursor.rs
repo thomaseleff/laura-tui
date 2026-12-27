@@ -1,6 +1,6 @@
 //! The web app's file pane cursor: `↑`/`↓` by rendered markdown block, stop and thread card, and
-//! the block's threads that `r` collapses or expands. The TUI's cursor is `Panel::move_cursor` in
-//! `panel`.
+//! the block's threads that `r` collapses or expands, and where `c` comments: the thread that a jump
+//! found, or the line of a new comment. The TUI's cursor is `Panel::move_cursor` in `panel`.
 
 use super::{ChangeKind, Panel};
 use crate::render::Block;
@@ -53,6 +53,39 @@ pub(crate) fn card_line(p: &Panel) -> Option<usize> {
         .map(|t| p.thread_source(t).0 + 1)
 }
 
+/// Mark the thread at the cursor as the one that `n`, `N` or a click in the thread list found.
+pub(crate) fn found_thread(p: &mut Panel) {
+    let row = p.canonical_row(p.cursor);
+    for t in &mut p.threads {
+        t.found = t.line == row;
+    }
+}
+
+/// The agent moved the view: `c` leaves the thread that the user's last jump found.
+pub(super) fn forget_found(p: &mut Panel) {
+    for t in &mut p.threads {
+        t.found = false;
+    }
+}
+
+/// The cursor is still on the thread that the user's last jump found, and the page has its element.
+pub(crate) fn on_found_thread(p: &Panel) -> bool {
+    p.cursor_thread()
+        .is_some_and(|t| t.found && !p.lost(t.line))
+}
+
+/// A new comment joins the thread at the cursor, also a collapsed one. Else it goes on the block's
+/// first line; on a stop, on that line.
+pub(crate) fn snap_to_block(p: &mut Panel) {
+    if p.cursor_thread().is_none()
+        && let Some(start) = cursor_block(p)
+            .filter(|b| !on_stop(p, b))
+            .map(|b| b.rows.start)
+    {
+        p.set_cursor(start);
+    }
+}
+
 /// `↑`/`↓` in rendered markdown: one block, stop, card or line between blocks per keystroke. False in
 /// diff view or for a file without blocks, so `Tab::act` moves the cursor.
 pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
@@ -65,7 +98,7 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
         let stops: Vec<usize> = b.stops().iter().map(|&(row, _)| row).collect();
         if on_card(p, b) {
             if delta < 0 {
-                p.cursor = rows.start;
+                p.set_cursor(rows.start);
                 return true;
             }
         } else {
@@ -81,18 +114,18 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
                 stops.iter().copied().rfind(|&r| r < at).or(start)
             };
             if let Some(r) = next {
-                p.cursor = r;
+                p.set_cursor(r);
                 return true;
             }
         }
-        p.cursor = if delta > 0 { rows.end - 1 } else { rows.start };
+        p.set_cursor(if delta > 0 { rows.end - 1 } else { rows.start });
     }
     loop {
         let at = p.cursor;
         p.move_cursor(delta);
         // At either end of the file, the cursor keeps its row.
         if p.cursor == at {
-            p.cursor = before;
+            p.set_cursor(before);
             return true;
         }
         if has_unit(p, p.cursor) {
@@ -101,11 +134,11 @@ pub(crate) fn step(p: &mut Panel, delta: isize) -> bool {
     }
     // A move into a block goes to its first row, or `↑` to its last stop.
     if let Some(b) = cursor_block(p) {
-        p.cursor = if delta < 0 {
+        p.set_cursor(if delta < 0 {
             b.stops().last().map_or(b.rows.start, |&(row, _)| row)
         } else {
             b.rows.start
-        };
+        });
     }
     true
 }
@@ -131,6 +164,9 @@ pub(crate) fn toggle_block_threads(p: &mut Panel) -> bool {
     };
     for t in p.threads.iter_mut().filter(|t| b.contains(&t.line)) {
         t.collapsed = open;
+    }
+    if !open {
+        p.show_thread();
     }
     true
 }

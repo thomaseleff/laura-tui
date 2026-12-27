@@ -321,7 +321,10 @@ fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
     hook(&mut rig, "PermissionRequest", &name);
 
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let thread = json!({"act": "submit_thread", "pane": 1, "line": 4, "text": "now"});
     let acted = rig.act(&mut ws, thread);
     assert_eq!(acted["text"], held_notice("claude"), "{acted}");
@@ -374,7 +377,10 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     );
 
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
+    );
     let thread = json!({"act": "submit_thread", "pane": 1, "line": 4, "text": "now"});
     let acted = rig.act(&mut ws, stay(thread));
     assert_eq!(acted["ok"], true, "{acted}");

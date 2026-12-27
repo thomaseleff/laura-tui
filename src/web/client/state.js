@@ -31,6 +31,11 @@ export const ui = {
   moreOpen: null,
   // The page's pane in comment mode, where a click on the page picks an element to comment on.
   commentMode: null,
+  // The pane whose thread a jump found, until the pointer moves (`jump`).
+  found: null,
+  // The pointer's last move: its event in the web app, or the frame of the HTML page that it was in.
+  mouse: null,
+  pointed: null,
   // The user's last keystroke or mouse press, for the wait rule below `overlayOpen`.
   press: null,
   // The user drags a resize handle (`dragger`).

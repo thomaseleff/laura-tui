@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 
 use assert_cmd::Command;
 use laura::tab::{
-    After, Draft, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN,
-    NO_THREADS, Overlay,
+    After, At, Draft, Jump, Mode, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_ROOM_TO_RESIZE,
+    NO_ROOM_TO_UNPIN, NO_THREADS, Overlay,
 };
 use laura::{Rect, Tab, UserAction};
 
@@ -45,6 +45,15 @@ fn spawn_tab() -> Result<Tab> {
         cmd.arg("--noediting");
     }
     Ok(Tab::spawn(cmd, 24, 80)?)
+}
+
+/// The TUI's `c`: a comment on pane 1's cursor.
+fn begin() -> UserAction {
+    UserAction::BeginComment {
+        pane: 1,
+        found: false,
+        at: Some(At::Cursor),
+    }
 }
 
 fn area() -> Rect {
@@ -168,7 +177,7 @@ fn f12_moves_the_focus_to_the_shell_and_back() -> Result<()> {
 fn a_failed_comment_keeps_its_draft() -> Result<()> {
     let (mut tab, _dir, _) = tab_with("a.rs", &five_lines())?;
     drive(&mut tab, &["ready"]);
-    tab.act(UserAction::BeginComment { pane: 1 })?;
+    tab.act(begin())?;
     let draft = Draft::Comment {
         pane: 1,
         line: 1,
@@ -188,10 +197,7 @@ fn a_failed_comment_keeps_its_draft() -> Result<()> {
 fn inline_review_needs_ready() -> Result<()> {
     let (mut tab, _dir, _) = tab_with("a.rs", &five_lines())?;
     assert_eq!(tab.act(comment(3, "x")), Err(NEEDS_READY.into()));
-    assert_eq!(
-        tab.act(UserAction::BeginComment { pane: 1 }),
-        Err(NEEDS_READY.into())
-    );
+    assert_eq!(tab.act(begin()), Err(NEEDS_READY.into()));
     assert_eq!(
         tab.act(UserAction::BeginReview { pane: 1 }),
         Err(NEEDS_READY.into())
@@ -224,10 +230,7 @@ line 5
     let mut tab = spawn_tab()?;
     drive(&mut tab, &["open", "--no-focus", "--diff", &path]);
     drive(&mut tab, &["ready"]);
-    assert_eq!(
-        tab.act(UserAction::BeginComment { pane: 1 }),
-        Err(NO_COMMENT_IN_DIFF.into())
-    );
+    assert_eq!(tab.act(begin()), Err(NO_COMMENT_IN_DIFF.into()));
     assert_eq!(tab.act(comment(3, "x")), Err(NO_COMMENT_IN_DIFF.into()));
     assert_eq!(tab.panels[&1].thread_count(), 0);
     tab.act(UserAction::ToggleDiff { pane: 1 })?;
@@ -241,8 +244,7 @@ fn comment_adds_edits_deletes_and_replies() -> Result<()> {
     let (mut tab, _dir, _) = tab_with("a.rs", &five_lines())?;
     drive(&mut tab, &["ready"]);
     tab.act(comment(2, "first"))?;
-    let begin = UserAction::BeginComment { pane: 1 };
-    assert_eq!(tab.act(begin), Ok(Some("first".into())));
+    assert_eq!(tab.act(begin()), Ok(Some("first".into())));
     tab.act(comment(2, "second"))?;
     let p = &tab.panels[&1];
     assert_eq!(
@@ -253,8 +255,7 @@ fn comment_adds_edits_deletes_and_replies() -> Result<()> {
     assert_eq!(tab.panels[&1].thread_count(), 0);
     // On a thread the agent annotated last, the user's comment is a reply.
     drive(&mut tab, &["comment", "--pane", "1", "2", "x"]);
-    let begin = UserAction::BeginComment { pane: 1 };
-    assert_eq!(tab.act(begin), Ok(Some(String::new())));
+    assert_eq!(tab.act(begin()), Ok(Some(String::new())));
     tab.act(comment(2, "reply"))?;
     let t = &tab.panels[&1].threads[0];
     assert_eq!((t.replies.len(), t.replies[0].body.as_str()), (1, "reply"));
@@ -520,6 +521,31 @@ fn a_file_path_in_the_shell_centers_its_line_once() -> Result<()> {
     assert_eq!(off(&tab).0, top);
     tab.act(open(302))?;
     assert_eq!(off(&tab), (top, 301));
+    Ok(())
+}
+
+/// `n`, and `r` that expands, show the thread in the middle of the pane, each time (#418).
+#[test]
+fn n_centers_a_thread_that_is_out_of_view() -> Result<()> {
+    let body: String = (1..=400).map(|n| format!("line {n}\n")).collect();
+    let (mut tab, _dir, _) = tab_with("long.txt", &body)?;
+    let id = 1;
+    drive(&mut tab, &["ready"]);
+    drive(&mut tab, &["comment", "300", "a thread", "--pane", "1"]);
+    let off = |tab: &Tab| tab.panels[&id].scroll_offset(&tab.panels[&id].layout(80), 20);
+    let cursor = |line| UserAction::SetCursor { pane: id, line };
+    let jump = |to| UserAction::JumpThread { pane: id, to };
+    for to in [Jump::Next, Jump::Previous, Jump::Line(300)] {
+        // The cursor at the end of the view puts line 20 there, at the nearest edge.
+        tab.act(cursor(1))?;
+        assert_eq!(off(&tab), 0);
+        tab.act(cursor(21))?;
+        assert_eq!(off(&tab), 1);
+        tab.act(jump(to))?;
+        let top = off(&tab);
+        assert!((285..=295).contains(&top), "line 300 in the middle: {top}");
+        assert_eq!(off(&tab), top);
+    }
     Ok(())
 }
 

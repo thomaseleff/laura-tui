@@ -214,12 +214,13 @@ fn a_highlight_marks_a_page() -> Result<()> {
     let (_dir, path) = changed_file("page.html", "<p>old</p>\n", PAGE)?;
     rig.drive(&["open", &path]);
     rig.drive(&["highlight", "--pane", "1", "4"]);
-    page_frame(&mut rig, &mut ws, 1, |v| v["highlight"] == json!([4, 4]));
-    // The page scrolls to the highlight, so `d` doesn't jump to it again.
+    let page = page_frame(&mut rig, &mut ws, 1, |v| v["highlight"] == json!([4, 4]));
+    assert_eq!(page["show"]["to"], "highlight", "{page}");
+    // The page scrolls to the highlight, and `d` is no new request.
     let toggle = json!({"act": "toggle_diff", "pane": 1});
     rig.act(&mut ws, toggle.clone());
     let frame = pane_frame(&mut rig, &mut ws, 1);
-    assert_eq!(frame["recenter"], false, "{frame}");
+    assert_eq!(frame["show"], page["show"], "{frame}");
     rig.act(&mut ws, toggle);
     page_frame(&mut rig, &mut ws, 1, |_| true);
     rig.drive(&["highlight", "--off", "--pane", "1"]);
@@ -355,9 +356,11 @@ fn a_comment_on_an_element_quotes_its_tag() -> Result<()> {
     let (_dir, path) = file("page.html", PAGE)?;
     rig.drive(&["open", &path]);
     rig.drive(&["ready"]);
-    // A click on the button reports its tag's line.
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    rig.act(&mut ws, json!({"act": "begin_comment", "pane": 1}));
+    // `c` over the button sends its tag's line.
+    rig.act(
+        &mut ws,
+        json!({"act": "begin_comment", "pane": 1, "at": {"line": 4}}),
+    );
     let draft = rig.draft();
     assert_eq!(draft["line"], 4, "{draft}");
     rig.act(

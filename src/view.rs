@@ -286,7 +286,7 @@ pub enum Hint {
     File,
     /// No popup or draft: the focused pane's keystrokes.
     Pane,
-    /// The web app's comment mode on an HTML page.
+    /// The web app's comment mode, on an HTML page or in a browser pane.
     CommentMode,
     /// The web app's focused HTML page, which takes clicks in place of the arrows.
     Page,
@@ -683,8 +683,9 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 ("Esc", "Fold the say"),
             ],
         ));
+        groups.push(("On an HTML page", vec![("c", COMMENT_AT_POINTER)]));
         groups.push((
-            "Comment mode on an HTML page",
+            "In comment mode",
             vec![
                 ("click", "Comment on an element"),
                 ("Esc", "Leave comment mode"),
@@ -704,10 +705,7 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 ("Alt+← Alt+→", "Back / forward"),
                 ("↑ ↓ PgUp PgDn Space", "Scroll the page"),
                 ("drag", "Select text in the page and copy it on release"),
-                (
-                    "c",
-                    "Comment on the element under the pointer, else turn on comment mode",
-                ),
+                ("c", COMMENT_AT_POINTER),
                 ("n N", "Next / previous thread"),
                 ("r", "Collapse or expand a thread"),
                 ("Shift+S", "Submit the inline review"),
@@ -723,6 +721,9 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
     }
     groups
 }
+
+const COMMENT_AT_POINTER: &str =
+    "Comment on the element under the pointer, else turn on comment mode";
 
 /// The web app's note below the help.
 pub const HELP_NOTE: &str =

@@ -158,3 +158,128 @@ fn a_triple_click_leaves_out_a_row_between_blocks() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// A client on a file with a code block and a quote that are both taller than the pane, then a short
+/// paragraph, with the agent's thread on each of `lines`.
+fn with_threads(
+    chrome: &std::path::Path,
+    lines: &[u32],
+) -> Result<(Rig, Client, tempfile::TempDir)> {
+    let code: String = (4..204).map(|n| format!("line {n}\n")).collect();
+    let quote: String = (0..100).map(|n| format!("> quote {n}\n>\n")).collect();
+    let text = format!("# Top\n\n```\n{code}```\n\n{quote}\nshort\n");
+    assert_eq!(text.lines().position(|l| l == "short"), Some(406));
+    let (mut r, c, dir) = with_file(chrome, &text)?;
+    for line in lines {
+        r.drive(&["comment", &line.to_string(), "a thread", "--pane", "1"]);
+    }
+    let n = lines.len();
+    c.until(
+        &mut r,
+        "the threads",
+        &format!("document.querySelectorAll('#p1 .rows .card').length === {n}"),
+    );
+    Ok((r, c, dir))
+}
+
+/// Whether the element `sel` of pane 1 is in view, in full.
+fn in_view(sel: &str) -> String {
+    format!(
+        "((b, v) => b.top >= v.top - 1 && b.bottom <= v.bottom + 1) \
+         (document.querySelector('#p1 {sel}').getBoundingClientRect(), document.querySelector('#p1 .rows').getBoundingClientRect())"
+    )
+}
+
+/// `act` shows the card of the thread on `line`, which is out of view at the file's top.
+#[track_caller]
+fn shows_the_card(r: &mut Rig, c: &Client, what: &str, line: u32, act: impl Fn(&Client)) {
+    let card = in_view(&format!(".card[data-th=\"{line}\"]"));
+    c.eval("document.querySelector('#p1 .rows').scrollTop = 0")
+        .expect("a scroll");
+    assert_eq!(c.eval(&card), Ok(json!(false)), "{what}, line {line}");
+    act(c);
+    c.until(r, what, &format!("!acts.length && {card}"));
+}
+
+/// #418: the thread list and `n` show the thread's card, also below a block that is taller than the
+/// pane, and `r` shows the card that it expands.
+#[test]
+fn a_jump_to_a_thread_shows_its_card() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    // The code block's first line, a code line, and a short paragraph.
+    let lines = [4, 150, 407];
+    let (mut r, c, _dir) = with_threads(&path, &lines)?;
+    for (i, line) in lines.into_iter().enumerate() {
+        shows_the_card(&mut r, &c, "the thread list", line, |c| {
+            c.eval(&format!(
+                "document.querySelector('#p1 .head .threads').click(); \
+                 document.querySelectorAll('#p1 .trow')[{i}].click()"
+            ))
+            .expect("a click");
+        });
+    }
+    // From the last thread, `n` goes to the first.
+    for line in lines {
+        shows_the_card(&mut r, &c, "`n`", line, |c| c.press(N));
+        if line == 407 {
+            // The pane has room for a short block and its card.
+            let block = in_view(".blk[data-line=\"407\"]");
+            assert_eq!(c.eval(&block), Ok(json!(true)), "the block above the card");
+            continue;
+        }
+        c.press(R);
+        c.until(
+            &mut r,
+            "`r` collapses the thread",
+            &format!(
+                "!acts.length && !!document.querySelector('#p1 .card.shut[data-th=\"{line}\"]')"
+            ),
+        );
+        shows_the_card(&mut r, &c, "`r`", line, |c| c.press(R));
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #418: `n` shows the card of a collapsed thread on a later paragraph of a tall quote.
+#[test]
+fn a_jump_to_a_collapsed_thread_shows_its_card() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_threads(&path, &[306])?;
+    c.press(N);
+    c.press(R);
+    c.until(
+        &mut r,
+        "the collapsed thread",
+        "!acts.length && !!document.querySelector('#p1 .card.shut')",
+    );
+    shows_the_card(&mut r, &c, "`n`", 306, |c| c.press(N));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A link to a line shows the line, not the card of the line's thread far below it.
+#[test]
+fn a_link_to_a_line_with_a_thread_shows_the_line() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_threads(&path, &[4])?;
+    c.eval("document.querySelector('#p1 .rows').scrollTop = 1e6")
+        .expect("a scroll");
+    let file = dir.path().join("doc.md");
+    let link = json!({"act": "open_path", "path": file, "line": 4});
+    c.eval(&format!("act({link})")).expect("a link");
+    c.until(
+        &mut r,
+        "the block's first line",
+        "!acts.length && ((b, v) => b.top >= v.top - 1 && b.top < v.bottom) \
+         (document.querySelector('#p1 .blk[data-line=\"4\"]').getBoundingClientRect(), document.querySelector('#p1 .rows').getBoundingClientRect())",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

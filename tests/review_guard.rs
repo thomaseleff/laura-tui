@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use assert_cmd::Command;
 use laura::protocol::{self, Message, Response};
+use laura::tab::At;
 use laura::{Rect, Tab, UserAction};
 
 fn run_tab(tab: &mut Tab, args: &[&str]) -> bool {
@@ -295,7 +296,11 @@ fn agent_request_waits_for_the_users_draft() -> Result<()> {
     // The user presses `c` on the focused pane: the comment's draft holds the agent.
     tab.focus = 1;
     tab.agent = true;
-    tab.act(UserAction::BeginComment { pane: 1 })?;
+    tab.act(UserAction::BeginComment {
+        pane: 1,
+        found: false,
+        at: Some(At::Cursor),
+    })?;
     assert!(tab.held());
 
     let name = tab.socket.clone();

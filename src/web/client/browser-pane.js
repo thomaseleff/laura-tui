@@ -1,11 +1,11 @@
-// A browser pane: the screen frames from Laura's browser, the live badge, the agent's marks, the
-// page's outlines and pins, and the page's dialog.
+// A browser pane: the screen frames from Laura's browser, the live badge, the agent's marks, and the
+// page's dialog.
 
-import { $, act, draft, layout, send } from "./state.js";
+import { $, act, layout, send } from "./state.js";
 import { followFocus } from "./panes.js";
 import { paintHint } from "./bottom.js";
-import { authors, paintThreads, units, who } from "./review.js";
-import { pinClick, place } from "./pages.js";
+import { units } from "./review.js";
+import { paintPage, place } from "./comment.js";
 
 // The spinner in a browser pane's header: while the page loads, handles a click, or waits on a
 // request the click started.
@@ -50,6 +50,12 @@ export function emuFit(el) {
   if (!e) return { x: 0, y: 0, s: 1 };
   const s = Math.min(1, (c.clientWidth - 24) / e.w, (c.clientHeight - 24) / e.h);
   return { x: (c.clientWidth - e.w * s) / 2, y: (c.clientHeight - e.h * s) / 2, s };
+}
+
+// An event's point on the page, in the page's CSS px.
+export function pointOf(el, e) {
+  const r = el.querySelector(".view canvas").getBoundingClientRect(), { x, y, s } = emuFit(el);
+  return { x: (e.clientX - r.left - x) / s, y: (e.clientY - r.top - y) / s };
 }
 
 // The last frame, 1:1 from the top left, or an emulated page in its box with a shadow; a resize
@@ -123,19 +129,10 @@ export function onBrowser(m) {
     if (emu) chip.textContent = `${emu.w}×${emu.h}`;
     drawFrame(el);
     place(m.id);
-    paintMarks(m.id);
   }
   paintSpin(el);
   paintHint();
-  // The cursor's thread floats below its element, as on an HTML page (`onPage`).
-  const folded = ts => ts?.find(t => t.line === m.line)?.collapsed;
-  if (el.line !== m.line || folded(el.threads) !== folded(m.threads)) el.shut = null;
-  el.threads = m.threads;
-  el.card = m.card;
-  el.line = m.line;
-  paintThreads(m.id);
-  // A pin shows its thread's authors and count.
-  paintMarks(m.id);
+  paintPage(m.id, m);
 }
 
 // The agent's click and typing in a browser pane: a ring at the click, an outline on the field. The
@@ -183,53 +180,6 @@ export function onShot(m) {
   view.classList.remove("shot");
   void view.offsetWidth;
   view.classList.add("shot");
-}
-
-// A pin's authors: each one's initial, and whether it's an agent.
-export const pinWho = t => [...new Set(authors(t))].map(a => [([...who(a)][0] ?? "?").toUpperCase(), a !== null]);
-
-// A browser pane's outlines, tags and pins, drawn over the canvas as the agent's marks are: the page
-// holds none of them, so the agent's screenshots and snapshots show the page as the user's browser
-// would. browser.js sends the boxes in the frame's px.
-export function paintMarks(id) {
-  const el = $("p" + id), view = el?.querySelector(".view");
-  if (!view) return;
-  let layer = view.querySelector(".marks");
-  if (!layer) (layer = document.createElement("div")), (layer.className = "marks"), view.append(layer);
-  layer.replaceChildren();
-  el.pinAt = null;
-  const m = el.marks;
-  if (!m) return;
-  const t = emuFit(el), x = n => t.x + n * t.s, y = n => t.y + n * t.s;
-  const add = (cls, style, text) => {
-    const d = document.createElement("div");
-    d.className = cls;
-    Object.assign(d.style, style);
-    if (text) d.textContent = text;
-    layer.append(d);
-    return d;
-  };
-  const box = (cls, [top, l, b, r], tag) => {
-    add("mk " + cls, { left: x(l) + "px", top: y(top) + "px", width: (r - l) * t.s + "px", height: (b - top) * t.s + "px" });
-    if (tag) add("mk-tag", { left: x(l) - 4 + "px", top: Math.max(0, y(top) - 20) + "px" }, tag);
-  };
-  for (const [, ...b] of m.th) box("th", b);
-  if (m.hl) box("hl", m.hl);
-  if (m.cur) box("cur", ...m.cur);
-  if (m.hov) box("hov", ...m.hov);
-  // Each thread's pin at its element's top-right corner. A click opens its thread.
-  for (const [line, top, , , r] of m.th) {
-    const th = el.threads?.find(t => t.line === line);
-    if (!th) continue;
-    const pin = add("mk-pin", { left: Math.max(0, Math.min(x(r) - 8, view.clientWidth - 60)) + "px", top: Math.max(0, y(top) - 12) + "px" });
-    for (const [initial, agent] of pinWho(th)) {
-      pin.append(Object.assign(document.createElement("span"), { className: agent ? "av agent" : "av", textContent: initial }));
-    }
-    pin.append(String(th.notes.length));
-    pin.addEventListener("pointerenter", () => (el.pinAt = line));
-    pin.addEventListener("pointerleave", () => (el.pinAt = null));
-    pin.addEventListener("click", () => (draft() ? followFocus(true) : pinClick(id, line)));
-  }
 }
 
 // The page's dialog, which the screencast doesn't draw: over the canvas, as in a browser tab.

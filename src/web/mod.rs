@@ -26,7 +26,7 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::cursor::{cursor_block, on_card, on_stop, step, toggle_block_threads};
+use crate::panel::cursor::{step, toggle_block_threads};
 use crate::panel::is_page;
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
@@ -76,6 +76,11 @@ pub(crate) const ASSETS: &[(&str, &str, &[u8])] = &[
         "/browser-pane.js",
         "text/javascript",
         include_bytes!("client/browser-pane.js"),
+    ),
+    (
+        "/comment.js",
+        "text/javascript",
+        include_bytes!("client/comment.js"),
     ),
     (
         "/bottom.js",
@@ -572,9 +577,7 @@ impl WebServer {
         } else {
             tracing::debug!("a view joined");
         }
-        // A new view starts with comment mode off, so Laura's browser turns it off too.
         for page in tab.browsers.values_mut() {
-            page.comment = false;
             page.new_view();
         }
         let mut v = View::new(rx, tx, tab.focus);
@@ -648,9 +651,7 @@ impl WebServer {
                 a @ (UserAction::BrowserMouse { .. }
                 | UserAction::BrowserKey { .. }
                 | UserAction::BrowserText { .. }
-                | UserAction::BrowserBlur { .. }
-                | UserAction::BrowserCommentMode { .. }
-                | UserAction::BrowserReveal { .. }),
+                | UserAction::BrowserBlur { .. }),
             ) => {
                 if let Err(e) = tab.act(a) {
                     tracing::debug!(error = %e, "a page's input failed");
@@ -673,13 +674,6 @@ impl WebServer {
         tab: &mut Tab,
         a: UserAction,
     ) -> Result<Option<String>, Error> {
-        let comment = match a {
-            UserAction::BeginComment { pane } | UserAction::BrowserPick { pane, .. } => Some(pane),
-            _ => None,
-        };
-        if let Some(pane) = comment {
-            snap_to_block(tab, pane);
-        }
         let handled = match a {
             UserAction::MoveCursor { pane, delta } => step(tab.panel_mut(pane)?, delta),
             UserAction::ToggleThread { pane, line: None } => {
@@ -801,18 +795,6 @@ fn act_reply(res: Result<Option<String>, Error>) -> Value {
             json!({"t": "acted", "ok": false, "text": e.to_string(), "retry": true})
         }
         Err(e) => json!({"t": "acted", "ok": false, "text": e.to_string()}),
-    }
-}
-
-/// A new comment goes on the block's first line; on a stop, on that line; on a thread's card, it
-/// joins that thread.
-fn snap_to_block(tab: &mut Tab, pane: PaneId) {
-    if let Ok(p) = tab.panel_mut(pane)
-        && let Some(start) = cursor_block(p)
-            .filter(|b| !on_card(p, b) && !on_stop(p, b))
-            .map(|b| b.rows.start)
-    {
-        p.cursor = start;
     }
 }
 
@@ -1115,10 +1097,10 @@ fn reconcile(bases: &mut Bases, files: &Files, root: &Path, tab: &Tab) {
         };
         let page = format!("/f/{n}/{}?v={:016x}", pct_encode(name), content_hash(p));
         if *url != page {
-            // The block keeps `lauraDraw` out of the page's globals.
+            // The block keeps `lauraMarks` out of the page's globals.
             let script = concat!(
                 "<script>{\n",
-                include_str!("client/draw.js"),
+                include_str!("../../assets/web/marks.js"),
                 "\n",
                 include_str!("client/page.js"),
                 "\n}</script>"

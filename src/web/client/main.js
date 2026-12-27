@@ -4,9 +4,10 @@
 import { $, act, acts, draft, layout, pane, patchModes, root, setWs, terms, ui, ws } from "./state.js";
 import { fitShell, makeProbe, measure, report } from "./term.js";
 import { forgetDrawer, onLayout, paintGlance, resetFocus } from "./panes.js";
-import { onAgent, onBrowser, onFrame, onShot, paintMarks } from "./browser-pane.js";
+import { onAgent, onBrowser, onFrame, onShot } from "./browser-pane.js";
+import { onMarks } from "./comment.js";
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
-import { frameOf, onPage, onPane, place, setCommentMode } from "./pages.js";
+import { onPage, onPane } from "./pages.js";
 import { onFiles, paintHelp } from "./selector.js";
 import { framed, go, paintSwitcher, showOverlay } from "./workspaces.js";
 import { onHistory } from "./history.js";
@@ -29,8 +30,6 @@ export function connect() {
     delete el.querySelector(".view").dataset.key;
     el.first = true;
   }
-  // Laura turned comment mode off for the new view; `send` is a no-op until the socket opens.
-  if (ui.commentMode !== null) setCommentMode(null);
   let laid = false, moved = false;
   const url = new URL("ws" + location.search, location);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -98,17 +97,9 @@ export function connect() {
       case "copy":
         navigator.clipboard?.writeText(m.text).catch(() => {});
         break;
-      // A browser pane's cursor element's box, and the boxes it outlines.
-      case "rect": {
-        const f = pane(m.id)?.kind === "browser" && frameOf(m.id);
-        if (f) (f.rect = Array.isArray(m.rect) ? m.rect : null), place(m.id);
+      case "marks":
+        if (pane(m.id)?.kind === "browser") onMarks(m.id, m.marks);
         break;
-      }
-      case "marks": {
-        const el = pane(m.id)?.kind === "browser" && $("p" + m.id);
-        if (el) (el.marks = m.marks), paintMarks(m.id);
-        break;
-      }
       case "acted": {
         const a = acts.shift();
         if (!m.ok) showNotice(m.text, 5, a?.pane, !!m.retry);
@@ -148,9 +139,9 @@ export function connect() {
 // Not the user's move, so not `focusPane`: `layout` is still the old frame here.
 function reopenDraft(m, d) {
   act({ act: "focus", pane: d.pane });
-  if (d.kind === "comment") act({ act: "set_cursor", pane: d.pane, line: d.line });
   // Laura's notice shows a failed begin; the box closes with it.
-  act({ act: d.kind === "comment" ? "begin_comment" : "begin_review", pane: d.pane }, r => r.ok || (patchModes(null, "draft"), onLayout(layout)));
+  const begin = d.kind === "comment" ? { act: "begin_comment", at: { line: d.line } } : { act: "begin_review" };
+  act({ ...begin, pane: d.pane }, r => r.ok || (patchModes(null, "draft"), onLayout(layout)));
   Object.assign(m, { focus: d.pane, draft: d, modes: [...m.modes, "draft"] });
   ui.box.busy = false;
 }

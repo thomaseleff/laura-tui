@@ -34,7 +34,7 @@ impl Tab {
         // A file in a browser pane's place closes its page.
         self.browsers.remove(&id);
         let (mut diff_warning, mut highlight_warning) = (None, None);
-        let panel = if browser::is_url(path) {
+        let mut panel = if browser::is_url(path) {
             Panel::page(path.to_string())
         } else {
             let mut panel = Panel::open(path.to_string());
@@ -50,6 +50,9 @@ impl Tab {
             diff_warning = diff.then(|| panel.set_diff_view(true).err()).flatten();
             panel
         };
+        if let Some(old) = self.panels.get(&id) {
+            panel.replaces(old);
+        }
         self.panels.insert(id, panel);
         let mut warnings = vec![];
         if !self.agent {
@@ -582,6 +585,7 @@ impl Tab {
             // Not `set_highlight`: the cursor stays where the user left it.
             let row = p.anchor(&s, &q, &u);
             p.highlight = Some((row, row));
+            p.show_highlight();
         }
         self.log_event(Event::Highlight {
             pane: target,

@@ -10,11 +10,12 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `term.js`: the shell's and each editor pane's xterm.js, `termKeys`, the shell's links (`PATH`), and the grid's cell.
 - `head.js`: the pane header.
 - `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the drawer and its grip and start height, a browser pane's pointer, `focusPane` and `followFocus`.
-- `browser-pane.js`: a browser pane's screen frames, live badge, marks, pins and dialog.
+- `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
+- `comment.js`: what an HTML page and a browser pane share: the outlines, tags and pins, the place of the cursor's thread, comment mode, and what `c` comments on.
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
-- `pages.js`: a file pane's rows and pages, comment mode, and a page's pins.
+- `pages.js`: a file pane's rows and pages, and what a pane scrolls to.
 - `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
 - `keys.js`: the keydown listener, one function for each mode and each kind of pane, and the window's paste, copy and resize.
 - `workspaces.js`: the workspace switcher, its menu, the browser tab, and the overlay.
@@ -22,7 +23,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 
 Every focus move the user makes calls `focusPane` (`panes.js`), which tells Laura. A route that moves only the DOM focus calls `followFocus`, which follows Laura's focus.
 
-Laura holds the modes in `Tab` (`src/tab/mode.rs`): the help, the pane selector, the quit question, the lock and the draft. The `layout` frame lists them in `modes`, with the open draft in `draft`. Only the overlay on close and the workspace switcher's menu live in the client. `modes()` lists every mode that is on, first to last: the client's two, then Laura's. `mode()`, its first, takes a keystroke. The keydown listener and `termKeys` ask `mode()`. `ui` holds only what the client draws of a mode, such as the pane selector's row and the draft's text.
+Laura holds the modes in `Tab` (`src/tab/mode.rs`): the help, the pane selector, the quit question, the lock and the draft. The `layout` frame lists them in `modes`, with the open draft in `draft`. Only the overlay on close, the workspace switcher's menu and comment mode live in the client. Comment mode belongs to a pane, not to `modes()`: `onLayout` ends it when the pane closes or takes no comment (`takes_comment`, from `Tab::comment_gate`). `modes()` lists every mode that is on, first to last: the client's two, then Laura's. `mode()`, its first, takes a keystroke. The keydown listener and `termKeys` ask `mode()`. `ui` holds only what the client draws of a mode, such as the pane selector's row and the draft's text.
 
 A keystroke that changes a mode sends its `act` and patches the client's copy of `layout.modes` (`act`'s `patch`), so the next keystroke goes to the new mode before Laura's reply. The lock's patch also opens the drawer (`drawer_open`) when the shell takes the lock's keystrokes, so the shell's terminal shows and takes them. The copy holds until Laura's `acted` for that act; a `layout` frame from before it keeps the patch. What a rule decides, such as the focus or the end of the draft, comes only from Laura.
 
@@ -48,7 +49,7 @@ Laura sends these frames to the view:
 | `rows` | Only the rows of a file pane that changed | `send_panes` (`frames.rs`) | `onPane` |
 | `page` | An HTML page in a file pane | `send_panes` (`frames.rs`) | `onPage` |
 | `browser` | A browser pane's URL and state | `send_browsers` (`frames.rs`) | `onBrowser` |
-| `editable`, `agent`, `screenshot`, `copy`, `rect`, `marks` | Events in a browser pane | `browser.rs`, through `take_out`; `sync` adds the pane `id` | their `case` in `connect` |
+| `editable`, `agent`, `screenshot`, `copy`, `marks` | Events in a browser pane | `browser.rs`, through `take_out`; `sync` adds the pane `id` | their `case` in `connect` |
 | `acted` | The reply to each `act`: `ok`, the text of an error, `retry` for a failed submit, and a begun comment's seed | `WebServer::sync` | the `acts` queue |
 | `notice` | A notice, on a pane when the frame has `pane` | `WebServer::sync` | `showNotice` |
 | `moved` | A newer view took over the workspace | `WebServer::sync` | the overlay on close |
@@ -57,6 +58,14 @@ Laura sends these frames to the view:
 A binary frame is `framed`: an 8-byte big-endian pane id, then the bytes. For the shell, the bytes are PTY output (`terms.get(id).write`). For a browser pane, the bytes are a screen frame (`onFrame`).
 
 The view sends these frames to Laura, and `sync` reads each one in its inbound branch: `act` (a `UserAction`), `visit`, `view`, `shell`, `size`, `ack` and `quit`.
+
+## Pages
+
+An HTML page (`page.js`) and a browser pane's page (`assets/web/browser.js`) share `assets/web/marks.js`: the scroll for a request (`lauraShow`) and the boxes of what Laura shows (`lauraMarks`). The web app draws the boxes over both with `paintMarks` (`comment.js`). Only an HTML page draws its own outlines, so that they never trail a scroll.
+
+- **A kind of page supplies only what differs** (`kindOf` in `comment.js`): `at`, the place under the pointer for `begin_comment`; `toPane`, a box of the page's in the pane's px; and `drawn`, whether the web app draws the outlines. The rest is one function for both. `tests/client/each_pane.rs` runs each step on both kinds.
+- **Check what a page sends.** An HTML page's own script can post a message as `page.js` does, so `isMarks` checks each field, and a message does only what a click on the page could do.
+- **`cur` has the cursor's element also without an outline**, because the open thread floats beside it. `outlined` in the `page` and `browser` frames, with the focus, decides the outline.
 
 ## Escaping
 
@@ -101,7 +110,7 @@ A client test that waits for the wrong state passes on a fast machine and fails 
 - **Change the page's size only with `Client::resize`.** It waits for Chrome's `resize` event, which Chrome fires at its next rendering step, also after the test's next check under load.
 - **Test a stale frame by replaying it.** The rig runs Laura only on `pump`, so the acts that the test sent stay unanswered until the next `until`. Send the keystrokes with no `until` between them, then replay Laura's old frame through `ws.onmessage` (`a_stale_layout_leaves_the_closed_pane_selector_closed`). Do not wait for a timing to happen.
 - **Keep each frame that a wait did not check.** Wait for the state that the check needs. A frame that comes before an `acted` can be the frame that the next wait needs (`act()`, #205).
-- **Click into an HTML page only after the page reports from inside its frame**, such as its `rect` (`a_click_in_an_html_page_folds_the_shell_buttons_say`). Before that report, the page's script can miss the click.
+- **Click into an HTML page only after the page reports from inside its frame**, such as its `marks` (`a_click_in_an_html_page_folds_the_shell_buttons_say`). Before that report, the page's script can miss the click.
 - **Send input only through `Client`'s methods.** They send what a mouse and a keyboard send, such as `buttons` from the press to the release. A test that needs a hover first calls `hover`: `click` does not move the pointer.
 
 `LINKS` in `tests/client.rs` lists the shell's lines and the links in each. A change to `PATH` or to the shell's link provider adds rows to `LINKS`.

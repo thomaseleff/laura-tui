@@ -38,7 +38,6 @@ pub const NO_EDIT: &str =
     "a browser pane has no editor: run laura open <file> --edit on the page's source file";
 /// The notice for an address-field URL that isn't http or https.
 pub const ONLY_HTTP: &str = "⚠ Use an http or https URL in a browser pane.";
-pub const NO_ELEMENT: &str = "⚠ Point at an element to comment on it.";
 pub const DIALOG_OPEN: &str = "⚠ Close the page's dialog before you comment.";
 pub const LOADING: &str = "⚠ When the page loads, try again.";
 /// The notice when Laura's browser exits mid-session. It names the browser pane, because a narrow
@@ -964,7 +963,13 @@ const TEXT: &str = "textarea, select, input:not([type=checkbox], [type=radio], [
 const PAGE_JS: &str = include_str!("../assets/web/browser-page.js");
 
 /// Finds the threads' elements in each document, in the isolated world `laura`.
-const BROWSER_JS: &str = concat!("{\n", include_str!("../assets/web/browser.js"), "\n}");
+const BROWSER_JS: &str = concat!(
+    "{\n",
+    include_str!("../assets/web/marks.js"),
+    "\n",
+    include_str!("../assets/web/browser.js"),
+    "\n}"
+);
 
 /// What `Page::poll` reports to the tab.
 #[derive(Debug, PartialEq)]
@@ -1049,12 +1054,8 @@ pub struct Page {
     world: Option<i64>,
     /// The scene that browser.js last drew, so an unchanged scene isn't sent again.
     drawn: Option<String>,
-    /// The cursor's element's box that browser.js last sent, for a new view.
-    rect: Value,
-    /// The boxes that the web app outlines, as browser.js last sent them, for a new view.
+    /// The boxes that browser.js last sent (`lauraMarks` in marks.js), for a new view.
     marks: Value,
-    /// Comment mode: a hover outlines the element under the pointer.
-    pub comment: bool,
     /// The popups this page opened that Laura closed, so a later event doesn't load one again.
     popups: HashSet<String>,
 }
@@ -1063,25 +1064,6 @@ pub struct Page {
 fn numbers(v: &Value, n: usize) -> bool {
     v.as_array()
         .is_some_and(|a| a.len() == n && a.iter().all(Value::is_number))
-}
-
-/// browser.js's marks: `th` holds `[line, top, left, bottom, right]` per thread, `hl` a box or
-/// null, and `cur` and `hov` a box with its tag (a string, or null for none), or null.
-fn is_marks(m: &Value) -> bool {
-    let tagged = |v: &Value| {
-        v.is_null()
-            || v.as_array().is_some_and(|a| {
-                a.len() == 2 && numbers(&a[0], 4) && (a[1].is_null() || a[1].is_string())
-            })
-    };
-    let thread = |t: &Value| {
-        t.as_array()
-            .is_some_and(|a| a.len() == 5 && a[0].is_u64() && a[1..].iter().all(Value::is_number))
-    };
-    m["th"].as_array().is_some_and(|th| th.iter().all(thread))
-        && (m["hl"].is_null() || numbers(&m["hl"], 4))
-        && tagged(&m["cur"])
-        && tagged(&m["hov"])
 }
 
 /// browser.js's element: its CSS selector, its quote and its page's URL.
@@ -1146,9 +1128,7 @@ impl Page {
             out: vec![],
             world: None,
             drawn: None,
-            rect: Value::Null,
             marks: Value::Null,
-            comment: false,
             popups: HashSet::new(),
         };
         let attached = cdp.call(
@@ -1248,14 +1228,9 @@ impl Page {
         &self.title
     }
 
-    /// The boxes that the web app outlines on the page, as browser.js last sent them.
+    /// The boxes that browser.js last sent: the threads', the highlight's and the cursor's element's.
     pub fn marks(&self) -> &Value {
         &self.marks
-    }
-
-    /// The cursor's element's box, as browser.js last sent it: a new view gets it.
-    pub fn rect(&self) -> &Value {
-        &self.rect
     }
 
     /// Set the window and the page to `size` and restart the screencast there, at
@@ -1495,10 +1470,9 @@ impl Page {
         }
     }
 
-    /// browser.js's reply: the cursor's element's box, the boxes that the web app outlines, the
-    /// lost threads, or a click or an input on the page, for the agent's marks. The page's content
-    /// shapes the reply, so each field's type is checked. A frame in the page (`top` false) reports
-    /// only clicks and input.
+    /// browser.js's reply: the boxes that the web app draws over the page, the lost threads, or a
+    /// click or an input on the page, for the agent's marks. The page's content shapes the reply, so
+    /// each field's type is checked. A frame in the page (`top` false) reports only clicks and input.
     fn on_binding(&mut self, payload: &str, top: bool, out: &mut Vec<Event>) {
         let Ok(m) = serde_json::from_str::<Value>(payload) else {
             return;
@@ -1518,15 +1492,8 @@ impl Page {
         if !top {
             return;
         }
-        if let Some(rect) = m.get("rect")
-            && (numbers(rect, 4) || rect.is_null())
-        {
-            self.rect = rect.clone();
-            self.out.push(json!({"t": "rect", "rect": rect}));
-        }
-        if let Some(marks) = m.get("marks")
-            && is_marks(marks)
-        {
+        // The web app checks the boxes of each kind of page (`isMarks`).
+        if let Some(marks) = m.get("marks") {
             self.marks = marks.clone();
             self.out.push(json!({"t": "marks", "marks": marks}));
         }
@@ -1548,9 +1515,8 @@ impl Page {
         self.send("Runtime.evaluate", params)
     }
 
-    /// Draw the pane's threads and cursor (`Panel::scene`) on the page, with comment mode.
-    pub fn draw(&mut self, mut scene: Value) {
-        scene["comment"] = self.comment.into();
+    /// Draw the pane's threads and cursor (`Panel::scene`) on the page.
+    pub fn draw(&mut self, scene: Value) {
         let scene = scene.to_string();
         if self.world.is_none() || self.drawn.as_ref() == Some(&scene) {
             return;
@@ -1609,11 +1575,6 @@ impl Page {
     /// The page has no `laura` world yet, so `find` can't look.
     pub fn loading(&self) -> bool {
         self.world.is_none()
-    }
-
-    /// Scroll the highlight's element into view.
-    pub fn reveal(&self) {
-        self.evaluate("__laura.reveal()");
     }
 
     /// Whether a text field has the focus, after a click at the point or a load (at `(-1, -1)`).
@@ -1810,19 +1771,16 @@ impl Page {
     }
 
     /// The view's events since the last call: `editable` after each release, `copy` after a drag,
-    /// `agent` for the agent's click or input, `screenshot` for the agent's screenshot, `rect` for
-    /// the cursor's element's box, and `marks` for the boxes that the web app outlines.
+    /// `agent` for the agent's click or input, `screenshot` for the agent's screenshot, and
+    /// `marks` for the boxes that the web app draws over the page.
     pub fn take_out(&mut self) -> Vec<Value> {
         std::mem::take(&mut self.out)
     }
 
     /// A new view: drop the events that no view saw, and send again the page's state that the old
-    /// view took: the cursor's element's box and the focused field.
+    /// view took: the boxes over the page and the focused field.
     pub fn new_view(&mut self) {
-        self.out = vec![
-            json!({"t": "rect", "rect": self.rect}),
-            json!({"t": "marks", "marks": self.marks}),
-        ];
+        self.out = vec![json!({"t": "marks", "marks": self.marks})];
         self.ask_focus(-1.0, -1.0, false, false);
     }
 

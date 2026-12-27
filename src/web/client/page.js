@@ -15,12 +15,39 @@
   const pick = t => real(t?.closest?.("[data-laura-line]"));
   // An element's name, as the workspace's thread labels read it.
   const label = el => `<${el.tagName.toLowerCase()}${el.id ? "#" + el.id : el.classList[0] ? "." + el.classList[0] : ""}>`;
-  const apply = lauraDraw({
-    label: el => `L${el.dataset.lauraLine} ${label(el)}`,
+  // The outlines are on the elements, so they never trail a scroll as the web app's tags and pins do.
+  const style = document.createElement("style");
+  style.textContent = "[data-laura-th] { outline: 1.5px dashed #9aa2ea; outline-offset: 2px; }"
+    + " [data-laura-hl] { outline: 2px solid #ebcb8b; background: #ebcb8b22; outline-offset: 2px; }"
+    + " [data-laura-cur] { outline: 1.5px solid #4f5bd5; outline-offset: 2px; }"
+    + " [data-laura-cm], [data-laura-cm] * { cursor: crosshair !important; }"
+    + " [data-laura-hov] { outline: 2px solid #4f5bd5; background: #4f5bd510; outline-offset: 2px; }";
+  (document.head ?? document.documentElement).append(style);
+  // Puts `data-laura-<name>` on the elements `els` alone.
+  const outline = (name, els) => {
+    for (const el of document.querySelectorAll(`[data-laura-${name}]`)) els.includes(el) || el.removeAttribute("data-laura-" + name);
+    for (const el of els) el.setAttribute("data-laura-" + name, "");
+  };
+  let hov = null;
+  const outlineHover = () => outline("hov", comment && hov ? [hov] : []);
+  const apply = lauraMarks({
+    send: marks => post({ laura: "marks", marks }),
+    at: (x, y) => [x, y],
     pick,
-    onRect: r => post(r ? { laura: "rect", top: r.top, left: r.left, bottom: r.bottom, right: r.right } : { laura: "rect" }),
-    onPin: line => post({ laura: "line", line, pin: true }),
+    name: el => `L${el.dataset.lauraLine} ${label(el)}`,
+    onHover: el => ((hov = el), outlineHover()),
   });
+  // Where `c` comments. A scroll puts another element under a still pointer with no `pointermove`. The web
+  // app sees where the pointer goes next: Chrome can send a `mouseout` here while the pointer stays.
+  const point = (e, moved) => post({ laura: "at", line: +pick(e.target)?.dataset.lauraLine || null, moved });
+  addEventListener("pointermove", e => point(e, true), true);
+  addEventListener("mouseover", e => point(e, false), true);
+  // In comment mode, a press moves no focus, selects nothing, and reaches no handler of the page's.
+  // ponytail: a page's own capture listener on `window`, added before this script, still runs;
+  // inject this script at the start of `<head>` if a page needs it.
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "dblclick"]) {
+    addEventListener(type, e => comment && (e.preventDefault(), e.stopImmediatePropagation()), true);
+  }
   let down;
   addEventListener("mousedown", e => (down = [e.screenX, e.screenY]), true);
   addEventListener("click", e => {
@@ -31,7 +58,7 @@
       e.stopImmediatePropagation();
       const el = pick(t);
       // A click on blank space picks nothing, and focuses the pane and gives the keystrokes back too.
-      post(el ? { laura: "line", line: (last = +el.dataset.lauraLine), pick: true } : { laura: "line", line: null });
+      post(el ? { laura: "line", line: +el.dataset.lauraLine, pick: true } : { laura: "line", line: null });
       return;
     }
     const el = t?.closest("[data-laura-line]");
@@ -52,8 +79,6 @@
       : !based ? href
       : u.pathname.startsWith(dir) ? u.pathname.slice(dir.length) + u.hash : null;
     if (to != null || here) e.preventDefault();
-    // The clicked element is in view, so the cursor that comes back for it doesn't scroll.
-    if (el) last = +el.dataset.lauraLine;
     // After the click's default action, which moves focus to a label's field.
     setTimeout(() => {
       const a = document.activeElement;
@@ -82,11 +107,11 @@
   HTMLFormElement.prototype.submit = function () { if (dialog(this)) submit.call(this); };
   // Gives the keystrokes back to the workspace after a click in a text field.
   addEventListener("keydown", e => e.isTrusted && e.key === "Escape" && post({ laura: "esc" }), true);
-  let last, lastHl;
-  addEventListener("message", e => {
-    if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
-    const { cursor, threads, highlight } = e.data;
-    comment = !!e.data.comment;
+  // Laura's last message.
+  let last;
+  const draw = () => {
+    const { cursor, threads, highlight, outlined, show } = last;
+    comment = !!last.comment;
     const tagged = [...document.querySelectorAll("[data-laura-line]")];
     const line = el => +el.dataset.lauraLine;
     // The first element that starts on line `n`, else on the nearest line above it.
@@ -94,11 +119,6 @@
       const top = tagged.reduce((m, el) => (line(el) <= n ? Math.max(m, line(el)) : m), 0);
       return tagged.find(el => line(el) === top);
     };
-    const drawn = [];
-    for (const t of threads ?? []) {
-      const el = at(t.line);
-      if (el) drawn.push([el, { ...t, tip: "L" + t.line }]);
-    }
     // ponytail: a start-tag approximation of the highlighted lines; an element that starts above
     // the range isn't marked when another element starts inside it.
     let hl = [];
@@ -110,21 +130,19 @@
       hl = inside.filter(el => !nested(el));
       if (!hl.length && at(lo)) hl = [at(lo)];
     }
-    const cur = cursor == null ? null : real(at(cursor));
-    // `again`: the pane grew after a jump that it was too small to show.
-    if ((cursor !== last || e.data.again) && cur) {
-      // A jump centers an element off screen, or puts its top at the top when it's taller than
-      // the view, as the TUI does. `scrollIntoView` also scrolls a page's own scroll box.
-      const r = cur.getBoundingClientRect();
-      if (e.data.jump && (r.top < 0 || r.bottom > innerHeight)) cur.scrollIntoView({ block: r.height > innerHeight ? "start" : "center" });
-      else cur.scrollIntoView({ block: "nearest" });
-    }
-    last = cursor;
-    // `scroll`: a click on the pane header's highlight chip.
-    if (e.data.scroll || String(highlight) !== lastHl) hl[0]?.scrollIntoView({ block: "center" });
-    lastHl = String(highlight);
-    // The panel's cursor line, even when the pane doesn't have the focus.
-    const anchor = Number.isInteger(e.data.line) ? real(at(e.data.line)) : null;
-    apply({ threads: drawn, cur, anchor, hl, comment });
+    const cur = Number.isInteger(cursor) ? real(at(cursor)) : null;
+    const th = (threads ?? []).map(n => [at(n), n]).filter(([el]) => el);
+    document.documentElement.toggleAttribute("data-laura-cm", comment);
+    outline("th", th.map(([el]) => el));
+    outline("hl", hl);
+    outline("cur", cur && outlined ? [cur] : []);
+    outlineHover();
+    apply({ threads: th, cur, hl: null });
+    lauraShow(show.to === "highlight" ? hl[0] : cur, show, draw);
+  };
+  addEventListener("message", e => {
+    if (e.source !== parent || typeof e.data !== "object" || !e.data) return;
+    last = e.data;
+    draw();
   });
 })();
