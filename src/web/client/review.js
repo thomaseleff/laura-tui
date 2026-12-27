@@ -2,7 +2,7 @@
 // review body, the thread list and **More**), and the draft from `c` or `Shift+S` to its save or
 // submit.
 
-import { $, act, draft, esc, layout, pane, patchModes, ui } from "./state.js";
+import { $, act, acts, draft, esc, layout, pane, patchModes, ui } from "./state.js";
 import { headClick, ic, tip, TOOLS } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { clearRetryNotice, paintHint, paintStatus } from "./bottom.js";
