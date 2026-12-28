@@ -7,6 +7,7 @@ import { focusPane, followFocus } from "./panes.js";
 import { onMarks, onPointed, outlines, paintMarks, paintPage } from "./comment.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
 import { begin, goThread, keepDraft, paintThreads, units } from "./review.js";
+import { cw } from "./term.js";
 
 // A row's or block's text, without its gutter.
 function unitText(u) {
@@ -48,8 +49,8 @@ const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap
   .filter(r => r.dataset.change === t.dataset.change);
 
 // The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
-// wrapped line, a code block whole, a table's rows. `null` for a line that shows no text, and for a
-// removed-lines row, which is not a line of the file.
+// wrapped line, a code block whole, a table's rows, or one cell where a line with no text starts.
+// `null` for a removed-lines row, which is not a line of the file.
 export function lineBox(t) {
   if (t.matches(".gap")) return null;
   const md = t.querySelector(":scope > .md"), c = md?.childElementCount === 1 ? md.firstElementChild : t;
@@ -58,7 +59,11 @@ export function lineBox(t) {
   else if (c.matches("pre, tr")) rs = [c.getBoundingClientRect()];
   else if (t.matches(".row")) rs = rowsOf(t).flatMap(textRects);
   else rs = textRects(t);
-  if (!rs.length) return null;
+  if (!rs.length) {
+    // A line with no text is a cell where its text would start, so it takes a comment and an outline.
+    const b = t.getBoundingClientRect(), g = t.querySelector(":scope > .g");
+    rs = [new DOMRect(g ? g.getBoundingClientRect().right : b.left, b.top, cw, b.height)];
+  }
   // A code block and a table scroll sideways, so a long line shows up to their edges.
   const clip = c.closest("pre, table")?.getBoundingClientRect() ?? { left: -Infinity, right: Infinity };
   const left = Math.max(clip.left, Math.min(...rs.map(r => r.left))), right = Math.min(clip.right, Math.max(...rs.map(r => r.right)));
@@ -66,7 +71,7 @@ export function lineBox(t) {
   return right > left ? new DOMRect(left, top, right - left, bottom - top) : null;
 }
 
-// The innermost line of pane `el` under the pointer, or `null` off the lines and on a blank one. Read
+// The innermost line of pane `el` under the pointer, or `null` off the lines. Read
 // when needed: a reload or a scroll can put another line under a still pointer.
 export function lineAt(el) {
   const t = [...el.querySelectorAll(".rows [data-line]:hover")].at(-1);

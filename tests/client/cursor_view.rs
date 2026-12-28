@@ -475,3 +475,89 @@ fn a_thread_keeps_its_line_plain() -> Result<()> {
     }
     Ok(())
 }
+
+/// Pane 1's outline `.mk.{mk}` is as high as `line`'s row.
+fn outline_on_row(line: u32, mk: &str) -> String {
+    format!(
+        "(o => !!o && (r => Math.round(o.top) === Math.round(r.top) && Math.round(o.bottom) === Math.round(r.bottom)) \
+           (document.querySelector('#p1 .rows > [data-line=\"{line}\"]').getBoundingClientRect())) \
+         (document.querySelector('#p1 .rows > .marks .mk.{mk}')?.getBoundingClientRect())"
+    )
+}
+
+/// A blank line, a line of only spaces and a blank line of a code block each take a comment, from
+/// `c` and from a click in comment mode, and show their outline (#406, #428).
+#[test]
+fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_file(&path, "a.txt", "one\n\n  \nfour\n")?;
+    let draft_on = |line: u32| {
+        format!(
+            "!acts.length && layout.draft?.line === {line} && document.activeElement?.matches('.draft textarea')"
+        )
+    };
+    let no_draft = "!acts.length && !layout.draft";
+    for line in [2, 3] {
+        point_at_line(&mut r, &c, line as usize);
+        c.press(C);
+        c.until(&mut r, "the comment's box from c", &draft_on(line));
+        c.press(ESCAPE);
+        c.until(&mut r, "no box", no_draft);
+    }
+    c.eval("document.querySelector('#p1 [data-act=cm]').click()")
+        .unwrap();
+    // Left of the comment mode's hint, which floats over the middle of the top lines.
+    let at = c.until(
+        &mut r,
+        "comment mode",
+        "document.getElementById('p1').classList.contains('comment-mode') \
+         && (b => [b.x + 20, b.y + b.height / 2])(document.querySelector('#p1 .rows > [data-line=\"2\"]').getBoundingClientRect())",
+    );
+    let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "the outline under the pointer",
+        &outline_on_row(2, "hov"),
+    );
+    c.click(x, y);
+    c.until(&mut r, "the comment's box from a click", &draft_on(2));
+    c.press(ESCAPE);
+    c.until(&mut r, "no box", no_draft);
+
+    r.drive(&["comment", "2", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the outline on the blank line",
+        &outline_on_row(2, "cur"),
+    );
+
+    // Line 3 is the code block's blank line.
+    let md = dir.path().join("a.md");
+    std::fs::write(&md, "```\nx\n\ny\n```\n")?;
+    assert_eq!(r.drive(&["open", &md.to_string_lossy()]), "2");
+    c.until(
+        &mut r,
+        "the code block's pane, focused",
+        "layout.focus === 2 && !acts.length && document.querySelector('#p2 .rows > [data-row]')",
+    );
+    c.eval("document.querySelector('#p2 [data-act=cm]').click()")
+        .unwrap();
+    let at = c.until(
+        &mut r,
+        "comment mode on the code block",
+        "document.getElementById('p2').classList.contains('comment-mode') \
+         && (b => b.height && [b.x + 20, b.y + b.height / 2])(document.querySelector('#p2 pre [data-line=\"3\"]')?.getBoundingClientRect())",
+    );
+    c.click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.until(
+        &mut r,
+        "the comment's box on the blank code line",
+        &draft_on(3),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
