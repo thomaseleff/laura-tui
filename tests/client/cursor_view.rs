@@ -666,8 +666,9 @@ fn a_code_line_out_of_view_keeps_its_outline_in_view() -> Result<()> {
 }
 
 /// A markdown file with each kind of block: front matter, lists nested and loose, an item whose text
-/// goes on below its list, code, tables and quotes inside items and on their own, raw HTML, and a
-/// code block and tables wider than the pane.
+/// goes on below its list, code, tables and quotes inside items and on their own, quotes with a
+/// list, code, a table, raw HTML, a rule or a quote before their last paragraph, footnotes,
+/// definitions, hard breaks, long wrapped lines, and a code block and tables wider than the pane.
 fn every_block() -> String {
     let cols = |s: &str| (0..30).map(|i| format!("| {s}{i} ")).collect::<String>() + "|";
     let table = [cols("head"), "|---".repeat(30) + "|", cols("cell")];
@@ -678,6 +679,7 @@ fn every_block() -> String {
             .collect::<String>()
     };
     let long = format!("{}{}", " ".repeat(120), "c".repeat(200));
+    let words = "words that wrap ".repeat(20);
     format!(
         "---\ntitle: front matter\ntags: [a, b]\n---\n\n# Heading\n\n\
          A paragraph that is long enough to wrap across more than one row of the pane, with `code` and a [link](b.md).\n\n\
@@ -692,14 +694,43 @@ fn every_block() -> String {
          > A quote.\n\n> - a list in a quote\n> - two\n\n> ```\n> code in a quote\n> ```\n\n> > A nested quote.\n\n\
          ```js\nconst a = 1;\n\n        const indented = 2;\n{long}\n```\n\n    indented code\n    second line\n\n\
          | narrow | table |\n|---|---|\n| 1 | 2 |\n\n{}\n\
-         <div>\nraw html\n</div>\n\nTerm\n: Definition.\n\nThe end.\n",
+         <div>\nraw html\n</div>\n\nTerm\n: Definition.\n\n> A quote with a list.\n>\n> - one\n> - two\n>\n> more of the quote\n\n\
+         > A quote with code.\n>\n> ```\n> quoted code\n> ```\n>\n> more after the code\n\n\
+         > A quote with a table.\n>\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> more after the table\n\n\
+         > A quote with a wide table.\n>\n{}>\n> more after the wide table\n\n\
+         > A quote with wide code.\n>\n> ```\n> {long}\n> ```\n>\n> more after the wide code\n\n\
+         > A quote with html.\n>\n> <div>\n> raw in a quote\n> </div>\n>\n> more after the html\n\n\
+         > A quote with a rule.\n>\n> ---\n>\n> more after the rule\n\n\
+         > # A heading in a quote\n> text\n\n\
+         > A quote with a nested quote.\n>\n> > nested\n> > - a list in it\n>\n> more after the nested quote\n\n\
+         > - a list first in a quote\n>   - nested\n>\n>   more of the item\n> - two\n>\n> a paragraph after the list\n\n\
+         > - a list before a table\n> - two\n>\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n>\n> after the table\n\n\
+         > ```\n> code first in a quote\n> ```\n>\n> then a paragraph\n\n\
+         > [!NOTE]\n> An alert.\n\n> A long quote with {words}\n\n\
+         - an item with a quote and more\n\n  > quoted\n  > more quoted\n\n  after the quote\n\n\
+         - an item with code and more\n\n  ```\n  item code\n  ```\n\n  after the code\n\n\
+         - an item with a table and more\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |\n\n  after the table\n\n\
+         - - a list with no text before it\n  - two\n\n-\n  - an empty parent's child\n  - two\n\n\
+         - para one\n\n  para two\n\n  para three\n\n- loose a\n\n- loose b\n\n\
+         - [x] a done task\n  - [ ] a nested task\n\n3. three\n4. four\n   1. nested ordered\n\n\
+         - outer\n  1. ordered in unordered\n     - deeper {words}\n\n  after the nested lists {words}\n\n\
+         - # a heading in an item\n\n- ```\n  code first in an item\n  ```\n\n- ![an image only](missing.png)\n\n\
+         -\n- after an empty item\n\n- a hard  \n  break in an item\n\n\
+         ## Heading two\n\n### Heading three\n\nSetext one\n==========\n\nSetext two\n----------\n\n# A long heading with {words}\n\n***\n\n\
+         Text with ![inline](missing.png) image and more text.\n\n\
+         Text with a note[^1].\n\n[^1]: The note,\n    continued.\n\nNote[^2].\n\n[^2]: - a list in a footnote\n    - two\n\n\
+         Term one\n: First definition.\n: Second definition.\n\nTerm two\n: - a list in a definition\n  - two\n\n\
+         line one  \nline two\\\nline three\n\n<table>\n<tr><td>raw table</td></tr>\n</table>\n\n\
+         <details>\n<summary>sum</summary>\n\ntext inside\n\n</details>\n\n$$\nx = y\n$$\n\n\
+         | narrow | with a long cell |\n|---|---|\n| 1 | {words} |\n|   | an empty cell |\n\n\
+         ```\nblank inside\n\n\nafter blanks\n   \n```\n\n~~~\ntilde fence\n~~~\n\n1000. a big start\n\nThe end.\n",
         indent("  "),
         indent(""),
+        indent("> "),
     )
 }
 
-/// A client on [`every_block`] in pane 1, in a window tall enough to show the whole file, in comment
-/// mode.
+/// A client on [`every_block`] in pane 1, in a tall window, in comment mode.
 fn every_block_in_comment_mode(
     chrome: &std::path::Path,
 ) -> Result<(Rig, Client, tempfile::TempDir)> {
@@ -709,61 +740,71 @@ fn every_block_in_comment_mode(
         .unwrap();
     c.until(
         &mut r,
-        "comment mode, with the whole file in view",
+        "comment mode, with the pane at the window's height",
         "document.getElementById('p1').classList.contains('comment-mode') \
-         && (rows => rows.scrollHeight <= rows.clientHeight)(document.querySelector('#p1 .rows'))",
+         && document.querySelector('#p1 .rows').clientHeight > 3000",
     );
     Ok((r, c, dir))
 }
 
-/// For each point of a grid over pane 1's rows, with each wide block scrolled sideways by `side` of
-/// its width: the line that the web app picks (`lineAt`), and each break of the rule, by kind. The
-/// rule, measured apart from the web app's code: of the lines of the block under the pointer, the
-/// pointer picks the innermost one whose own text is at its height, else the nearest one by height;
-/// a block's first line with no element of its own has the rows above the block's other lines. The
-/// line's box (`lineBox`) holds its text in view, and stays in its block's view.
-const SWEEP: &str = r#"(async side => {
+/// For each point of a grid over pane 1's rows scrolled to `top`, from `from` to `to` px below the
+/// view's top, with each wide block scrolled sideways by `side` of its width: the line that the web
+/// app picks (`lineAt`), and each break of the rule, by kind. The rule, measured from the DOM apart
+/// from the web app's code: of the lines of the block under the pointer, the pointer picks the
+/// innermost one whose own text is at its height, else the nearest one by height; a block's first
+/// line with no element of its own has the rows above the block's second line; a block's text
+/// outside its lines belongs to its first line. The line's box (`lineBox`) holds its text in view and
+/// no more, and stays in its block's view.
+const SWEEP: &str = r#"(async (side, top, from, to) => {
   const { lineAt, lineBox } = await import('/pages.js');
   const el = document.getElementById('p1'), rows = el.querySelector('.rows'), R = rows.getBoundingClientRect();
+  rows.scrollTop = top;
   const wide = [...rows.querySelectorAll('pre, table')].filter(e => e.scrollWidth > e.clientWidth + 1);
   for (const w of wide) w.scrollLeft = (w.scrollWidth - w.clientWidth) * side;
   const breaks = new Map(), add = (k, v) => breaks.has(k) ? breaks.get(k).n++ : breaks.set(k, { n: 1, ...v });
   // The window's part that shows `e`: the rows, cut by each wide block around `e`.
   const view = e => wide.filter(w => w !== e && w.contains(e)).map(w => w.getBoundingClientRect())
     .reduce((v, b) => ({ l: Math.max(v.l, b.left), r: Math.min(v.r, b.right) }), { l: R.left, r: R.right });
-  // Line `t`'s own text, past the gutter and the lines inside it, and its images; `seen`: only what
-  // the view shows.
+  // The line that holds element `e`: the nearest line around it. A block's text outside its lines
+  // has no source line of its own, so its block's first line holds it.
+  const holder = e => (l => l.matches('.rows > *') ? linesOf(l)[0] : l)(e.closest('[data-line]'));
+  // Line `t`'s own text, past the gutter, and its images, also on the other rows of a wrapped line;
+  // `seen`: only what the view shows.
   const text = (t, seen) => {
-    const out = [], w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const out = [], u = t.closest('.rows > [data-line]');
+    const us = u.matches('.row') ? [...rows.querySelectorAll(':scope > .row:not(.gap)')].filter(r => r.dataset.line === t.dataset.line) : [u];
+    const mine = e => u.matches('.row') || holder(e) === t;
+    for (const r0 of us) for (let w = document.createTreeWalker(r0, NodeFilter.SHOW_TEXT), n = w.nextNode(); n; n = w.nextNode()) {
       const p = n.parentElement, from = n.data.search(/\S/);
-      if (from < 0 || p.closest('.g') || p.closest('[data-line]') !== t) continue;
+      if (from < 0 || p.closest('.g') || !mine(p)) continue;
       const g = document.createRange(), v = seen ? view(p) : { l: -Infinity, r: Infinity };
       g.setStart(n, from);
       g.setEnd(n, n.data.trimEnd().length);
       for (const r of g.getClientRects()) if (r.width && r.right > v.l + 1 && r.left < v.r - 1)
         out.push({ left: Math.max(r.left, v.l), right: Math.min(r.right, v.r), top: r.top, bottom: r.bottom });
     }
-    for (const e of t.querySelectorAll('img, input, hr')) if (e.closest('[data-line]') === t) out.push(e.getBoundingClientRect());
+    for (const e of u.querySelectorAll('img, input, hr')) if (mine(e)) out.push(e.getBoundingClientRect());
     return out;
   };
   const lines = new Map(), bands = new Map();
   // The lines of block `u`. A block's first line is its own only when no element inside it carries it.
   const linesOf = u => lines.get(u) ?? lines.set(u, (ls => ls[0]?.dataset.line === u.dataset.line ? ls : [u, ...ls])([...u.querySelectorAll('[data-line]')])).get(u);
   // Where line `t` of block `u` is, by height: its own text, else its element. A table's row is as
-  // high as its cells, as its header's row is.
+  // high as its cells. A block's first line with no element of its own also has the rows above the
+  // block's second line.
   const bandsOf = (t, u) => bands.get(t) ?? bands.set(t, (() => {
-    const ls = linesOf(u), rs = text(t, false), b = t.getBoundingClientRect();
-    if (t === u && ls.length > 1) return [[u.querySelector('.md').firstElementChild.getBoundingClientRect().top, ls[1].getBoundingClientRect().top]];
-    return rs.length && !t.matches('tr') ? rs.map(r => [r.top, r.bottom]) : [[b.top, b.bottom]];
+    const ls = linesOf(u), b = t.getBoundingClientRect();
+    const rs = t.matches('tr') ? [] : text(t, false).map(r => [r.top, r.bottom]);
+    if (t === u && ls[0] === u && ls.length > 1) rs.push([-Infinity, ls[1].getBoundingClientRect().top]);
+    return rs.length ? rs : [[b.top, b.bottom]];
   })()).get(t);
   const far = (t, u, y) => Math.min(...bandsOf(t, u).map(([a, b]) => Math.max(0, a - y, y - b)));
   const boxed = new Set();
-  for (let y = R.top + 1; y < R.bottom - 1; y += 3)
-    for (let x = R.left + 1; x < R.right - 1; x += 20) {
+  for (let y = R.top + Math.max(1, from); y < Math.min(R.bottom - 1, R.top + to); y += 3)
+    for (let x = R.left + 1; x < R.right - 1; x += 30) {
       const u = document.elementFromPoint(x, y)?.closest('.rows > [data-line]');
       if (!u || u.matches('.gap')) continue;
-      const t = lineAt(el, { clientX: x, clientY: y }), at = { x: x | 0, y: (y - R.top) | 0 };
+      const t = lineAt(el, { clientX: x, clientY: y }), at = { x: x | 0, y: (y - R.top + rows.scrollTop) | 0 };
       if (!t) { add(`L${u.dataset.line}'s block picks no line`, at); continue; }
       const ls = linesOf(u);
       if (!ls.includes(t)) { add(`L${u.dataset.line}'s block is picked, not a line in it`, at); continue; }
@@ -773,15 +814,36 @@ const SWEEP: &str = r#"(async side => {
         add(`L${t.dataset.line} is not beside the pointer (L${(inner ?? best).dataset.line} is)`, at);
       if (boxed.has(t)) continue;
       boxed.add(t);
-      const b = lineBox(t), v = view(t), own = text(t, true).filter(r => r.bottom > R.top && r.top < R.bottom);
+      const b = lineBox(t), v = view(t), seen = text(t, true), own = seen.filter(r => r.bottom > R.top && r.top < R.bottom);
       if (b.left < v.l - 1 || b.right > v.r + 1) add(`L${t.dataset.line}'s box is outside its view`, at);
       if (own.length && !own.some(r => r.left < b.right + 1 && r.right > b.left - 1 && r.top < b.bottom + 1 && r.bottom > b.top - 1))
         add(`L${t.dataset.line}'s box misses its text`, at);
       if (own.some(r => r.left < b.left - 2 || r.right > b.right + 2 || r.top < b.top - 2 || r.bottom > b.bottom + 2))
         add(`L${t.dataset.line}'s box cuts its text`, at);
+      // A code block, a table or a table's row with no line inside it counts whole.
+      const all = [...seen, ...[...u.querySelectorAll('pre, table, tr')].filter(e => holder(e) === t && !e.querySelector('[data-line]')).map(e => e.getBoundingClientRect())];
+      if (seen.length && (b.top < Math.min(...all.map(r => r.top)) - 2 || b.bottom > Math.max(...all.map(r => r.bottom)) + 2))
+        add(`L${t.dataset.line}'s box holds more than its text`, at);
     }
   return [...breaks].map(([k, v]) => `${k}: ${v.n} points, first at x ${v.x}, y ${v.y}`);
 })"#;
+
+/// [`SWEEP`] over pane 1's rows, a view and a slice of it at a time, so that each call ends within
+/// `eval`'s deadline.
+fn sweep(c: &Client, side: f64) -> Vec<Value> {
+    let size = c
+        .eval("(r => [r.scrollHeight, r.clientHeight])(document.querySelector('#p1 .rows'))")
+        .unwrap();
+    let (height, view) = (size[0].as_u64().unwrap(), size[1].as_u64().unwrap());
+    let mut breaks = vec![];
+    for top in (0..height).step_by(view as usize) {
+        for from in (0..view).step_by(1500) {
+            let js = format!("({SWEEP})({side}, {top}, {from}, {})", from + 1500);
+            breaks.extend(c.eval(&js).unwrap().as_array().unwrap().clone());
+        }
+    }
+    breaks
+}
 
 /// In comment mode, each point of a markdown pane picks the line beside it, for the outline, a click
 /// and `c`: a block's padding, a code block's gutter and a nested item's bullet go to the line at
@@ -793,10 +855,9 @@ fn each_point_of_a_markdown_pane_picks_the_line_beside_it() -> Result<()> {
     };
     let (_r, c, _dir) = every_block_in_comment_mode(&path)?;
     for side in [0.0, 0.5, 1.0] {
-        let breaks = c.eval(&format!("({SWEEP})({side})")).unwrap();
         assert_eq!(
-            breaks,
-            json!([]),
+            sweep(&c, side),
+            Vec::<Value>::new(),
             "with the wide blocks scrolled {side} of the way"
         );
     }

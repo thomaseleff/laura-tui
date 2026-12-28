@@ -23,26 +23,35 @@ export function cursorLine(rows) {
   return u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
 }
 
-// The boxes of `el`'s own text, past the indentation and the trailing spaces, without the gutter
-// and the text of a line inside `el`. A code block or a table inside a list item or a quote counts
-// whole: its text scrolls sideways inside it.
-function textRects(el) {
-  const rs = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-    const at = n.nodeType === 1 ? n : n.parentElement;
-    if (at.closest(".g") || at.closest("[data-line]") !== el) continue;
-    if (n.nodeType === 1) {
-      if (n.matches("img, input, hr, pre, table")) rs.push(n.getBoundingClientRect());
-      continue;
-    }
-    const from = n.data.search(/\S/);
-    if (from < 0 || (at.closest("pre, table") && el.contains(at.closest("pre, table")))) continue;
+// What a walk of a block found, by element: a walk of a long code block on each pointermove takes
+// milliseconds. A `rows` frame puts in new elements, and `onPane` drops it all after a morph.
+let walked = new WeakMap();
+const once = (e, k, f) => ((walked.get(e) ?? walked.set(e, {}).get(e))[k] ??= f());
+
+// What line `el` holds outside the gutter and the lines inside it, also of block `from` outside its
+// lines: its text, and its images, checkboxes and rules, and its code blocks, tables and table rows
+// with no line inside them, which count whole: their text scrolls sideways inside them.
+const held = (el, from = el) => once(el, "held", () => {
+  const ns = [], walk = document.createTreeWalker(from, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, n => {
+    if (n.nodeType === 3 || n === el) return NodeFilter.FILTER_ACCEPT;
+    if (n.matches(".g, [data-line]")) return NodeFilter.FILTER_REJECT;
+    if (!n.matches("img, input, hr, pre, table, tr") || n.querySelector("[data-line]")) return NodeFilter.FILTER_SKIP;
+    ns.push(n);
+    return NodeFilter.FILTER_REJECT;
+  });
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeType === 3 && /\S/.test(n.data)) ns.push(n);
+  return ns;
+});
+
+// The boxes of what line `el` holds (`held`), a text past its indentation and its trailing spaces.
+function textRects(el, from) {
+  return held(el, from).flatMap(n => {
+    if (n.nodeType === 1) return [n.getBoundingClientRect()];
     const r = document.createRange();
-    r.setStart(n, from);
+    r.setStart(n, n.data.search(/\S/));
     r.setEnd(n, n.data.trimEnd().length);
-    rs.push(...r.getClientRects());
-  }
-  return rs;
+    return [...r.getClientRects()];
+  });
 }
 
 // The rows of wrapped line `t`. The diff view's `-` rows carry the `data-row` of the line below them.
@@ -50,12 +59,13 @@ const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap
   .filter(r => r.dataset.change === t.dataset.change);
 
 // The boxes of line `t`'s text, before its block's view cuts them: every row of a wrapped line, a
-// code block whole, a table's rows, or one cell where a line with no text starts.
+// code block whole, a table header's rows, or one cell where a line with no text starts.
 function lineRects(t) {
   const c = t.querySelector(":scope > .md > :only-child") ?? t;
-  if (c.matches("table")) return [...c.rows].map(r => r.getBoundingClientRect());
   if (c.matches("pre, tr")) return [c.getBoundingClientRect()];
-  const rs = t.matches(".row") ? rowsOf(t).flatMap(textRects) : textRects(t);
+  // A block's text outside its lines has no source line of its own: its first line holds it.
+  const u = t.closest(".rows > [data-line]"), first = t !== u && t.dataset.line === u.dataset.line;
+  const rs = t.matches(".row") ? rowsOf(t).flatMap(r => textRects(r)) : textRects(t, first ? u : t);
   if (rs.length) return rs;
   // A line with no text is a cell where its text would start, so it takes a comment and an outline.
   const b = t.getBoundingClientRect(), g = t.querySelector(":scope > .g");
@@ -88,7 +98,7 @@ export function lineAt(el, at = ui.mouse) {
   // Indexed, not copied: a code block can hold thousands of lines. A block's first line with no
   // element of its own (front matter's, a table's header) is a line too, for the rows above the
   // block's other lines.
-  const y = at.clientY, inner = u.querySelectorAll("[data-line]"), own = inner[0]?.dataset.line !== u.dataset.line;
+  const y = at.clientY, inner = once(u, "lines", () => u.querySelectorAll("[data-line]")), own = inner[0]?.dataset.line !== u.dataset.line;
   const line = i => (own ? (i ? inner[i - 1] : u) : inner[i]), cut = own && inner[0] ? inner[0].getBoundingClientRect().top : Infinity;
   // The lines start in order down the block, so the line beside the pointer is the last that starts
   // above it, the one before or after it, or a line around one of them (an item around its list).
@@ -98,13 +108,15 @@ export function lineAt(el, at = ui.mouse) {
     if (line(m).getBoundingClientRect().top <= y) lo = m + 1;
     else hi = m;
   }
-  const near = new Set();
+  const near = new Set([line(0)]);
   for (const l of [line(lo - 2), line(lo - 1), line(lo)]) {
     for (let a = l; a && (own || a !== u); a = a.parentElement.closest("[data-line]")) near.add(a);
   }
-  const far = l => Math.min(...lineRects(l).map(r => Math.max(0, r.top - y, y - Math.min(r.bottom, l === u ? cut : Infinity))));
+  // The block's first line holds all the rows above `cut`, and its text below.
+  const far = new Map([...near].map(l => [l, Math.min(l === u ? Math.max(0, y - cut) : Infinity,
+    ...lineRects(l).filter(r => l !== u || r.top >= cut).map(r => Math.max(0, r.top - y, y - r.bottom)))]));
   // Of two lines at the pointer's height, the inner one.
-  return [...near].reduce((a, l) => (far(l) < far(a) || (far(l) === far(a) && a.contains(l)) ? l : a));
+  return [...near].reduce((a, l) => (far.get(l) < far.get(a) || (far.get(l) === far.get(a) && a.contains(l)) ? l : a));
 }
 
 // Flashes `el` once, in green: a reload changed it, or a link went to it.
@@ -165,6 +177,7 @@ export function onPane(m) {
       // Idiomorph could morph a thread into a row; `paintThreads` puts the threads back.
       for (const inl of rows.querySelectorAll(":scope > .inl")) inl.remove();
       Idiomorph.morph(rows, m.html, { morphStyle: "innerHTML" });
+      walked = new WeakMap(); // a morphed block keeps its element, with other lines in it
     }
     paintThreads(m.id);
     // New rows go at the end: the layer of outlines moves after them, so the row after a row is a row (#407).
