@@ -218,10 +218,10 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 
 | Keystroke | Button | What Laura does |
 |---|---|---|
-| `↑` `↓` | — | Moves the cursor. |
+| `↑` `↓` | — | Scrolls the pane. |
 | `n` `N` | — | Moves the cursor to the next or previous thread, and scrolls to that thread. |
 | `←` `→` | — | Scrolls code and diff lines sideways. |
-| `c` | **+** | Comments on the cursor's line: starts a thread, replies, or edits your last comment. |
+| `c` | Comment mode | Comments on the line under the pointer: starts a thread, replies, or edits your last comment. Right after `n`, `N` or a click in the thread list, `c` answers that thread until you move the pointer. When the pointer is on no line, `c` turns on [comment mode](#comment-mode). |
 | `r` | **–** | Collapses or expands the cursor's thread, or every thread when the cursor is on no thread. |
 | `Shift+S` | **Submit review** `Shift+S` | Opens the review body, then submits the inline review into the chat. A narrow pane's header shows only **Submit**. |
 | `Ctrl+R` | Refresh | Discards the unsubmitted inline review and reloads the file. |
@@ -233,7 +233,19 @@ When the Laura server's page shows the workspace, the top bar shows no Laura log
 
 Before the agent runs `laura ready`, the hint line shows `c` and `Shift+S` dimmed. Hover over a dimmed keystroke to see ``Available after the agent runs `laura ready` ``.
 
+In the focused pane, Laura outlines the cursor's line when the line has a thread or you comment on it, for example after `n` or a click on the thread's line. A line with no thread shows no outline.
+
 An inline review is a **call and response**. Your comments and the agent's comments stay in the pane until you submit the inline review.
+
+### Comment mode
+
+In comment mode, you click a line of a file pane, or an element of an HTML page or a browser pane, to comment on it. Laura outlines the line or the element under the pointer, and the page's own click handlers don't run.
+
+- Click the comment-mode button in the pane header, or press `c` while the pointer is on no line or element.
+- Laura shows `Comment mode · click a line to comment` over a file pane's lines, and `Comment mode · click an element to comment` over a page.
+- Click **Done** or press `Esc` to turn off comment mode.
+
+Comment mode stays on when the file or the page loads again, and when Laura shows another file or page in the pane. Laura turns off comment mode when the pane closes, or when the pane shows the diff view or the editor view.
 
 ### Changed lines
 
@@ -243,7 +255,7 @@ Laura tints each line changed since git `HEAD`:
 - A **blue** row is a modified line.
 - A **red** `── N lines removed ──` row shows where lines were deleted.
 
-Laura draws the cursor and the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
+Laura draws the agent's highlight over the tint. In the web app, Laura tints a markdown block blue when the block has a modified line.
 
 In the diff view (`d`), Laura uses the same tints: a `+` row is green, also for a modified line, and a `-` row is red.
 
@@ -326,7 +338,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 
 Laura shows a markdown file as rendered markdown.
 
-- Press `↑` or `↓` to move the cursor one block at a time: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, the cursor moves one code line, table row or nested list item at a time.
+- Each block is a line that you can comment on: a heading, a paragraph, a list item, a table, a quote or a code block. In a code block, a table or a list, each code line, table row or nested list item is a line of its own.
 - When you comment on one of those lines, Laura puts the comment on that line. Anywhere else in a block, Laura puts the comment on the block's first line.
 - When the agent highlights a line in a block, Laura highlights the whole block.
 - In the web app, Laura spaces the blocks as a docs site does, and shows no row for a blank line between two blocks. Laura shows a line number with no text for a line outside the blocks in two cases: the line has a thread, or the line has text that changed since git `HEAD`, such as the link's reference definition `[setup]: setup.md`.
@@ -348,9 +360,9 @@ Laura shows an HTML file as the rendered page, with its scripts running in a san
 - Click an element to move the cursor to the line of its start tag. Laura shows a pin on each element with a thread. Click the pin to open the thread, and click the pin again to collapse the thread.
 - Click a text field, or an element with a `tabindex` attribute such as a game's canvas, to give the page the keystrokes. The hint line shows `Keystrokes go to the page`. Press `Esc` to give the keystrokes back to Laura.
 - In a page, `↑`, `↓`, `←` and `→` go to the page. Press `n` or `N` to move to a thread.
-- Press `c` to comment on the element under the pointer. Right after `n`, `N` or a click in the thread list, `c` answers that thread until you move the pointer. When the pointer is on no element, `c` turns on comment mode.
+- Press `c` to comment on the element under the pointer, as on a line of a [file pane](#in-a-focused-pane). When the pointer is on no element, `c` turns on [comment mode](#comment-mode).
 - Click a link to a file by relative path, such as `<a href="setup.html">`, and Laura opens the file as for a [link in a markdown file](#markdown-files), with the same notices. Laura opens an `http` or `https` link in a new browser tab.
-- To comment with a click, see [Comment on an HTML page](workspace.md#comment-on-an-html-page).
+- To comment with a click, see [Comment mode](#comment-mode).
 
 ## Browser panes
 

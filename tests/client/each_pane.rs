@@ -1,5 +1,5 @@
-//! One set of steps on each kind of pane that shows a page, so the kinds can't differ (#418). A step
-//! that needs one kind's own code is a finding: only [`Each`] knows the kinds.
+//! One set of steps on each kind of pane that shows a page or a file, so the kinds can't differ (#418,
+//! #406). A step that needs one kind's own code is a finding: only [`Each`] knows the kinds.
 
 use super::browser_rig::{Tools, open, rig, route, serve};
 use super::*;
@@ -8,6 +8,47 @@ use super::*;
 enum Kind {
     Html,
     Browser,
+    /// The page's source as a text file's lines: the line with `id=<id>` is the element.
+    File,
+}
+
+/// A file pane's rows as a page, for [`Each::eval`]: the line with `id=<id>` is the element, in the rows'
+/// px, and the rows' scroll is the page's.
+const ROWS_AS_PAGE: &str = r#"(() => {
+  const rows = document.querySelector('#p1 .rows'), dataset = (window.rowsDataset ??= {});
+  const line = id => [...rows.querySelectorAll(':scope > [data-line]')].find(u => RegExp(`id=${id}[ >]`).test(u.textContent));
+  const element = t => t && {
+    getBoundingClientRect() {
+      const b = t.getBoundingClientRect(), o = rows.getBoundingClientRect();
+      return new DOMRect(b.x - o.x, b.y - o.y, b.width, b.height);
+    },
+    getAnimations: () => t.getAnimations(),
+  };
+  return {
+    document: { getElementById: id => element(line(id)), readyState: rows.querySelector('[data-line]') ? 'complete' : 'loading', documentElement: { dataset } },
+    location: { href: 'file' },
+    scrollTo: (x, y) => (rows.scrollTop = y),
+    get scrollY() { return Math.round(rows.scrollTop) },
+    get innerHeight() { return rows.clientHeight },
+  };
+})()"#;
+
+/// The page `html` as a text file: a tall element takes one line for each 16px of its height, so the
+/// element below it is at least as far down in the file as on the page.
+fn as_lines(html: &str) -> String {
+    let mut out = String::new();
+    for l in html.lines() {
+        out += l;
+        out += "\n";
+        let tall = l
+            .split("height:")
+            .nth(1)
+            .and_then(|h| h.split("px").next()?.parse::<usize>().ok());
+        if let Some(h) = tall.filter(|&h| h >= 1000) {
+            out += &"·\n".repeat(h / 16);
+        }
+    }
+    out
 }
 
 /// The page replaces its element `#end` with a copy.
@@ -34,6 +75,15 @@ fn each(path: &'static str, steps: impl Fn(&mut Each) -> Result<()>) -> Result<(
         run(kind, &chrome, path, route(path).2, &steps)?;
     }
     Ok(())
+}
+
+/// `each`, and then on the page's source in a file pane.
+fn every(path: &'static str, steps: impl Fn(&mut Each) -> Result<()>) -> Result<()> {
+    each(path, &steps)?;
+    let Some((chrome, _one)) = chrome() else {
+        return Ok(());
+    };
+    run(Kind::File, &chrome, path, route(path).2, &steps)
 }
 
 /// Run `steps` on the HTML page `html` alone, for what only a file's page has.
@@ -73,13 +123,26 @@ fn run(
 }
 
 impl Each {
+    /// The page's file: an HTML file, or its source as text.
+    fn file(&self) -> std::path::PathBuf {
+        let name = if self.kind == Kind::File {
+            "page.txt"
+        } else {
+            "page.html"
+        };
+        self.dir.path().join(name)
+    }
+
     /// What `laura open` takes for the page `path` with the body `html`: a file, or its URL.
     fn target(&self, path: &str, html: &str) -> Result<String> {
         Ok(match self.kind {
             Kind::Html => {
-                let file = self.dir.path().join("page.html");
-                std::fs::write(&file, format!("<!doctype html>\n{html}\n"))?;
-                file.to_string_lossy().into_owned()
+                std::fs::write(self.file(), format!("<!doctype html>\n{html}\n"))?;
+                self.file().to_string_lossy().into_owned()
+            }
+            Kind::File => {
+                std::fs::write(self.file(), as_lines(html))?;
+                self.file().to_string_lossy().into_owned()
             }
             Kind::Browser => format!("{}{path}", serve()),
         })
@@ -88,8 +151,8 @@ impl Each {
     /// What `laura comment` and `laura highlight` take for the element `id`: its line, or its selector.
     fn on(&self, id: &str) -> String {
         match self.kind {
-            Kind::Html => {
-                let text = std::fs::read_to_string(self.dir.path().join("page.html")).unwrap();
+            Kind::Html | Kind::File => {
+                let text = std::fs::read_to_string(self.file()).unwrap();
                 let at = text.lines().position(|l| {
                     l.contains(&format!("id={id} ")) || l.contains(&format!("id={id}>"))
                 });
@@ -102,6 +165,9 @@ impl Each {
     /// `js`'s value in the page of pane 1, or the error while the page loads.
     fn eval(&mut self, js: &str) -> Result<Value, String> {
         self.r.pump();
+        if self.kind == Kind::File {
+            return self.c.eval(&format!("with ({ROWS_AS_PAGE}) {{ {js} }}"));
+        }
         if self.kind == Kind::Html {
             let frame = format!("document.querySelector('#p{} iframe')?.src", self.pane);
             let src = self.c.eval(&frame)?;
@@ -159,6 +225,16 @@ impl Each {
                 let text = std::fs::read_to_string(&file).unwrap();
                 std::fs::write(&file, text + "<!-- -->\n").unwrap();
             }
+            // The rows have no document to load: the new last line tells the reload.
+            Kind::File => {
+                let text = std::fs::read_to_string(self.file()).unwrap() + "<!-- -->\n";
+                std::fs::write(self.file(), &text).unwrap();
+                let last = format!(
+                    "document.querySelector('#p1 .rows > [data-line=\"{}\"]') && delete window.rowsDataset.old",
+                    text.lines().count()
+                );
+                self.c.until(&mut self.r, "the reload", &last);
+            }
             Kind::Browser => {
                 self.page("the reload", "!setTimeout(() => location.reload()) || true")
             }
@@ -196,14 +272,39 @@ impl Each {
         assert_eq!(y, top, "{:?}: {what}", self.kind);
     }
 
-    /// The page shows `n` threads' pins.
+    /// The page shows `n` threads' pins, or a file its `n` threads.
     #[track_caller]
     fn threads(&mut self, n: usize) {
-        self.c.until(
-            &mut self.r,
-            "the pins",
-            &format!("(document.getElementById('p1').marks?.th.length ?? 0) === {n}"),
-        );
+        let shown = match self.kind {
+            Kind::File => "document.querySelectorAll('#p1 .rows .card[data-th]').length",
+            _ => "(document.getElementById('p1').marks?.th.length ?? 0)",
+        };
+        self.c
+            .until(&mut self.r, "the pins", &format!("{shown} === {n}"));
+    }
+
+    /// The tag of the outline names the element `id`: a page's selector, or a file's line.
+    #[track_caller]
+    fn tagged(&mut self, what: &str, id: &str) {
+        let tag = "document.querySelector('#p1 .mk-tag')?.textContent";
+        let js = match self.kind {
+            Kind::File => format!("{tag} === 'L{}'", self.on(id)),
+            _ => format!("RegExp('#{id}>?$').test({tag})"),
+        };
+        self.c.until(&mut self.r, what, &js);
+    }
+
+    /// The web app shows what the pane holds: the page's boxes, or a file's lines.
+    fn drawn(&self) -> &'static str {
+        match self.kind {
+            Kind::File => "!!document.querySelector('#p1 .rows [data-line]')",
+            _ => "!!document.getElementById('p1').marks",
+        }
+    }
+
+    /// The selector of the element `id` in the web app: a file's row.
+    fn row(&self, id: &str) -> String {
+        format!("#p1 .rows > [data-line=\"{}\"]", self.on(id))
     }
 
     fn comment(&mut self, id: &str) {
@@ -229,6 +330,14 @@ impl Each {
             self.c.until(&mut self.r, what, &none);
             return;
         };
+        if self.kind == Kind::File {
+            let has = format!(
+                "(m => m && Math.abs(m.getBoundingClientRect().top - document.querySelector('{}').getBoundingClientRect().top) < 12)(document.querySelector('#p1 .mk.{cls}'))",
+                self.row(id)
+            );
+            self.c.until(&mut self.r, what, &has);
+            return;
+        }
         let top = self
             .eval(&format!(
                 "document.getElementById('{id}').getBoundingClientRect().top"
@@ -253,6 +362,15 @@ impl Each {
     /// The top left of the element `id`, in the window.
     #[track_caller]
     fn at(&mut self, id: &str) -> (f64, f64) {
+        let n = |v: &Value, i: usize| v[i].as_f64().expect("a point");
+        if self.kind == Kind::File {
+            let js = format!(
+                "(b => [b.x, b.y])(document.querySelector('{}').getBoundingClientRect())",
+                self.row(id)
+            );
+            let at = self.c.eval(&js).unwrap();
+            return (n(&at, 0), n(&at, 1));
+        }
         let at = self
             .eval(&format!(
                 "(b => [b.x, b.y])(document.getElementById('{id}').getBoundingClientRect())"
@@ -262,7 +380,6 @@ impl Each {
             .c
             .eval("(b => [b.x, b.y])([...document.querySelectorAll('#p1 iframe, #p1 canvas')].find(el => el.offsetWidth).getBoundingClientRect())")
             .unwrap();
-        let n = |v: &Value, i: usize| v[i].as_f64().expect("a point");
         (n(&o, 0) + n(&at, 0), n(&o, 1) + n(&at, 1))
     }
 
@@ -276,18 +393,22 @@ impl Each {
 
     #[track_caller]
     fn pointed(&mut self, id: &str) {
-        self.c.until(
-            &mut self.r,
-            "the element under the pointer",
-            &format!("RegExp('#{id}>?$').test(document.getElementById('p1').marks?.hov?.[1])"),
-        );
+        let js = match self.kind {
+            Kind::File => format!(
+                "[...document.querySelectorAll('#p1 .rows [data-line]:hover')].at(-1)?.dataset.line === '{}'",
+                self.on(id)
+            ),
+            _ => format!("RegExp('#{id}>?$').test(document.getElementById('p1').marks?.hov?.[1])"),
+        };
+        self.c
+            .until(&mut self.r, "the element under the pointer", &js);
     }
 
     /// The element `id` is under a pointer that doesn't move. An HTML page reports it; the web app reads
     /// it for a browser pane.
     #[track_caller]
     fn under_the_pointer(&mut self, id: &str) {
-        if self.kind == Kind::Html {
+        if self.kind != Kind::Browser {
             return self.pointed(id);
         }
         let (x, y) = self.at(id);
@@ -305,11 +426,12 @@ impl Each {
 
     #[track_caller]
     fn off_the_elements(&mut self) {
-        self.c.until(
-            &mut self.r,
-            "no element under the pointer",
-            "document.getElementById('p1').marks?.hov === null",
-        );
+        let js = match self.kind {
+            Kind::File => "!document.querySelector('#p1 .rows [data-line]:hover')",
+            _ => "document.getElementById('p1').marks?.hov === null",
+        };
+        self.c
+            .until(&mut self.r, "no element under the pointer", js);
     }
 
     /// `c` opens the comment's box on the element `id`; `Esc` closes it.
@@ -323,7 +445,7 @@ impl Each {
     #[track_caller]
     fn box_on(&mut self, what: &str, id: &str) {
         let on = match self.kind {
-            Kind::Html => format!("layout.draft?.line === {}", self.on(id)),
+            Kind::Html | Kind::File => format!("layout.draft?.line === {}", self.on(id)),
             Kind::Browser => format!("layout.draft?.anchor?.[0] === '#{id}'"),
         };
         self.c.until(
@@ -380,7 +502,7 @@ impl Each {
 /// does `n` with one thread.
 #[test]
 fn the_thread_list_shows_the_thread_again() -> Result<()> {
-    each("/far", |e| {
+    every("/far", |e| {
         e.comment("end");
         e.threads(1);
         e.stays("the agent's comment", 0, 1);
@@ -406,7 +528,7 @@ fn the_thread_list_shows_the_thread_again() -> Result<()> {
 /// #243, #270: `F12` goes to the shell and back, and the page keeps its scroll.
 #[test]
 fn f12_and_back_keeps_the_scroll() -> Result<()> {
-    each("/far", |e| {
+    every("/far", |e| {
         e.comment("top");
         e.threads(1);
         // A scroll before the page did `n`'s request would be `n`'s to undo.
@@ -498,7 +620,7 @@ fn a_reload_after_a_cleared_highlight_keeps_the_scroll() -> Result<()> {
 
 #[test]
 fn a_highlight_shows_again() -> Result<()> {
-    each("/far", |e| {
+    every("/far", |e| {
         let end = e.on("end");
         for _ in 0..2 {
             e.scroll(0);
@@ -601,6 +723,7 @@ fn a_new_page_in_the_pane_starts_at_its_top() -> Result<()> {
         e.loaded();
         e.kind = match e.kind {
             Kind::Html => Kind::Browser,
+            Kind::File => unreachable!("a step for a page"),
             Kind::Browser => Kind::Html,
         };
         e.tools = None;
@@ -608,6 +731,7 @@ fn a_new_page_in_the_pane_starts_at_its_top() -> Result<()> {
         e.r.drive(&["open", &target, "--panel", "1"]);
         let shows = match e.kind {
             Kind::Html => "document.querySelector('#p1 iframe')",
+            Kind::File => unreachable!("a step for a page"),
             Kind::Browser => {
                 "document.querySelector('#p1 .url')?.value.endsWith('/far') && document.getElementById('p1').bitmap"
             }
@@ -775,7 +899,7 @@ fn an_open_card_stays_beside_its_element() -> Result<()> {
 /// Laura outlines the cursor's element only when it has a thread or the user comments on it.
 #[test]
 fn only_a_comment_and_a_thread_are_outlined() -> Result<()> {
-    each("/far", |e| {
+    every("/far", |e| {
         e.put_cursor("top");
         e.comment("end");
         e.threads(1);
@@ -798,6 +922,7 @@ fn a_pin_on_a_page_names_its_line() -> Result<()> {
         e.threads(1);
         let title = match e.kind {
             Kind::Html => format!("L{}", e.on("end")),
+            Kind::File => unreachable!("a step for a page"),
             Kind::Browser => String::new(),
         };
         e.c.until(
@@ -837,14 +962,14 @@ fn a_click_on_a_pin_keeps_the_scroll() -> Result<()> {
 /// In comment mode, the element under the pointer has an outline and a tag.
 #[test]
 fn comment_mode_outlines_the_element_under_the_pointer() -> Result<()> {
-    each("/far", |e| {
+    every("/far", |e| {
         let (x, y) = e.at("top");
         e.c.hover(x + 5.0, y + 5.0);
         e.outlined("no comment mode", "hov", None);
         e.c.eval("document.querySelector('#p1 [data-act=cm]').click()")
             .unwrap();
         e.outlined("comment mode", "hov", Some("top"));
-        e.c.until(&mut e.r, "the tag", "document.querySelector('#p1 .mk-tag')?.textContent.endsWith('#top') || document.querySelector('#p1 .mk-tag')?.textContent.endsWith('#top>')");
+        e.tagged("the tag", "top");
         e.c.eval("document.querySelector('#p1 .cmhint [data-act=cm]').click()")
             .unwrap();
         e.outlined("**Done**", "hov", None);
@@ -897,7 +1022,7 @@ fn a_false_marks_message_draws_nothing() -> Result<()> {
 /// comes first.
 #[test]
 fn c_comments_on_what_is_under_the_pointer() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         for id in ["a", "b"] {
             e.point(id);
             e.c_comments_on("an element", id);
@@ -908,17 +1033,20 @@ fn c_comments_on_what_is_under_the_pointer() -> Result<()> {
             let at = e.c.eval(&format!("(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('{sel}').getBoundingClientRect())")).unwrap();
             e.c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
         };
-        e.point("c");
-        middle(e, "#p1 .mk-pin");
-        e.off_the_elements();
-        // The agent's reply draws the pin again under the still pointer.
-        e.comment("b");
-        e.c.until(
-            &mut e.r,
-            "the new pin",
-            "document.querySelector('#p1 .mk-pin:hover')?.textContent.endsWith('2')",
-        );
-        e.c_comments_on("a pin", "b");
+        // A file pane has no pins.
+        if e.kind != Kind::File {
+            e.point("c");
+            middle(e, "#p1 .mk-pin");
+            e.off_the_elements();
+            // The agent's reply draws the pin again under the still pointer.
+            e.comment("b");
+            e.c.until(
+                &mut e.r,
+                "the new pin",
+                "document.querySelector('#p1 .mk-pin:hover')?.textContent.endsWith('2')",
+            );
+            e.c_comments_on("a pin", "b");
+        }
         e.point("a");
         e.n_finds("b");
         middle(e, "#p1 .card .ch");
@@ -932,7 +1060,7 @@ fn c_comments_on_what_is_under_the_pointer() -> Result<()> {
 /// `Esc` that comes before Laura's reply.
 #[test]
 fn c_on_nothing_turns_comment_mode_on() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         e.point("a");
         e.point_at_nothing();
         e.c.press(C);
@@ -956,7 +1084,7 @@ fn c_on_nothing_turns_comment_mode_on() -> Result<()> {
 /// With the pointer outside the window, `c` turns comment mode on.
 #[test]
 fn c_with_the_pointer_outside_the_window_turns_comment_mode_on() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         e.point("a");
         e.c.hover(-10.0, -10.0);
         e.off_the_elements();
@@ -969,11 +1097,15 @@ fn c_with_the_pointer_outside_the_window_turns_comment_mode_on() -> Result<()> {
 /// A click in comment mode opens the box on the element, and the page gets no click.
 #[test]
 fn a_click_in_comment_mode_comments() -> Result<()> {
-    each("/rows", |e| {
-        e.page(
-            "a click handler",
-            "!!document.body.appendChild(Object.assign(document.createElement('script'), { textContent: \"addEventListener('click', () => (document.documentElement.dataset.clicked = 1))\" }))",
-        );
+    every("/rows", |e| {
+        // A file pane has no page to get the click.
+        let page = e.kind != Kind::File;
+        if page {
+            e.page(
+                "a click handler",
+                "!!document.body.appendChild(Object.assign(document.createElement('script'), { textContent: \"addEventListener('click', () => (document.documentElement.dataset.clicked = 1))\" }))",
+            );
+        }
         e.click_comment_mode();
         e.comment_mode("the button", true);
         for id in ["b", "a"] {
@@ -985,17 +1117,21 @@ fn a_click_in_comment_mode_comments() -> Result<()> {
             e.box_on("a click", id);
             e.no_box();
         }
-        let clicked = e.eval("'clicked' in document.documentElement.dataset");
-        assert_eq!(clicked, Ok(json!(false)), "{:?}", e.kind);
+        if page {
+            let clicked = e.eval("'clicked' in document.documentElement.dataset");
+            assert_eq!(clicked, Ok(json!(false)), "{:?}", e.kind);
+        }
         e.c.press(ESCAPE);
         e.comment_mode("`Esc`", false);
         e.outlined("`Esc`", "hov", None);
-        let (x, y) = e.at("b");
-        e.c.click(x + 5.0, y + 5.0);
-        e.page(
-            "the page's click",
-            "'clicked' in document.documentElement.dataset",
-        );
+        if page {
+            let (x, y) = e.at("b");
+            e.c.click(x + 5.0, y + 5.0);
+            e.page(
+                "the page's click",
+                "'clicked' in document.documentElement.dataset",
+            );
+        }
         Ok(())
     })
 }
@@ -1003,7 +1139,7 @@ fn a_click_in_comment_mode_comments() -> Result<()> {
 /// After `n`, `c` answers the thread that `n` found, also a collapsed one, until the pointer moves.
 #[test]
 fn c_answers_the_thread_that_n_found() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         e.comment("b");
         e.threads(1);
         e.point("a");
@@ -1034,7 +1170,7 @@ fn c_answers_the_thread_that_n_found() -> Result<()> {
 /// pointer.
 #[test]
 fn c_leaves_a_found_thread_that_goes() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         for ends in ["delete", "refresh", "submit", "highlight"] {
             e.point("b");
             e.c.press(C);
@@ -1076,7 +1212,7 @@ fn c_leaves_a_found_thread_that_goes() -> Result<()> {
 /// Before `laura ready`, `c` shows Laura's notice, on an element or on nothing.
 #[test]
 fn c_needs_ready() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         e.r.tab.agent = false;
         e.c.until(&mut e.r, "no agent", "!layout.agent");
         for nothing in [false, true] {
@@ -1111,7 +1247,7 @@ fn c_comments_on_a_page_that_opens_under_the_pointer() -> Result<()> {
         e.c.until(
             &mut e.r,
             "the file",
-            "document.querySelectorAll('#p1 .rows > *').length === 1",
+            "document.querySelectorAll('#p1 .rows > [data-row]').length === 1",
         );
         e.c.hover(x + 5.0, y + 5.0);
         let target = match e.kind {
@@ -1121,6 +1257,7 @@ fn c_comments_on_a_page_that_opens_under_the_pointer() -> Result<()> {
                 .join("page.html")
                 .to_string_lossy()
                 .into_owned(),
+            Kind::File => unreachable!("a step for a page"),
             Kind::Browser => e.target("/rows", "")?,
         };
         e.r.drive(&["open", "--panel", "1", &target]);
@@ -1209,7 +1346,7 @@ fn a_card_has_one_state() -> Result<()> {
 /// page takes its place, and a click there comments.
 #[test]
 fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         e.click_comment_mode();
         e.comment_mode("the button", true);
         let click = |e: &mut Each, what: &str| {
@@ -1222,10 +1359,11 @@ fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
             e.no_box();
         };
         e.c.eval("globalThis.old = ws; ws.close()").unwrap();
+        let drawn = e.drawn();
         e.c.until(
             &mut e.r,
             "the new socket",
-            "ws !== globalThis.old && ws.readyState === 1 && document.getElementById('p1').marks",
+            &format!("ws !== globalThis.old && ws.readyState === 1 && {drawn}"),
         );
         click(e, "a new socket");
         e.reload();
@@ -1234,6 +1372,11 @@ fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
             Kind::Html => {
                 let other = e.dir.path().join("other.html");
                 std::fs::copy(e.dir.path().join("page.html"), &other)?;
+                other.to_string_lossy().into_owned()
+            }
+            Kind::File => {
+                let other = e.dir.path().join("other.txt");
+                std::fs::copy(e.file(), &other)?;
                 other.to_string_lossy().into_owned()
             }
             Kind::Browser => e.target("/rows?other", "")?,
@@ -1247,6 +1390,11 @@ fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
             let url = format!("document.querySelector('#p1 .url').value === '{other}'");
             e.c.until(&mut e.r, "the new URL", &url);
         }
+        if e.kind == Kind::File {
+            // The rows have no document to load: the pane's new name tells the new file.
+            let new = "layout.panes.find(p => p.id === 1)?.name === 'other.txt' && delete window.rowsDataset.old";
+            e.c.until(&mut e.r, "the new file", new);
+        }
         e.tools = None;
         e.loaded();
         click(e, "another page");
@@ -1258,7 +1406,7 @@ fn comment_mode_stays_on_in_a_new_page() -> Result<()> {
 /// Then the button shows Laura's notice.
 #[test]
 fn comment_mode_ends_when_its_pane_takes_no_comment() -> Result<()> {
-    each("/rows", |e| {
+    every("/rows", |e| {
         let text = e.dir.path().join("a.txt");
         std::fs::write(&text, "a\n")?;
         let text = text.to_string_lossy().into_owned();
@@ -1297,8 +1445,8 @@ fn comment_mode_ends_when_its_pane_takes_no_comment() -> Result<()> {
     })
 }
 
-/// Comment mode ends in a file's diff view, in its editor view, and when a file with no page takes the
-/// page's place. A browser pane has none of them.
+/// Comment mode ends in a file's diff view and in its editor view, which a browser pane has not. A file
+/// with no page that takes the page's place keeps comment mode on, for its lines (#406).
 #[test]
 fn comment_mode_ends_when_a_file_hides_its_page() -> Result<()> {
     with_html("<p id=a>one</p>\n", |e| {
@@ -1311,28 +1459,29 @@ fn comment_mode_ends_when_a_file_hides_its_page() -> Result<()> {
         let other = e.dir.path().join("a.txt");
         std::fs::write(&other, "a\n")?;
         let other = other.to_string_lossy().into_owned();
-        for (what, hide, back) in [
+        for (what, hide, back, stays) in [
             (
                 "the diff view",
                 vec!["diff", "--pane", "1"],
                 vec!["diff", "--pane", "1", "--off"],
+                false,
             ),
             (
                 "a file with no page",
                 vec!["open", "--panel", "1", &other],
                 vec!["open", "--panel", "1", &page],
+                true,
             ),
         ] {
             e.click_comment_mode();
             e.comment_mode(what, true);
             e.r.drive(&hide);
-            e.comment_mode(what, false);
+            e.comment_mode(what, stays);
             e.r.drive(&back);
             e.loaded();
-            e.comment_mode("the page again", false);
+            e.comment_mode("the page again", stays);
         }
-        // An editor pane with the focus opens in its file view, which shows the page.
-        e.click_comment_mode();
+        // Comment mode is on still. An editor pane with the focus opens in its file view, which shows the page.
         e.r.drive(&["open", "--panel", "1", "--edit", &page]);
         e.comment_mode("the file view", true);
         e.c.eval("act({ act: 'toggle_editor_view', pane: 1 })")

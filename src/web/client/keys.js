@@ -28,8 +28,6 @@ const browserKey = (pane, kind, e) => ({
 });
 
 const FILE_KEYS = {
-  ArrowUp: p => ({ act: "move_cursor", pane: p, delta: -1 }),
-  ArrowDown: p => ({ act: "move_cursor", pane: p, delta: 1 }),
   ArrowLeft: p => ({ act: "scroll_h", pane: p, delta: -1 }),
   ArrowRight: p => ({ act: "scroll_h", pane: p, delta: 1 }),
   d: p => ({ act: "toggle_diff", pane: p }),
@@ -217,8 +215,12 @@ function filePaneKey(e, ctrl, k, id) {
   if (bare && e.key === "Escape") return take(e), focusPane(0);
   if (bare && e.key === "c") return take(e), commentKey(id);
   if (bare && e.key === "S") return take(e), begin(id, "review");
-  // The arrows don't move the cursor in a page, which has no rows.
+  // A page scrolls itself, and has no rows.
   if (e.key.startsWith("Arrow") && frameOf(id)) return;
+  if (bare && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    take(e);
+    return $("p" + id).querySelector(".rows").scrollBy({ top: e.key === "ArrowUp" ? -48 : 48, behavior: "smooth" });
+  }
   const make = bare && FILE_KEYS[e.key];
   if (make) {
     take(e);

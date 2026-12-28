@@ -105,36 +105,6 @@ fn a_comment_on_a_block_lands_on_its_first_line() -> Result<()> {
 }
 
 #[test]
-fn arrow_keys_reach_every_block_of_a_markdown_pane() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file(
-        "doc.md",
-        "# T\n\n```rust\nfn a() {}\nfn b() {}\n```\n\nafter\n\n",
-    )?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let mut lines = vec![];
-    for delta in [1, 1, 1, -1, -1, -1, -1] {
-        let acted = rig.act(
-            &mut ws,
-            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
-        );
-        assert_eq!(acted["ok"], true, "{acted}");
-        rig.act(
-            &mut ws,
-            json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
-        );
-        let draft = rig.draft();
-        lines.push(draft["line"].clone());
-    }
-    assert_eq!(lines, [5, 8, 8, 5, 4, 1, 1], "{lines:?}");
-    Ok(())
-}
-
-#[test]
 fn a_highlight_marks_markdown_blocks() -> Result<()> {
     let mut rig = Rig::new()?;
     let (_dir, path) = file("doc.md", "# T\n\nalpha\nbeta\n\nafter\n")?;
@@ -448,100 +418,6 @@ fn jump_thread_between_threads_in_one_block_moves_to_its_card() -> Result<()> {
 }
 
 #[test]
-fn r_on_a_block_toggles_only_its_threads() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file(
-        "doc.md",
-        "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n\nafter\n\nlast\n",
-    )?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    rig.drive(&["comment", "--pane", "1", "3", "t1"]);
-    rig.drive(&["comment", "--pane", "1", "4", "t2"]);
-    rig.drive(&["comment", "--pane", "1", "6", "out"]);
-    pane_frame(&mut rig, &mut ws, 1);
-    // A fresh view's pane frame: the table's block, and each thread's body and state.
-    let view = |rig: &mut Rig, ws: &mut Ws| -> (String, Vec<(String, bool)>) {
-        *ws = rig.connect();
-        let frame = pane_frame(rig, ws, 1);
-        let threads = frame["threads"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|t| {
-                let body = t["notes"][0]["body"].as_str().unwrap_or("").to_string();
-                (body, t["collapsed"] == true)
-            })
-            .collect();
-        let table = blocks(frame["html"].as_str().unwrap_or(""))[0].1.clone();
-        (table, threads)
-    };
-    let toggle = json!({"act": "toggle_thread", "pane": 1});
-
-    // The cursor starts on the table's block.
-    rig.act(&mut ws, toggle.clone());
-    let (t, collapsed) = view(&mut rig, &mut ws);
-    assert_eq!(
-        collapsed,
-        [
-            ("t1".into(), true),
-            ("t2".into(), true),
-            ("out".into(), false)
-        ]
-    );
-    // A stop with a thread carries no class, and no caret shows.
-    assert!(t.contains(r#"<tr data-line="3">"#), "{t}");
-    assert!(t.contains(r#"<tr data-line="4">"#), "{t}");
-    assert!(!t.contains('▸') && !t.contains('▾'), "{t}");
-
-    rig.act(&mut ws, toggle.clone());
-    let (t, collapsed) = view(&mut rig, &mut ws);
-    assert!(collapsed.iter().all(|(_, c)| !c));
-    assert!(t.contains(r#"<tr data-line="3">"#), "{t}");
-    assert!(t.contains(r#"<tr data-line="4">"#), "{t}");
-
-    // On the second table thread's row, `r` toggles only that thread.
-    for _ in 0..2 {
-        rig.act(
-            &mut ws,
-            json!({"act": "jump_thread", "pane": 1, "to": "next"}),
-        );
-    }
-    rig.act(&mut ws, toggle.clone());
-    let (t, collapsed) = view(&mut rig, &mut ws);
-    assert_eq!(
-        collapsed,
-        [
-            ("t1".into(), false),
-            ("t2".into(), true),
-            ("out".into(), false)
-        ]
-    );
-    assert!(t.contains(r#"<tr data-line="3">"#), "{t}");
-    assert!(t.contains(r#"<tr data-line="4" class="cur">"#), "{t}");
-
-    // The cursor on a blank line belongs to the next block, and `r` collapses its thread.
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
-    rig.act(&mut ws, toggle.clone());
-    let (_, collapsed) = view(&mut rig, &mut ws);
-    assert_eq!(
-        collapsed,
-        [
-            ("t1".into(), false),
-            ("t2".into(), true),
-            ("out".into(), true)
-        ]
-    );
-
-    // On a block with no thread, `r` collapses every thread, as in the TUI.
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 8}));
-    rig.act(&mut ws, toggle);
-    assert!(view(&mut rig, &mut ws).1.iter().all(|(_, c)| *c));
-    Ok(())
-}
-
-#[test]
 fn a_comment_in_a_followed_markdown_pane_lands_on_the_blocks_first_line() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
@@ -710,29 +586,6 @@ fn a_markdown_block_shows_its_removed_lines_above_it() -> Result<()> {
 }
 
 #[test]
-fn arrow_up_from_an_inner_row_leaves_the_block() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file("doc.md", "# T\n\n> a\n>\n> b\n")?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    // The highlight puts the cursor on the quote's last row, which isn't a stop.
-    rig.drive(&["highlight", "--pane", "1", "5"]);
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "move_cursor", "pane": 1, "delta": -1}),
-    );
-    assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(
-        &mut ws,
-        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
-    );
-    let draft = rig.draft();
-    assert_eq!(draft["line"], 1, "{draft}");
-    Ok(())
-}
-
-#[test]
 fn a_code_line_is_its_own_unit() -> Result<()> {
     let mut rig = Rig::cat("cat")?;
     let mut ws = rig.connect();
@@ -750,10 +603,10 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
     let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     assert_eq!(acted["ok"], true, "{acted}");
     let mut lines = vec![];
-    for delta in [1, 1, 1, -1] {
+    for line in [5, 6, 9] {
         rig.act(
             &mut ws,
-            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
+            json!({"act": "set_cursor", "pane": 1, "line": line}),
         );
         rig.act(
             &mut ws,
@@ -762,7 +615,7 @@ fn a_code_line_is_its_own_unit() -> Result<()> {
         let draft = rig.draft();
         lines.push(draft["line"].clone());
     }
-    assert_eq!(lines, [5, 6, 9, 6], "{lines:?}");
+    assert_eq!(lines, [5, 6, 9], "{lines:?}");
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 5}));
     rig.act(
         &mut ws,
@@ -945,8 +798,8 @@ fn blank_lines_between_blocks_send_no_rows() -> Result<()> {
     Ok(())
 }
 
-/// #407: a changed line that belongs to no block keeps its tinted row, and `↓` stops on it. An
-/// added blank line has no row.
+/// #407: a changed line that belongs to no block keeps its tinted row. An added blank line has no
+/// row.
 #[test]
 fn a_changed_line_outside_the_blocks_keeps_its_tint() -> Result<()> {
     for (what, old, new, want) in [
@@ -988,15 +841,6 @@ fn a_changed_line_outside_the_blocks_keeps_its_tint() -> Result<()> {
             let tint = format!(r#"data-change="{change}""#);
             assert!(row.contains(&tint), "{what}, line {line}: {row}");
         }
-        // `↓` from the first block stops on each row, then on the last block.
-        let last = new.lines().count() as u32;
-        for line in want_lines.into_iter().chain([last]) {
-            rig.act(
-                &mut ws,
-                json!({"act": "move_cursor", "pane": 1, "delta": 1}),
-            );
-            assert_eq!(rig.tab.panels[&1].cursor_line(), line, "{what}");
-        }
     }
     Ok(())
 }
@@ -1031,30 +875,5 @@ fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {
         json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
     );
     assert_eq!(rig.draft()["line"], 3);
-    Ok(())
-}
-
-/// #407: `↑` and `↓` move one block per keystroke: a line without a row takes no keystroke, and a
-/// blank line with a thread takes one.
-#[test]
-fn a_step_skips_the_blank_lines_without_a_row() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file("doc.md", "\none\n\n\ntwo\n\n\nthree\n\n[x]: y\n")?;
-    rig.drive(&["open", &path]);
-    rig.drive(&["ready"]);
-    rig.drive(&["comment", "--pane", "1", "6", "between"]);
-    let mut line = |delta: i32| {
-        rig.act(
-            &mut ws,
-            json!({"act": "move_cursor", "pane": 1, "delta": delta}),
-        );
-        rig.tab.panels[&1].cursor_line()
-    };
-    // The cursor starts on the blank line 1, which belongs to `one`.
-    let down: Vec<u32> = (0..4).map(|_| line(1)).collect();
-    assert_eq!(down, [5, 6, 8, 8]);
-    let up: Vec<u32> = (0..4).map(|_| line(-1)).collect();
-    assert_eq!(up, [6, 5, 2, 2]);
     Ok(())
 }

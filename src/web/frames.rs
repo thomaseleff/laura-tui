@@ -72,7 +72,8 @@ pub(super) fn layout_json(
         "mode": view::mode_hint(tab).map(|h| view::hint(tab, h)),
         "workspace": view::hint(tab, view::Hint::Workspace),
         "file": view::hint(tab, view::Hint::File),
-        "comment_mode": view::hint(tab, view::Hint::CommentMode),
+        // Comment mode picks a line in a file pane's rows, else an element.
+        "comment_mode": view::hint(tab, if page || browser { view::Hint::CommentMode } else { view::Hint::LineCommentMode }),
         "browser_typing": view::hint(tab, view::Hint::BrowserTyping),
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),
         "browser_dialog": view::hint(tab, view::Hint::BrowserDialog),

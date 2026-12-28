@@ -3,10 +3,10 @@
 
 import { $, act, draft, layout, pane, root, ui } from "./state.js";
 import { tooSmall } from "./head.js";
-import { focusPane, followFocus, placePlus } from "./panes.js";
-import { onMarks, onPointed, outlines, paintPage, setCommentMode } from "./comment.js";
+import { focusPane, followFocus } from "./panes.js";
+import { onMarks, onPointed, outlines, paintMarks, paintPage } from "./comment.js";
 import { foldSay, paintHint, reloaded } from "./bottom.js";
-import { begin, goThread, keepDraft, paintThreads, reveal, units } from "./review.js";
+import { begin, goThread, keepDraft, paintThreads, units } from "./review.js";
 
 // A row's or block's text, without its gutter.
 function unitText(u) {
@@ -17,9 +17,60 @@ function unitText(u) {
 
 // The cursor's line: its row, or its line inside a markdown block. A block's first line has no `.cur`;
 // its element carries the block's `data-line`.
-function cursorLine(rows) {
+export function cursorLine(rows) {
   const u = units(rows)[rows.dataset.cursor];
   return u?.querySelector(".md .cur") ?? u?.querySelector(`.md [data-line="${u.dataset.line}"]`) ?? u;
+}
+
+// The boxes of `el`'s own text, past the indentation and the trailing spaces, without the gutter
+// and the text of a line inside `el`. A code block inside a list item or a quote counts whole.
+function textRects(el) {
+  const rs = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    const at = n.nodeType === 1 ? n : n.parentElement;
+    if (at.closest(".g") || at.closest("[data-line]") !== el) continue;
+    if (n.nodeType === 1) {
+      if (n.matches("img, input, hr, pre")) rs.push(n.getBoundingClientRect());
+      continue;
+    }
+    const from = n.data.search(/\S/);
+    if (from < 0 || (at.closest("pre") && el.contains(at.closest("pre")))) continue;
+    const r = document.createRange();
+    r.setStart(n, from);
+    r.setEnd(n, n.data.trimEnd().length);
+    rs.push(...r.getClientRects());
+  }
+  return rs;
+}
+
+// The rows of wrapped line `t`. The diff view's `-` rows carry the `data-row` of the line below them.
+const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap)[data-row="${t.dataset.row}"]`)]
+  .filter(r => r.dataset.change === t.dataset.change);
+
+// The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
+// wrapped line, a code block whole, a table's rows. `null` for a line that shows no text, and for a
+// removed-lines row, which is not a line of the file.
+export function lineBox(t) {
+  if (t.matches(".gap")) return null;
+  const md = t.querySelector(":scope > .md"), c = md?.childElementCount === 1 ? md.firstElementChild : t;
+  let rs;
+  if (c.matches("table")) rs = [...c.rows].map(r => r.getBoundingClientRect());
+  else if (c.matches("pre, tr")) rs = [c.getBoundingClientRect()];
+  else if (t.matches(".row")) rs = rowsOf(t).flatMap(textRects);
+  else rs = textRects(t);
+  if (!rs.length) return null;
+  // A code block and a table scroll sideways, so a long line shows up to their edges.
+  const clip = c.closest("pre, table")?.getBoundingClientRect() ?? { left: -Infinity, right: Infinity };
+  const left = Math.max(clip.left, Math.min(...rs.map(r => r.left))), right = Math.min(clip.right, Math.max(...rs.map(r => r.right)));
+  const top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom));
+  return right > left ? new DOMRect(left, top, right - left, bottom - top) : null;
+}
+
+// The innermost line of pane `el` under the pointer, or `null` off the lines and on a blank one. Read
+// when needed: a reload or a scroll can put another line under a still pointer.
+export function lineAt(el) {
+  const t = [...el.querySelectorAll(".rows [data-line]:hover")].at(-1);
+  return t && lineBox(t) ? t : null;
 }
 
 // Flashes `el` once, in green: a reload changed it, or a link went to it.
@@ -51,17 +102,9 @@ function putBack(rows, at) {
   if (t) rows.scrollTop += t.getBoundingClientRect().top - rows.getBoundingClientRect().top - at.top;
 }
 
-// The cursor's open thread, row or block, or the line inside the block that the cursor is on.
-function cursorEl(rows) {
-  const unit = units(rows)[rows.dataset.cursor];
-  return rows.querySelector(".card.on:not(.draft)") ?? unit?.querySelector(".md .cur") ?? unit;
-}
-
 export function onPane(m) {
   const el = $("p" + m.id), rows = el?.querySelector(".rows");
   if (!rows) return;
-  // A file with no page to comment on took the page's place.
-  if (ui.commentMode === m.id) setCommentMode(null);
   dropPage(el);
   // ponytail: compares text, so a reload that only changes a color doesn't flash
   let before = m.reloaded && m.t === "pane" && new Set([...units(rows)].map(unitText));
@@ -90,6 +133,9 @@ export function onPane(m) {
       Idiomorph.morph(rows, m.html, { morphStyle: "innerHTML" });
     }
     paintThreads(m.id);
+    // New rows go at the end: the layer of outlines moves after them, so the row after a row is a row (#407).
+    const layer = rows.querySelector(":scope > .marks");
+    if (layer) rows.append(layer);
   });
   if (before) {
     // Not by index: a line inserted mid-file moves every row below it, and a moved row doesn't flash.
@@ -100,20 +146,11 @@ export function onPane(m) {
     reloaded(m.id);
   }
   rows.dataset.cursor = String(m.cursor);
-  // A step inside a block, or onto its thread, keeps the block's index, so the key adds the line.
-  const cur = cursorEl(rows), key = `${m.cursor}:${cur?.dataset.line ?? "L" + cur?.dataset.th}`;
   el.show = m.show;
   if (at) putBack(rows, at);
   else if (m.show.to !== "nothing" && m.show.n !== el.shown) show(m.id);
-  else if (key !== rows.dataset.key) {
-    reveal(cur, "nearest");
-    // The cursor's row stays in view above its tall thread.
-    const u = units(rows)[rows.dataset.cursor];
-    if (u?.classList.contains("row")) reveal(u, "nearest");
-  }
-  rows.dataset.key = key;
   goThread(m.id);
-  placePlus(m.id);
+  paintMarks(m.id);
 }
 
 // A page's frame: an HTML file pane's iframe, or a browser pane's view.

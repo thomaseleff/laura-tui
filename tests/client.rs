@@ -251,6 +251,23 @@ fn file_focused(r: &mut Rig, c: &Client) -> Result<tempfile::TempDir> {
     Ok(dir)
 }
 
+/// The user points at line `line` of pane 1, so `c` comments on that line.
+#[track_caller]
+fn point_at_line(r: &mut Rig, c: &Client, line: usize) -> (f64, f64) {
+    let js = format!(
+        "(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('#p1 .rows > [data-line=\"{line}\"]').getBoundingClientRect())"
+    );
+    let at = c.eval(&js).unwrap();
+    let at = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.hover(at.0, at.1);
+    c.until(
+        r,
+        "the line under the pointer",
+        &format!("[...document.querySelectorAll('#p1 .rows [data-line]:hover')].at(-1)?.dataset.line === '{line}'"),
+    );
+    at
+}
+
 #[test]
 fn f12_from_a_file_pane_opens_the_drawer() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -766,8 +783,8 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
 
 /// #327: a markdown pane's text starts past a margin that grows with the pane, and a line's length
 /// has a cap. Past the cap, the text has equal space on both sides. The thread's card and each
-/// removed-lines row start and end with the text, and the cursor and the highlight still cover the
-/// gutter and the text.
+/// removed-lines row start and end with the text, the highlight still covers the gutter and the
+/// text, and the outline of the thread's line starts with the text.
 #[test]
 fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -788,6 +805,8 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     r.drive(&["ready"]);
     r.drive(&["comment", "3", "a thread", "--pane", "1"]);
     r.drive(&["highlight", "5", "--pane", "1"]);
+    c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+        .map_err(anyhow::Error::msg)?;
     // The text's left edge past the gutter, and the card's, the bands' and the removed-lines rows'
     // edges against the text's.
     let measure = "(() => { \
@@ -800,7 +819,9 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
             (document.querySelector(`#p1 .blk${sel}`).getBoundingClientRect()); \
         return { gap: left - g.right, rest: blk.getBoundingClientRect().right - right, width: right - left, \
             card: Math.abs(card.left - left) <= 1 && Math.abs(card.right - right) <= 1, \
-            cur: covers('.cur'), hl: covers('.hl'), \
+            cur: (b => Math.abs(b.left - left) <= 1 && b.right <= right + 1) \
+                (document.querySelector('#p1 .rows > .marks .mk.cur').getBoundingClientRect()), \
+            hl: covers('.hl'), \
             gaps: [...document.querySelectorAll('#p1 .row.gap > span:last-child')] \
                 .map(e => e.getBoundingClientRect()) \
                 .map(b => Math.abs(b.left - left) <= 1 && b.right <= right + 1) }; })()";
@@ -810,15 +831,18 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
             what,
             "(p => p?.x + p?.w === +document.documentElement.style.getPropertyValue('--cols') \
                && !acts.length && document.querySelector('#p1 .inl .card') \
-               && document.querySelector('#p1 .blk.cur') && document.querySelector('#p1 .blk.hl') \
+               && document.querySelector('#p1 .rows > .marks .mk.cur') && document.querySelector('#p1 .blk.hl') \
              )(layout.panes.find(p => p.id === 1))",
         );
         c.eval(measure).expect("the text column's measures")
     };
     c.resize(1600, 900);
-    let wide = at_size(&mut r, "the card, the cursor and the highlight, at 1600 px");
+    let wide = at_size(
+        &mut r,
+        "the card, the outline and the highlight, at 1600 px",
+    );
     c.resize(600, 900);
-    let narrow = at_size(&mut r, "the card, the cursor and the highlight, at 600 px");
+    let narrow = at_size(&mut r, "the card, the outline and the highlight, at 600 px");
     let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
     assert!(
         num(&wide, "gap") > num(&narrow, "gap") + 4.0,
@@ -838,7 +862,7 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
                 &json!(true),
                 &json!([true, true])
             ),
-            "the card and the removed-lines rows start and end with the text, the bands cover it: {m}"
+            "the card, the outline and the removed-lines rows start with the text, the band covers it: {m}"
         );
     }
     assert_eq!(c.errors(), json!([]));
@@ -1153,9 +1177,10 @@ fn the_pane_selector_focuses_the_shell() -> Result<()> {
     Ok(())
 }
 
-/// The comment button opens the comment's box on the cursor's line, as `c` does.
+/// In a file pane, the comment-mode button turns comment mode on, and a click on a line opens the
+/// comment's box on that line, in a text file and in rendered markdown.
 #[test]
-fn the_comment_button_comments_on_the_cursor() -> Result<()> {
+fn a_click_in_comment_mode_opens_the_comment_box_on_its_line() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -1173,16 +1198,22 @@ fn the_comment_button_comments_on_the_cursor() -> Result<()> {
             "the file's rows",
             "document.querySelector('#p1 .rows > [data-row]')",
         );
-        c.eval("act({ act: 'set_cursor', pane: 1, line: 3 })")
+        c.eval("document.querySelector('#p1 .tool[data-act=cm]').click()")
             .map_err(anyhow::Error::msg)?;
-        c.eval("document.querySelector('#p1 .tool[data-act=comment]').click()")
-            .map_err(anyhow::Error::msg)?;
+        let at = c.until(
+            &mut r,
+            "comment mode, with its hint for lines",
+            "document.getElementById('p1').classList.contains('comment-mode') \
+             && document.querySelector('#p1 .cmhint .ln').checkVisibility() \
+             && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('#p1 .rows > [data-line=\"3\"]').getBoundingClientRect())",
+        );
+        c.click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
         c.until(
             &mut r,
-            "the comment's box on the cursor's line",
+            "the comment's box on the clicked line, with no selection",
             "!acts.length && layout.draft?.line === 3 \
              && document.activeElement?.matches('.draft textarea') \
-             && !document.getElementById('p1').classList.contains('comment-mode')",
+             && getSelection().isCollapsed",
         );
         assert_eq!(c.errors(), json!([]));
     }
@@ -1200,6 +1231,7 @@ fn a_reconnect_begins_the_draft_again() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -1243,6 +1275,7 @@ fn a_failed_reconnect_closes_the_draft() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -1273,6 +1306,7 @@ fn c_then_shift_s_submits_an_inline_review() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -1330,6 +1364,7 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -1744,6 +1779,7 @@ fn a_stale_layout_leaves_the_closed_pane_selector_closed() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    let at = point_at_line(&mut r, &c, 1);
     // No `until` between the keystrokes: Laura reads them only at the next pump.
     c.press(CTRL_P);
     c.type_text("1");
@@ -1752,6 +1788,8 @@ fn a_stale_layout_leaves_the_closed_pane_selector_closed() -> Result<()> {
         return document.getElementById('popup').hidden;
     })()";
     assert_eq!(c.eval(js), Ok(json!(true)));
+    // The selector covered the line, so Chrome reads the pointer's line again at its next move.
+    c.hover(at.0, at.1);
     c.press(C);
     c.until(
         &mut r,
@@ -1773,6 +1811,7 @@ fn a_stale_layout_leaves_the_cancelled_draft_closed() -> Result<()> {
     r.tab.agent = true;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -1995,6 +2034,7 @@ fn the_hint_line_keeps_the_modes_keystrokes_under_the_help() -> Result<()> {
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
     let pane = c.eval(HINT).unwrap();
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -3078,6 +3118,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         "document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')",
     );
 
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,
@@ -3097,6 +3138,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         ),
     );
 
+    point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
         &mut r,

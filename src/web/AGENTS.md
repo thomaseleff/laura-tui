@@ -11,7 +11,7 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `head.js`: the pane header.
 - `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the drawer and its grip and start height, a browser pane's pointer, `focusPane` and `followFocus`.
 - `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
-- `comment.js`: what an HTML page and a browser pane share: the outlines, tags and pins, the place of the cursor's thread, comment mode, and what `c` comments on.
+- `comment.js`: what a file pane's lines, an HTML page and a browser pane share: the outlines, tags and pins, the place of a page's cursor thread, comment mode, and what `c` comments on.
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
 - `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
 - `review.js`: threads, the comment's box, the popovers and the draft.
@@ -63,9 +63,9 @@ The view sends these frames to Laura, and `sync` reads each one in its inbound b
 
 An HTML page (`page.js`) and a browser pane's page (`assets/web/browser.js`) share `assets/web/marks.js`: the scroll for a request (`lauraShow`) and the boxes of what Laura shows (`lauraMarks`). The web app draws the boxes over both with `paintMarks` (`comment.js`). Only an HTML page draws its own outlines, so that they never trail a scroll.
 
-- **A kind of page supplies only what differs** (`kindOf` in `comment.js`): `at`, the place under the pointer for `begin_comment`; `toPane`, a box of the page's in the pane's px; and `drawn`, whether the web app draws the outlines. The rest is one function for both. `tests/client/each_pane.rs` runs each step on both kinds.
+- **A kind of pane supplies only what differs** (`kindOf` in `comment.js`): `at`, the place under the pointer for `begin_comment`; `toPane`, a box of the page's in the pane's px; `drawn`, whether the web app draws the outlines; and for a file's lines, `marks`, the boxes it measures, and `host`, the rows, which hold its layer so that an outline scrolls with its line. The rest is one function for all three. `tests/client/each_pane.rs` runs each step on each kind.
 - **Check what a page sends.** An HTML page's own script can post a message as `page.js` does, so `isMarks` checks each field, and a message does only what a click on the page could do.
-- **`cur` has the cursor's element also without an outline**, because the open thread floats beside it. `outlined` in the `page` and `browser` frames, with the focus, decides the outline.
+- **`cur` has the cursor's element also without an outline**, because the open thread floats beside it. `outlined` in the `pane`, `rows`, `page` and `browser` frames, with the focus, decides the outline.
 
 ## Escaping
 

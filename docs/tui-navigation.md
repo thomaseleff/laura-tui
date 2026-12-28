@@ -46,6 +46,10 @@ A pane's border shows what the pane header shows in the browser:
 
 To [resize two panes](navigation.md#resize-panes), drag the border between them. To give the size back to Laura, double-click the border. The TUI shows no share while you drag, and the keyboard doesn't move a border: in the TUI, the keyboard moves the focus only between panes.
 
+## Scrolling
+
+In a focused file pane, `↑` and `↓` move the cursor one line at a time, and Laura scrolls the pane to keep the cursor in view. Laura shows the cursor's line with a tint. `c` comments on the cursor's line. The TUI has no comment mode.
+
 ## Threads
 
 The TUI shows a [collapsed thread](navigation.md#threads-and-inline-reviews) as a gray row with the authors' names, for example `L42 · You, claude · 2 comments`. In a narrow pane, Laura cuts the row with `…`. In the TUI, press `r` on the line to expand the thread.

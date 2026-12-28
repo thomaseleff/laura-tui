@@ -356,7 +356,7 @@ laura comment 1 "nice - should the name come from the command line?" --pane "$ED
 > I left a comment on L1. In the editor view, Neovim shows my comment as a `✎` sign on L1, and the pane's border shows `[review: 1]`. To read the whole thread, press `]d`.
 >
 > 1. Press `Ctrl+L` to flip the pane to its **file view**. The file view shows the saved file, with my comment as a card, and takes the usual pane keystrokes.
-> 2. On L1, press `c`, type a reply, then press `Enter`.
+> 2. Point at L1 and press `c`, type a reply, then press `Enter`.
 > 3. Press `Shift+S`, then `Enter`, to submit. Laura submits the inline review into the chat and flips the pane back to the editor view.
 >
 > Submit your inline review with `Shift+S` to continue.

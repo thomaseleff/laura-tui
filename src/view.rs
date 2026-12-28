@@ -288,6 +288,8 @@ pub enum Hint {
     Pane,
     /// The web app's comment mode, on an HTML page or in a browser pane.
     CommentMode,
+    /// The web app's comment mode on a file pane's lines.
+    LineCommentMode,
     /// The web app's focused HTML page, which takes clicks in place of the arrows.
     Page,
     /// The web app's focused browser pane.
@@ -460,7 +462,8 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
             (newline, "new line"),
         ],
         Hint::Pane if !pty => [
-            vec![("↑ ↓", "move")],
+            // The web app's arrows scroll; the TUI's move the cursor.
+            vec![("↑ ↓", if tab.web { "scroll" } else { "move" })],
             when(tab.agent || tab.web, vec![("c", "comment")]),
             vec![("n N", "threads"), ("r", "collapse")],
             when(tab.agent || tab.web, vec![("Shift+S", "submit")]),
@@ -480,6 +483,10 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::Pane => shell_hint(tab),
         Hint::CommentMode => vec![
             ("", "Click an element to comment"),
+            ("Esc", "leave comment mode"),
+        ],
+        Hint::LineCommentMode => vec![
+            ("", "Click a line to comment"),
             ("Esc", "leave comment mode"),
         ],
     };
@@ -683,11 +690,14 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 ("Esc", "Fold the say"),
             ],
         ));
-        groups.push(("On an HTML page", vec![("c", COMMENT_AT_POINTER)]));
+        // The web app's file pane scrolls, and `c` comments under the pointer, as on a page.
+        let file = &mut groups[1].1;
+        file[0] = ("↑ ↓", "Scroll the pane");
+        file[3] = ("c", COMMENT_AT_POINTER);
         groups.push((
             "In comment mode",
             vec![
-                ("click", "Comment on an element"),
+                ("click", "Comment on a line or an element"),
                 ("Esc", "Leave comment mode"),
             ],
         ));
@@ -723,7 +733,7 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
 }
 
 const COMMENT_AT_POINTER: &str =
-    "Comment on the element under the pointer, else turn on comment mode";
+    "Comment on the line or element under the pointer, else turn on comment mode";
 
 /// The web app's note below the help.
 pub const HELP_NOTE: &str =

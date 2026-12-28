@@ -416,13 +416,28 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
         .as_array()
         .and_then(|gs| gs.iter().find(|g| g[0] == "In comment mode"))
         .expect("a comment mode group");
+    let keys = group[1].as_array().expect("the group's keystrokes");
+    assert!(keys.iter().any(|k| k[0] == "Esc"), "{group}");
     assert!(
-        group[1]
-            .as_array()
-            .is_some_and(|keys| keys.iter().any(|k| k[0] == "Esc"))
+        keys.iter()
+            .any(|k| k[0] == "click" && k[1] == "Comment on a line or an element"),
+        "{group}"
     );
-    let layout = rig.until(&mut ws, "layout", |f| f.is("layout")).json();
-    assert!(pairs(&layout["hints"]["comment_mode"]).contains("Esc leave comment mode"));
+    // A file pane's comment mode picks a line; a page's picks an element.
+    let (_dir, path) = changed_file("a.txt", "one\n", "one\n")?;
+    rig.drive(&["open", &path]);
+    let layout = rig
+        .until(
+            &mut ws,
+            "the file's layout",
+            |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1),
+        )
+        .json();
+    assert_eq!(
+        pairs(&layout["hints"]["comment_mode"]),
+        "Click a line to comment · Esc leave comment mode"
+    );
+    assert!(pairs(&layout["hints"]["pane"]).contains("↑ ↓ scroll"));
     Ok(())
 }
 

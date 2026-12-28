@@ -122,7 +122,8 @@ pub(super) fn row_html(panel: &Panel, row: &PanelRow, line: &Line) -> String {
         && panel
             .highlight
             .is_some_and(|(lo, hi)| (lo..=hi).contains(&row.line));
-    // `panel_lines` marks the cursor's row with a background; `.cur` paints it, so `.hl` wins.
+    // `panel_lines` marks the cursor's row with a background; `.cur` tells the web app which line
+    // to outline, and paints nothing.
     let cur = line.style.bg.is_some();
     let change = change_attr(row.change);
     let mut h = String::with_capacity(160);
