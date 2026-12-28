@@ -13,8 +13,9 @@ let lauraDone, lauraFirst, lauraWait;
 const lauraShow = (el, { n, to }, draw) => {
   lauraWait?.disconnect();
   lauraFirst ??= n;
-  // A page that has just loaded is at its top, or where its own script put it.
-  if (to === "nothing" || to === "top" && n === lauraFirst || to === "load" && n !== lauraFirst) lauraDone = n;
+  // A page that has just loaded is at its top, or where its own script put it. With no request, it shows
+  // only the cursor's element.
+  if (to === "top" && n === lauraFirst || to === "nothing" && n !== lauraFirst) lauraDone = n;
   if (n === lauraDone) return;
   // A pane that is too small shows no page: the request waits until the page has a size. The web app
   // can't tell when that is, since a frame shows some time after its pane grows.
