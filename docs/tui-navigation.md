@@ -46,10 +46,6 @@ A pane's border shows what the pane header shows in the browser:
 
 To [resize two panes](navigation.md#resize-panes), drag the border between them. To give the size back to Laura, double-click the border. The TUI shows no share while you drag, and the keyboard doesn't move a border: in the TUI, the keyboard moves the focus only between panes.
 
-## Scrolling
-
-In a focused file pane, `↑` and `↓` move the cursor one line at a time, and Laura scrolls the pane to keep the cursor in view. Laura shows the cursor's line with a tint. `c` comments on the cursor's line. The TUI has no comment mode.
-
 ## Threads
 
 The TUI shows a [collapsed thread](navigation.md#threads-and-inline-reviews) as a gray row with the authors' names, for example `L42 · You, claude · 2 comments`. In a narrow pane, Laura cuts the row with `…`. In the TUI, press `r` on the line to expand the thread.
@@ -93,7 +89,7 @@ The TUI needs a terminal of at least 40 columns and 10 rows. In a smaller termin
 
 In the shell, press `PageUp` or `PageDown` or use the mouse wheel to scroll back through the output. When a full-screen program runs in the shell, such as claude, vim or less, Laura passes those keystrokes to the program.
 
-In a file pane, `↑` and `↓` scroll only when the cursor reaches the top or bottom edge of the pane. `n` and `N` show a thread that is out of view in the middle of the pane, and so does `r` when it expands the cursor's thread. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
+In a file pane, `↑` and `↓` move the cursor one line at a time, and scroll only when the cursor reaches the top or bottom edge of the pane. Laura shows the cursor's line with a tint, and `c` comments on the cursor's line. The TUI has no comment mode. `n` and `N` show a thread that is out of view in the middle of the pane, and so does `r` when it expands the cursor's thread. The mouse wheel scrolls the pane and moves the cursor with it. `laura highlight` moves the cursor to the first highlighted line, so `c` right after a highlight comments there.
 
 ## Selection
 
