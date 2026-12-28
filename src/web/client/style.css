@@ -611,7 +611,8 @@ kbd {
 .pane.file.comment-mode:not(:has(> iframe)) .rows, .pane.file.comment-mode iframe, .pane.browser.comment-mode .view {
   outline: 2px solid var(--acc); outline-offset: -2px;
 }
-.pane.file.comment-mode:not(:has(> iframe)) .rows { cursor: crosshair; }
+/* Over its own cursor, so a line, a block and a link show the crosshair too; the cards in `.inl` keep theirs. */
+.pane.file.comment-mode:not(:has(> iframe)) :is(.rows, .rows > [data-row], .rows > [data-row] *) { cursor: crosshair; }
 /* The hint names what a click picks: a line of a file's rows, else an element. */
 .pane:is(:has(> iframe), .browser) .cmhint .ln, .pane.file:not(:has(> iframe)) .cmhint .el { display: none; }
 .cmhint {

@@ -1207,7 +1207,14 @@ fn a_click_in_comment_mode_opens_the_comment_box_on_its_line() -> Result<()> {
              && document.querySelector('#p1 .cmhint .ln').checkVisibility() \
              && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector('#p1 .rows > [data-line=\"3\"]').getBoundingClientRect())",
         );
-        c.click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        let cursor = format!("getComputedStyle(document.elementFromPoint({x}, {y})).cursor");
+        assert_eq!(
+            c.eval(&cursor),
+            Ok(json!("crosshair")),
+            "the pointer over the line"
+        );
+        c.click(x, y);
         c.until(
             &mut r,
             "the comment's box on the clicked line, with no selection",
