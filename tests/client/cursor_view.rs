@@ -485,15 +485,14 @@ fn outline_on_row(line: u32, mk: &str) -> String {
     )
 }
 
-/// A blank line, a line of only spaces, a blank line of a code block, and a code block's lines that
-/// the user scrolled out of view each take a comment, from `c` and from a click in comment mode, and
-/// show their outline (#406, #428).
+/// A blank line and a line of only spaces each take a comment, from `c` and from a click in comment
+/// mode, and show their outline (#406, #428).
 #[test]
 fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
-    let (mut r, c, dir) = with_file(&path, "a.txt", "one\n\n  \nfour\n")?;
+    let (mut r, c, _dir) = with_file(&path, "a.txt", "one\n\n  \nfour\n")?;
     let draft_on = |line: u32| {
         format!(
             "!acts.length && layout.draft?.line === {line} && document.activeElement?.matches('.draft textarea')"
@@ -536,24 +535,48 @@ fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
         &outline_on_row(2, "cur"),
     );
 
-    // Line 3 is the code block's blank line, and line 4 is wider than the pane.
-    let md = dir.path().join("a.md");
-    std::fs::write(&md, format!("```\nx\n\n{}\n```\n", "y".repeat(400)))?;
-    assert_eq!(r.drive(&["open", &md.to_string_lossy()]), "2");
-    c.until(
-        &mut r,
-        "the code block's pane, focused",
-        "layout.focus === 2 && !acts.length && document.querySelector('#p2 .rows > [data-row]')",
-    );
-    c.eval("document.querySelector('#p2 [data-act=cm]').click()")
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A code block's line that the user scrolled out of view, or that is indented past it, and a list
+/// item with a table wider than the pane, each take a comment and keep their outline in the block's
+/// view (#406, #428).
+#[test]
+fn a_code_line_out_of_view_keeps_its_outline_in_view() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    // Line 3 is the code block's blank line, line 4 is wider than the pane, line 5's text starts
+    // right of the block's view, and line 8 is a list item with a table wider than the pane.
+    let cells = |s: &str| (0..30).map(|i| format!("| {s}{i} ")).collect::<String>() + "|";
+    let (mut r, c, _dir) = with_file(
+        &path,
+        "a.md",
+        &format!(
+            "```\nx\n\n{}\n{}z\n```\n\n- a\n\n  {}\n  {}\n  {}\n",
+            "y".repeat(400),
+            " ".repeat(200),
+            cells("head"),
+            "|---".repeat(30) + "|",
+            cells("cell"),
+        ),
+    )?;
+    let draft_on = |line: u32| {
+        format!(
+            "!acts.length && layout.draft?.line === {line} && document.activeElement?.matches('.draft textarea')"
+        )
+    };
+    let no_draft = "!acts.length && !layout.draft";
+    c.eval("document.querySelector('#p1 [data-act=cm]').click()")
         .unwrap();
     // The user scrolls the code block sideways, past the start of its lines, and points at its left.
     let scrolled_at = |line: u32| {
         format!(
-            "document.getElementById('p2').classList.contains('comment-mode') \
+            "document.getElementById('p1').classList.contains('comment-mode') \
              && (pre => (pre.scrollLeft = 300, pre.scrollLeft === 300) \
                && (p => (b => b.height && [p.x + 20, b.y + b.height / 2])(pre.querySelector('[data-line=\"{line}\"]').getBoundingClientRect())) \
-               (pre.getBoundingClientRect()))(document.querySelector('#p2 pre'))"
+               (pre.getBoundingClientRect()))(document.querySelector('#p1 pre'))"
         )
     };
     for line in [3, 2] {
@@ -572,7 +595,7 @@ fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
         c.until(&mut r, "no box", no_draft);
     }
 
-    r.drive(&["comment", "2", "a thread", "--pane", "2"]);
+    r.drive(&["comment", "2", "a thread", "--pane", "1"]);
     c.press(N);
     // The outline is as high as the line's text, and sits at the block's left edge.
     c.until(
@@ -582,8 +605,61 @@ fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
            && (o => !!o && (r => Math.round(o.top) === Math.round(r.top) && Math.round(o.bottom) === Math.round(r.bottom) \
                  && Math.abs(o.left - pre.getBoundingClientRect().left) <= 1) \
                ((g => (g.selectNodeContents(pre.querySelector('[data-line=\"2\"]')), g.getBoundingClientRect()))(document.createRange()))) \
-             (document.querySelector('#p2 .rows > .marks .mk.cur')?.getBoundingClientRect()))(document.querySelector('#p2 pre'))",
+             (document.querySelector('#p1 .rows > .marks .mk.cur')?.getBoundingClientRect()))(document.querySelector('#p1 pre'))",
     );
+
+    // The block shows its left part, and the user points at line 5: its outline stays in the block.
+    let at = c.until(
+        &mut r,
+        "line 5 of the code block, at its left",
+        "(pre => (pre.scrollLeft = 0, pre.scrollLeft === 0) \
+           && (p => (b => b.height && [p.x + 20, b.y + b.height / 2])(pre.querySelector('[data-line=\"5\"]').getBoundingClientRect())) \
+           (pre.getBoundingClientRect()))(document.querySelector('#p1 pre'))",
+    );
+    c.hover(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    // One cell at the block's right edge, nearest the line's text.
+    let at_right = |mk: &str| {
+        format!(
+            "(pre => (pre.scrollLeft = 0, pre.scrollLeft === 0) \
+               && (p => (o => !!o && o.left >= p.left - 1 && Math.abs(o.right - p.right) <= 1) \
+                 (document.querySelector('#p1 .rows > .marks .mk.{mk}')?.getBoundingClientRect())) \
+               (pre.getBoundingClientRect()))(document.querySelector('#p1 pre'))"
+        )
+    };
+    c.until(
+        &mut r,
+        "the outline of line 5, in the block",
+        &at_right("hov"),
+    );
+    r.drive(&["comment", "5", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the outline of line 5 after n, in the block",
+        &at_right("cur"),
+    );
+
+    // The user scrolls the table sideways and points at the list item: its outline stays in the item.
+    let at = c.until(
+        &mut r,
+        "the list item, its table scrolled",
+        "(t => (t.scrollLeft = 300, t.scrollLeft === 300) \
+           && (b => [b.left + 3, b.top + 8])(document.querySelector('#p1 li').getBoundingClientRect())) \
+         (document.querySelector('#p1 li table'))",
+    );
+    let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    c.hover(x, y);
+    c.until(
+        &mut r,
+        "the outline of the list item, in the item",
+        "(t => (t.scrollLeft = 300, t.scrollLeft === 300) \
+           && (o => !!o && o.left >= document.querySelector('#p1 li').getBoundingClientRect().left - 1 \
+                 && o.right <= t.getBoundingClientRect().right + 1) \
+             (document.querySelector('#p1 .rows > .marks .mk.hov')?.getBoundingClientRect())) \
+         (document.querySelector('#p1 li table'))",
+    );
+    c.click(x, y);
+    c.until(&mut r, "the comment's box on the list item", &draft_on(8));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
