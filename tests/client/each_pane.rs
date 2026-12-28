@@ -1454,3 +1454,28 @@ fn a_page_opened_again_goes_to_its_top() -> Result<()> {
         Ok(())
     })
 }
+
+/// A link to an HTML page's element shows the element and flashes it once: a reload shows the element
+/// again, without a flash (#406).
+#[test]
+fn a_link_flashes_its_element_once() -> Result<()> {
+    with_html(route("/far").2, |e| {
+        let file = json!(e.dir.path().join("page.html").to_string_lossy());
+        let line = e.on("end");
+        e.c.eval(&format!(
+            "act({{ act: 'open_path', path: {file}, line: {line} }})"
+        ))
+        .unwrap();
+        let flash = "document.getElementById('end').getAnimations().length";
+        e.in_view("the link", "end");
+        e.page("the flash", &format!("{flash} === 1"));
+        e.reload();
+        e.in_view("the reload", "end");
+        // The page shows a request a frame after it takes the state.
+        let after = format!(
+            "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r({flash}))))"
+        );
+        assert_eq!(e.eval(&after), Ok(json!(0)), "no flash after the reload");
+        Ok(())
+    })
+}

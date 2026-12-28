@@ -287,7 +287,8 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
             .is_some_and(|(_, _, (path, hash), _)| *path == file.0 && *hash != file.1);
         // A move onto a card, a toggled thread, or a request to scroll can leave the rows as they were.
         let (thread_list, card, show) = (threads_json(panel), card_line(panel), panel.show());
-        let threads = json!([thread_list, card, show]).to_string();
+        let outlined = panel.outlined(tab.commenting() == Some(id));
+        let threads = json!([thread_list, card, show, outlined]).to_string();
         let diff = v.panes.get(&id).and_then(|(old, ..)| {
             // New rows past the old end count as changed, so an append sends only the new rows.
             let d: Vec<Value> = (0..rows.len())
@@ -317,6 +318,7 @@ pub(super) fn send_panes(v: &mut View, tab: &Tab, rects: &HashMap<PaneId, Rect>,
         msg["threads"] = thread_list;
         msg["card"] = json!(card);
         msg["show"] = json!(show);
+        msg["outlined"] = json!(outlined);
         v.text(msg);
         v.panes.insert(id, (rows, cursor, file, threads));
     }

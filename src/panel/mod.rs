@@ -517,11 +517,11 @@ impl Panel {
         self.set_cursor(self.source_line_to_row(line));
     }
 
-    /// `set_cursor_line` for a jump (a shell link, a heading link): the view centers the line once,
-    /// if it's off screen.
+    /// `set_cursor_line` for a link (a shell link, a heading link, a comment in the History): the view
+    /// centers the line once, if it's off screen, and the web app flashes it.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);
-        self.show_cursor();
+        self.ask(To::Link);
     }
 
     /// The cursor row's first source line, 1-based: the `L<n>` an inline review quotes.

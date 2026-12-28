@@ -36,9 +36,12 @@ const lauraShow = (el, { n, to }, draw) => {
     const { height } = e.boundingClientRect, part = e.intersectionRect.height;
     // A page that loads keeps the space above an element that is partly in view, unless the user jumped to
     // the element's line. The ratio is 1 for an element with no height that is in view.
-    const out = !e.intersectionRatio || (n !== lauraFirst || to === "cursor") && part < height - 1;
+    const out = !e.intersectionRatio || (n !== lauraFirst || to === "cursor" || to === "link") && part < height - 1;
     if (to === "highlight") el.scrollIntoView({ block: "center" });
     else if (out) el.scrollIntoView({ block: height > viewOf(el) ? "start" : "center" });
+    // A link's element has no outline, so it flashes once, as a file pane's line (`.flash` in style.css).
+    const green = { background: "#d6f2e1", easing: "ease-out" };
+    if (to === "link") el.animate([green, { ...green, offset: .3 }, {}], 2600);
   }, { root: document });
   lauraWait.observe(el);
 };

@@ -25,6 +25,8 @@ pub(crate) enum To {
     Top,
     /// The cursor's line or element, only when a part of it is out of view.
     Cursor,
+    /// A link to the cursor's line, as `Cursor`; the web app also flashes the line once.
+    Link,
     /// The cursor, with the card of its thread on this 1-based line.
     Thread(usize),
     Highlight,
@@ -46,13 +48,18 @@ impl Panel {
     /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor. `c` on
     /// the thread that `n` just found keeps `n`'s request.
     pub(crate) fn set_cursor(&mut self, row: usize) {
-        if row != self.cursor || !matches!(self.show.to, To::Top | To::Cursor | To::Thread(_)) {
+        if row != self.cursor
+            || !matches!(
+                self.show.to,
+                To::Top | To::Cursor | To::Link | To::Thread(_)
+            )
+        {
             self.show.to = To::Nothing;
         }
         self.cursor = row;
     }
 
-    /// Ask for the cursor: a jump to a line, or a followed file's last line.
+    /// Ask for the cursor: a followed file's last line.
     pub(super) fn show_cursor(&mut self) {
         self.ask(To::Cursor);
     }
