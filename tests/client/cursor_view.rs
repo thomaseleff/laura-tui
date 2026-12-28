@@ -485,8 +485,9 @@ fn outline_on_row(line: u32, mk: &str) -> String {
     )
 }
 
-/// A blank line, a line of only spaces and a blank line of a code block each take a comment, from
-/// `c` and from a click in comment mode, and show their outline (#406, #428).
+/// A blank line, a line of only spaces, a blank line of a code block, and a code block's lines that
+/// the user scrolled out of view each take a comment, from `c` and from a click in comment mode, and
+/// show their outline (#406, #428).
 #[test]
 fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -535,9 +536,9 @@ fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
         &outline_on_row(2, "cur"),
     );
 
-    // Line 3 is the code block's blank line.
+    // Line 3 is the code block's blank line, and line 4 is wider than the pane.
     let md = dir.path().join("a.md");
-    std::fs::write(&md, "```\nx\n\ny\n```\n")?;
+    std::fs::write(&md, format!("```\nx\n\n{}\n```\n", "y".repeat(400)))?;
     assert_eq!(r.drive(&["open", &md.to_string_lossy()]), "2");
     c.until(
         &mut r,
@@ -546,17 +547,42 @@ fn a_blank_line_takes_a_comment_and_an_outline() -> Result<()> {
     );
     c.eval("document.querySelector('#p2 [data-act=cm]').click()")
         .unwrap();
-    let at = c.until(
-        &mut r,
-        "comment mode on the code block",
-        "document.getElementById('p2').classList.contains('comment-mode') \
-         && (b => b.height && [b.x + 20, b.y + b.height / 2])(document.querySelector('#p2 pre [data-line=\"3\"]')?.getBoundingClientRect())",
-    );
-    c.click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+    // The user scrolls the code block sideways, past the start of its lines, and points at its left.
+    let scrolled_at = |line: u32| {
+        format!(
+            "document.getElementById('p2').classList.contains('comment-mode') \
+             && (pre => (pre.scrollLeft = 300, pre.scrollLeft === 300) \
+               && (p => (b => b.height && [p.x + 20, b.y + b.height / 2])(pre.querySelector('[data-line=\"{line}\"]').getBoundingClientRect())) \
+               (pre.getBoundingClientRect()))(document.querySelector('#p2 pre'))"
+        )
+    };
+    for line in [3, 2] {
+        let at = c.until(
+            &mut r,
+            "comment mode on the code block, scrolled",
+            &scrolled_at(line),
+        );
+        c.click(at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        c.until(
+            &mut r,
+            "the comment's box on the scrolled code line",
+            &draft_on(line),
+        );
+        c.press(ESCAPE);
+        c.until(&mut r, "no box", no_draft);
+    }
+
+    r.drive(&["comment", "2", "a thread", "--pane", "2"]);
+    c.press(N);
+    // The outline is as high as the line's text, and sits at the block's left edge.
     c.until(
         &mut r,
-        "the comment's box on the blank code line",
-        &draft_on(3),
+        "the outline on the scrolled code line, at the block's left",
+        "(pre => (pre.scrollLeft = 300, pre.scrollLeft === 300) \
+           && (o => !!o && (r => Math.round(o.top) === Math.round(r.top) && Math.round(o.bottom) === Math.round(r.bottom) \
+                 && Math.abs(o.left - pre.getBoundingClientRect().left) <= 1) \
+               ((g => (g.selectNodeContents(pre.querySelector('[data-line=\"2\"]')), g.getBoundingClientRect()))(document.createRange()))) \
+             (document.querySelector('#p2 .rows > .marks .mk.cur')?.getBoundingClientRect()))(document.querySelector('#p2 pre'))",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

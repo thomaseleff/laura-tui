@@ -49,8 +49,9 @@ const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap
   .filter(r => r.dataset.change === t.dataset.change);
 
 // The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
-// wrapped line, a code block whole, a table's rows, or one cell where a line with no text starts.
-// `null` for a removed-lines row, which is not a line of the file.
+// wrapped line, a code block whole, a table's rows, or one cell where a line with no text starts,
+// or one cell at the left edge of its block's view when the user scrolled the line out of it. `null`
+// only for a removed-lines row, which is not a line of the file.
 export function lineBox(t) {
   if (t.matches(".gap")) return null;
   const md = t.querySelector(":scope > .md"), c = md?.childElementCount === 1 ? md.firstElementChild : t;
@@ -64,11 +65,13 @@ export function lineBox(t) {
     const b = t.getBoundingClientRect(), g = t.querySelector(":scope > .g");
     rs = [new DOMRect(g ? g.getBoundingClientRect().right : b.left, b.top, cw, b.height)];
   }
-  // A code block and a table scroll sideways, so a long line shows up to their edges.
+  // A code block and a table scroll sideways, so a long line shows up to their edges, and a line
+  // scrolled out of view keeps one cell at the left edge: a sideways scroll moves text only left.
   const clip = c.closest("pre, table")?.getBoundingClientRect() ?? { left: -Infinity, right: Infinity };
-  const left = Math.max(clip.left, Math.min(...rs.map(r => r.left))), right = Math.min(clip.right, Math.max(...rs.map(r => r.right)));
+  const left = Math.max(clip.left, Math.min(...rs.map(r => r.left)));
+  const right = Math.max(left + cw, Math.min(clip.right, Math.max(...rs.map(r => r.right))));
   const top = Math.min(...rs.map(r => r.top)), bottom = Math.max(...rs.map(r => r.bottom));
-  return right > left ? new DOMRect(left, top, right - left, bottom - top) : null;
+  return new DOMRect(left, top, right - left, bottom - top);
 }
 
 // The innermost line of pane `el` under the pointer, or `null` off the lines. Read
