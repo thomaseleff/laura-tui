@@ -35,7 +35,7 @@ export const tip = t => `data-tip="${t}" aria-label="${t}"`;
 
 // The header's tools, which a narrow pane moves into **More**: action, icon, tooltip.
 export const TOOLS = [
-  ["cm", "pick", "Comment mode: click a line or an element to comment"],
+  ["cm", "pick", "Comment mode: click to comment"],
   ["toggle_pause", "pause", "Pause  p"],
   ["toggle_diff", "diff", "Diff against git HEAD  d"],
   ["refresh", "refresh", "Refresh: discard the unsubmitted inline review and reload  Ctrl+R"],
