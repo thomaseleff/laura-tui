@@ -82,9 +82,10 @@ function makePane(p) {
 // line or a link, which comment mode turns into a comment on the line.
 function rowsPointer(el, id) {
   const rows = el.querySelector(".rows");
-  // What moves the lines under the pointer or the outlines: a scroll, also a code block's own, an
-  // image that loads, and the comment box, which grows as the user types.
-  for (const t of ["mouseover", "mouseleave", "scroll", "load", "input"]) rows.addEventListener(t, () => paintMarks(id), true);
+  // What moves the lines under the pointer or the outlines: a move inside a line (`lineAt` reads its
+  // height), a scroll, also a code block's own, an image that loads or fails, and the comment box,
+  // which grows as the user types.
+  for (const t of ["pointermove", "mouseleave", "scroll", "load", "error", "input"]) rows.addEventListener(t, () => paintMarks(id), true);
   // In comment mode, a press on a line selects nothing.
   rows.addEventListener("mousedown", e => {
     if (ui.commentMode !== id || !e.target.closest("[data-line]")) return;
@@ -100,7 +101,7 @@ function rowsPointer(el, id) {
     focusPane(id);
     if (ui.commentMode === id && e.target.closest(".rows > [data-row]")) {
       e.preventDefault(); // a link's page
-      const t = lineAt(el);
+      const t = lineAt(el, e);
       return t && begin(id, "comment", { at: { line: +t.dataset.line } });
     }
     const row = e.target.closest("[data-line]");

@@ -1,5 +1,6 @@
 //! What a file pane shows when its view changes: `d` keeps the lines in view, a link flashes its line,
-//! the arrows scroll, and an outline stays on its line's text (#406).
+//! the arrows scroll, an outline stays on its line's text, and the pointer picks the line beside it
+//! (#406).
 
 use super::browser_rig::Keystroke;
 use super::*;
@@ -660,6 +661,255 @@ fn a_code_line_out_of_view_keeps_its_outline_in_view() -> Result<()> {
     );
     c.click(x, y);
     c.until(&mut r, "the comment's box on the list item", &draft_on(8));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A markdown file with each kind of block: front matter, lists nested and loose, an item whose text
+/// goes on below its list, code, tables and quotes inside items and on their own, raw HTML, and a
+/// code block and tables wider than the pane.
+fn every_block() -> String {
+    let cols = |s: &str| (0..30).map(|i| format!("| {s}{i} ")).collect::<String>() + "|";
+    let table = [cols("head"), "|---".repeat(30) + "|", cols("cell")];
+    let indent = |by: &str| {
+        table
+            .iter()
+            .map(|l| format!("{by}{l}\n"))
+            .collect::<String>()
+    };
+    let long = format!("{}{}", " ".repeat(120), "c".repeat(200));
+    format!(
+        "---\ntitle: front matter\ntags: [a, b]\n---\n\n# Heading\n\n\
+         A paragraph that is long enough to wrap across more than one row of the pane, with `code` and a [link](b.md).\n\n\
+         ![an image](missing.png)\n\n---\n\n\
+         - one item\n- two\n  - nested one\n  - nested two\n    - nested three\n\
+         - a parent\n  - a child\n\n  more of the parent\n- [ ] a task\n\n\
+         1. first\n2. second\n\n\
+         - a loose item\n\n  with a second paragraph\n\n\
+         - an item with code\n\n  ```\n  {long}\n  ```\n\n\
+         - an item with a table\n\n{}\n\
+         - an item with a quote\n\n  > quoted in an item\n\n\
+         > A quote.\n\n> - a list in a quote\n> - two\n\n> ```\n> code in a quote\n> ```\n\n> > A nested quote.\n\n\
+         ```js\nconst a = 1;\n\n        const indented = 2;\n{long}\n```\n\n    indented code\n    second line\n\n\
+         | narrow | table |\n|---|---|\n| 1 | 2 |\n\n{}\n\
+         <div>\nraw html\n</div>\n\nTerm\n: Definition.\n\nThe end.\n",
+        indent("  "),
+        indent(""),
+    )
+}
+
+/// A client on [`every_block`] in pane 1, in a window tall enough to show the whole file, in comment
+/// mode.
+fn every_block_in_comment_mode(
+    chrome: &std::path::Path,
+) -> Result<(Rig, Client, tempfile::TempDir)> {
+    let (mut r, c, dir) = with_file(chrome, "a.md", &every_block())?;
+    c.resize(1000, 4000);
+    c.eval("document.querySelector('#p1 [data-act=cm]').click()")
+        .unwrap();
+    c.until(
+        &mut r,
+        "comment mode, with the whole file in view",
+        "document.getElementById('p1').classList.contains('comment-mode') \
+         && (rows => rows.scrollHeight <= rows.clientHeight)(document.querySelector('#p1 .rows'))",
+    );
+    Ok((r, c, dir))
+}
+
+/// For each point of a grid over pane 1's rows, with each wide block scrolled sideways by `side` of
+/// its width: the line that the web app picks (`lineAt`), and each break of the rule, by kind. The
+/// rule, measured apart from the web app's code: of the lines of the block under the pointer, the
+/// pointer picks the innermost one whose own text is at its height, else the nearest one by height;
+/// a block's first line with no element of its own has the rows above the block's other lines. The
+/// line's box (`lineBox`) holds its text in view, and stays in its block's view.
+const SWEEP: &str = r#"(async side => {
+  const { lineAt, lineBox } = await import('/pages.js');
+  const el = document.getElementById('p1'), rows = el.querySelector('.rows'), R = rows.getBoundingClientRect();
+  const wide = [...rows.querySelectorAll('pre, table')].filter(e => e.scrollWidth > e.clientWidth + 1);
+  for (const w of wide) w.scrollLeft = (w.scrollWidth - w.clientWidth) * side;
+  const breaks = new Map(), add = (k, v) => breaks.has(k) ? breaks.get(k).n++ : breaks.set(k, { n: 1, ...v });
+  // The window's part that shows `e`: the rows, cut by each wide block around `e`.
+  const view = e => wide.filter(w => w !== e && w.contains(e)).map(w => w.getBoundingClientRect())
+    .reduce((v, b) => ({ l: Math.max(v.l, b.left), r: Math.min(v.r, b.right) }), { l: R.left, r: R.right });
+  // Line `t`'s own text, past the gutter and the lines inside it, and its images; `seen`: only what
+  // the view shows.
+  const text = (t, seen) => {
+    const out = [], w = document.createTreeWalker(t, NodeFilter.SHOW_TEXT);
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      const p = n.parentElement, from = n.data.search(/\S/);
+      if (from < 0 || p.closest('.g') || p.closest('[data-line]') !== t) continue;
+      const g = document.createRange(), v = seen ? view(p) : { l: -Infinity, r: Infinity };
+      g.setStart(n, from);
+      g.setEnd(n, n.data.trimEnd().length);
+      for (const r of g.getClientRects()) if (r.width && r.right > v.l + 1 && r.left < v.r - 1)
+        out.push({ left: Math.max(r.left, v.l), right: Math.min(r.right, v.r), top: r.top, bottom: r.bottom });
+    }
+    for (const e of t.querySelectorAll('img, input, hr')) if (e.closest('[data-line]') === t) out.push(e.getBoundingClientRect());
+    return out;
+  };
+  const lines = new Map(), bands = new Map();
+  // The lines of block `u`. A block's first line is its own only when no element inside it carries it.
+  const linesOf = u => lines.get(u) ?? lines.set(u, (ls => ls[0]?.dataset.line === u.dataset.line ? ls : [u, ...ls])([...u.querySelectorAll('[data-line]')])).get(u);
+  // Where line `t` of block `u` is, by height: its own text, else its element. A table's row is as
+  // high as its cells, as its header's row is.
+  const bandsOf = (t, u) => bands.get(t) ?? bands.set(t, (() => {
+    const ls = linesOf(u), rs = text(t, false), b = t.getBoundingClientRect();
+    if (t === u && ls.length > 1) return [[u.querySelector('.md').firstElementChild.getBoundingClientRect().top, ls[1].getBoundingClientRect().top]];
+    return rs.length && !t.matches('tr') ? rs.map(r => [r.top, r.bottom]) : [[b.top, b.bottom]];
+  })()).get(t);
+  const far = (t, u, y) => Math.min(...bandsOf(t, u).map(([a, b]) => Math.max(0, a - y, y - b)));
+  const boxed = new Set();
+  for (let y = R.top + 1; y < R.bottom - 1; y += 3)
+    for (let x = R.left + 1; x < R.right - 1; x += 20) {
+      const u = document.elementFromPoint(x, y)?.closest('.rows > [data-line]');
+      if (!u || u.matches('.gap')) continue;
+      const t = lineAt(el, { clientX: x, clientY: y }), at = { x: x | 0, y: (y - R.top) | 0 };
+      if (!t) { add(`L${u.dataset.line}'s block picks no line`, at); continue; }
+      const ls = linesOf(u);
+      if (!ls.includes(t)) { add(`L${u.dataset.line}'s block is picked, not a line in it`, at); continue; }
+      const best = ls.reduce((a, l) => far(l, u, y) < far(a, u, y) ? l : a);
+      const inner = ls.find(l => l !== t && t.contains(l) && bandsOf(l, u).some(([a, b]) => a + 1 < y && y < b - 1));
+      if (inner || far(t, u, y) > far(best, u, y) + 2)
+        add(`L${t.dataset.line} is not beside the pointer (L${(inner ?? best).dataset.line} is)`, at);
+      if (boxed.has(t)) continue;
+      boxed.add(t);
+      const b = lineBox(t), v = view(t), own = text(t, true).filter(r => r.bottom > R.top && r.top < R.bottom);
+      if (b.left < v.l - 1 || b.right > v.r + 1) add(`L${t.dataset.line}'s box is outside its view`, at);
+      if (own.length && !own.some(r => r.left < b.right + 1 && r.right > b.left - 1 && r.top < b.bottom + 1 && r.bottom > b.top - 1))
+        add(`L${t.dataset.line}'s box misses its text`, at);
+      if (own.some(r => r.left < b.left - 2 || r.right > b.right + 2 || r.top < b.top - 2 || r.bottom > b.bottom + 2))
+        add(`L${t.dataset.line}'s box cuts its text`, at);
+    }
+  return [...breaks].map(([k, v]) => `${k}: ${v.n} points, first at x ${v.x}, y ${v.y}`);
+})"#;
+
+/// In comment mode, each point of a markdown pane picks the line beside it, for the outline, a click
+/// and `c`: a block's padding, a code block's gutter and a nested item's bullet go to the line at
+/// their height, and the outline goes around that line's text, in its block's view (#406).
+#[test]
+fn each_point_of_a_markdown_pane_picks_the_line_beside_it() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (_r, c, _dir) = every_block_in_comment_mode(&path)?;
+    for side in [0.0, 0.5, 1.0] {
+        let breaks = c.eval(&format!("({SWEEP})({side})")).unwrap();
+        assert_eq!(
+            breaks,
+            json!([]),
+            "with the wide blocks scrolled {side} of the way"
+        );
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The middle of the first text in the element `el`, past its gutter, as `[x, y]` in the window's px.
+fn text_middle(el: &str) -> String {
+    format!(
+        "(w => {{ for (let s; (s = w.nextNode());) {{ const from = s.data.search(/\\S/), g = document.createRange(); \
+           if (from < 0 || s.parentElement.closest('.g')) continue; \
+           g.setStart(s, from); g.setEnd(s, s.data.trimEnd().length); \
+           const b = g.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; }} }}) \
+         (document.createTreeWalker({el}, NodeFilter.SHOW_TEXT))"
+    )
+}
+
+/// The user points beside a line, in a block's padding, a code block's or a table's gutter or a
+/// nested item's bullet: the line shows its outline, and `c` and a click comment on it (#406).
+#[test]
+fn a_point_beside_a_line_outlines_the_line_and_a_click_comments_on_it() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = every_block_in_comment_mode(&path)?;
+    // Each point, as JS that gives `[x, y]`, and the line beside it.
+    let line = |n: u32| format!("document.querySelector('#p1 .rows [data-line=\"{n}\"]')");
+    let gutter = "document.querySelector('#p1 .rows .g').getBoundingClientRect().left + 4";
+    let mid = |n: u32| {
+        format!(
+            "(b => b.top + b.height / 2)({}.getBoundingClientRect())",
+            line(n)
+        )
+    };
+    let points = [
+        // The list block's top padding, above its item's text.
+        (
+            format!(
+                "(b => [b.left + 8, b.top + 2])({}.closest('.blk').getBoundingClientRect())",
+                line(14)
+            ),
+            14,
+        ),
+        // The code block's gutter beside its third line.
+        (format!("[{gutter}, {}]", mid(62)), 62),
+        // The gap left of a nested item's bullet, inside its parent item.
+        (
+            format!(
+                "[{}.getBoundingClientRect().left + 2, {}]",
+                line(15),
+                mid(16)
+            ),
+            16,
+        ),
+        // The table's gutter beside its body row.
+        (format!("[{gutter}, {}]", mid(71)), 71),
+    ];
+    for (at, n) in points {
+        let at = c.eval(&at).unwrap();
+        let (x, y) = (at[0].as_f64().unwrap(), at[1].as_f64().unwrap());
+        c.hover(x, y);
+        // The tag names the line, and the outline holds the middle of the line's first text.
+        c.until(
+            &mut r,
+            &format!("the outline of L{n}"),
+            &format!(
+                "document.querySelector('#p1 .rows > .marks .mk-tag')?.textContent === 'L{n}' \
+                 && ((o, [x, y]) => !!o && o.left <= x && x <= o.right && o.top <= y && y <= o.bottom) \
+                   (document.querySelector('#p1 .rows > .marks .mk.hov')?.getBoundingClientRect(), {})",
+                text_middle(&line(n))
+            ),
+        );
+        c.press(C);
+        c.until(
+            &mut r,
+            &format!("the comment's box on L{n} from c"),
+            &format!("!acts.length && layout.draft?.line === {n}"),
+        );
+        c.press(ESCAPE);
+        c.until(&mut r, "no box", "!acts.length && !layout.draft");
+        c.click(x, y);
+        c.until(
+            &mut r,
+            &format!("the comment's box on L{n}"),
+            &format!("!acts.length && layout.draft?.line === {n}"),
+        );
+        c.press(ESCAPE);
+        c.until(&mut r, "no box", "!acts.length && !layout.draft");
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The outline of a thread on an image that fails to load goes around the image's alt text, not a
+/// dot where the image was before it failed (#406).
+#[test]
+fn a_thread_on_a_broken_image_outlines_the_image() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, _dir) = with_file(&path, "a.md", "# Title\n\n![an image](missing.png)\n")?;
+    r.drive(&["comment", "3", "a thread", "--pane", "1"]);
+    c.press(N);
+    c.until(
+        &mut r,
+        "the outline around the broken image",
+        "!acts.length && ((o, i) => !!o && i?.complete && (b => b.width > 0 \
+           && o.left <= b.left + 1 && b.right <= o.right + 1 && o.top <= b.top + 1 && b.bottom <= o.bottom + 1) \
+           (i.getBoundingClientRect())) \
+           (document.querySelector('#p1 .rows > .marks .mk.cur')?.getBoundingClientRect(), \
+            document.querySelector('#p1 .rows img'))",
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

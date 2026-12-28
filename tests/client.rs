@@ -20,7 +20,8 @@ use browser_rig::{bare, chrome};
 use client_rig::*;
 use rig::{Rig, fake_nvim};
 
-/// What a file pane shows when the diff view flips or a link goes to a line (#406).
+/// What a file pane shows when the diff view flips or a link goes to a line, and the line that the
+/// pointer picks (#406).
 #[path = "client/cursor_view.rs"]
 mod cursor_view;
 /// An HTML page and a browser pane scroll in one way (#418).

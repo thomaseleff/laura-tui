@@ -49,23 +49,25 @@ function textRects(el) {
 const rowsOf = t => [...t.parentElement.querySelectorAll(`:scope > .row:not(.gap)[data-row="${t.dataset.row}"]`)]
   .filter(r => r.dataset.change === t.dataset.change);
 
-// The box around the text of line `t` (a `data-line` element) in the window's px: every row of a
-// wrapped line, a code block whole, a table's rows, or one cell where a line with no text starts,
-// or one cell at the edge of its block's view nearest the text when the text is out of the view.
+// The boxes of line `t`'s text, before its block's view cuts them: every row of a wrapped line, a
+// code block whole, a table's rows, or one cell where a line with no text starts.
+function lineRects(t) {
+  const c = t.querySelector(":scope > .md > :only-child") ?? t;
+  if (c.matches("table")) return [...c.rows].map(r => r.getBoundingClientRect());
+  if (c.matches("pre, tr")) return [c.getBoundingClientRect()];
+  const rs = t.matches(".row") ? rowsOf(t).flatMap(textRects) : textRects(t);
+  if (rs.length) return rs;
+  // A line with no text is a cell where its text would start, so it takes a comment and an outline.
+  const b = t.getBoundingClientRect(), g = t.querySelector(":scope > .g");
+  return [new DOMRect(g ? g.getBoundingClientRect().right : b.left, b.top, cw, b.height)];
+}
+
+// The box around the text of line `t` (a `data-line` element) in the window's px (`lineRects`), or
+// one cell at the edge of its block's view nearest the text when the text is out of the view.
 // `null` only for a removed-lines row, which is not a line of the file.
 export function lineBox(t) {
   if (t.matches(".gap")) return null;
-  const md = t.querySelector(":scope > .md"), c = md?.childElementCount === 1 ? md.firstElementChild : t;
-  let rs;
-  if (c.matches("table")) rs = [...c.rows].map(r => r.getBoundingClientRect());
-  else if (c.matches("pre, tr")) rs = [c.getBoundingClientRect()];
-  else if (t.matches(".row")) rs = rowsOf(t).flatMap(textRects);
-  else rs = textRects(t);
-  if (!rs.length) {
-    // A line with no text is a cell where its text would start, so it takes a comment and an outline.
-    const b = t.getBoundingClientRect(), g = t.querySelector(":scope > .g");
-    rs = [new DOMRect(g ? g.getBoundingClientRect().right : b.left, b.top, cw, b.height)];
-  }
+  const rs = lineRects(t), c = t.querySelector(":scope > .md > :only-child") ?? t;
   // A code block and a table scroll sideways, so a long line shows up to their edges, and a line
   // scrolled out of view, or indented past it, keeps one cell at the edge nearest its text.
   const clip = c.closest("pre, table")?.getBoundingClientRect() ?? { left: -Infinity, right: Infinity };
@@ -75,11 +77,34 @@ export function lineBox(t) {
   return new DOMRect(left, top, right - left, bottom - top);
 }
 
-// The innermost line of pane `el` under the pointer, or `null` off the lines. Read
-// when needed: a reload or a scroll can put another line under a still pointer.
-export function lineAt(el) {
-  const t = [...el.querySelectorAll(".rows [data-line]:hover")].at(-1);
-  return t && lineBox(t) ? t : null;
+// The line of pane `el` beside the pointer `at` (a pointer event), or `null` off the lines: of the
+// lines of the block under the pointer, the innermost one whose own text is at the pointer's
+// height, else the nearest one by height. So a block's padding, a code block's gutter and a nested
+// item's bullet go to the line beside them. Read at the call, as `browser.at` does: a reload or a
+// scroll can put another line under a still pointer.
+export function lineAt(el, at = ui.mouse) {
+  const u = at && document.elementFromPoint(at.clientX, at.clientY)?.closest(".rows > [data-line]");
+  if (!u || !el.contains(u) || u.matches(".gap")) return null;
+  // Indexed, not copied: a code block can hold thousands of lines. A block's first line with no
+  // element of its own (front matter's, a table's header) is a line too, for the rows above the
+  // block's other lines.
+  const y = at.clientY, inner = u.querySelectorAll("[data-line]"), own = inner[0]?.dataset.line !== u.dataset.line;
+  const line = i => (own ? (i ? inner[i - 1] : u) : inner[i]), cut = own && inner[0] ? inner[0].getBoundingClientRect().top : Infinity;
+  // The lines start in order down the block, so the line beside the pointer is the last that starts
+  // above it, the one before or after it, or a line around one of them (an item around its list).
+  let lo = 0, hi = inner.length + own;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (line(m).getBoundingClientRect().top <= y) lo = m + 1;
+    else hi = m;
+  }
+  const near = new Set();
+  for (const l of [line(lo - 2), line(lo - 1), line(lo)]) {
+    for (let a = l; a && (own || a !== u); a = a.parentElement.closest("[data-line]")) near.add(a);
+  }
+  const far = l => Math.min(...lineRects(l).map(r => Math.max(0, r.top - y, y - Math.min(r.bottom, l === u ? cut : Infinity))));
+  // Of two lines at the pointer's height, the inner one.
+  return [...near].reduce((a, l) => (far(l) < far(a) || (far(l) === far(a) && a.contains(l)) ? l : a));
 }
 
 // Flashes `el` once, in green: a reload changed it, or a link went to it.
@@ -178,18 +203,8 @@ export function show(id) {
   if (["cursor", "link"].includes(el.show.to) || el.show.to.thread) {
     const u = units(rows)[rows.dataset.cursor], t = cursorLine(rows);
     if (!t) return;
-    // The bounding box, since a `.cur`'s `offsetTop` can be relative to its block. An `<li>`'s box
-    // holds its nested list, which can be taller than the pane, so measure the item's own text.
-    const g = document.createRange(), sub = t.tagName === "LI" && t.querySelector(":scope > ul, :scope > ol");
-    // A wrapped line is one unit per row, all with the line's `data-row`.
-    let end = t;
-    if (t === u) while (end.nextElementSibling?.matches(`[data-row="${u.dataset.row}"]`)) end = end.nextElementSibling;
-    if (el.show.to === "link") for (let e = t; e; e = e === end ? null : e.nextElementSibling) flash(e);
-    g.selectNodeContents(t);
-    if (sub) g.setEndBefore(sub);
-    else if (end !== t) g.setEndAfter(end);
-    let r = g.getBoundingClientRect();
-    if (!r.height) r = t.getBoundingClientRect(); // an item with no text before its list
+    if (el.show.to === "link") (t.matches(".row") ? rowsOf(t) : [t]).forEach(flash);
+    let r = lineBox(t);
     // With the card of the thread that Laura asks for, or that holds the cursor. A block can put its
     // card far below the line: the card shows alone when the pane can't show both.
     const c = rows.querySelector(`.card[data-th="${el.show.to.thread ?? el.card}"]`)?.getBoundingClientRect();
