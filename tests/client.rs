@@ -737,7 +737,7 @@ fn a_click_on_a_history_row_shows_its_command_again() -> Result<()> {
 
 /// The diff view shows each thread's card below its line's own row: below `keep`, and below `+new`,
 /// not below the `-old` row before it, which carries the same line. The last line's card follows the
-/// deleted end of the file, `-gone`, and the tint stays on `last`.
+/// deleted end of the file, `-gone`.
 #[test]
 fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -767,11 +767,6 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
         above,
         json!([["1", " keep"], ["2", "+new"], ["3", "-gone"]])
     );
-    let tinted = c.eval(
-        "[...document.querySelectorAll('#p1 .row.has-th')]\
-         .map(r => r.textContent.slice(r.querySelector('.g').textContent.length).trimEnd())",
-    );
-    assert_eq!(tinted, Ok(json!([" keep", "+new", " last"])));
     assert_eq!(
         c.eval("document.querySelectorAll('#p1 .card .reply').length"),
         Ok(json!(0)),

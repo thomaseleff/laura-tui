@@ -133,9 +133,7 @@ export function paintThreads(id) {
     draftCard.querySelector(".fhint > span").textContent = layout.stay ? "quiet submit" : "submit now";
     if (!host) put(d.line + 0.5, '<i class="slot"></i>');
   }
-  // The thread's line is tinted, not a removed-lines row or a `-` row below it; a thread that wasn't there before eases in.
-  const anchored = new Set(ts.map(t => f ? null : us.findLast(u => +u.dataset.line <= t.line && u.dataset.change !== "removed") ?? null));
-  for (const u of us) u.classList.toggle("has-th", anchored.has(u));
+  // A thread that wasn't there before eases in.
   const fresh = el.thLines ? ts.filter(t => !el.thLines.has(t.line)) : [];
   el.thLines = new Set(all.map(t => t.line));
   keepDraft(() => {
@@ -305,8 +303,8 @@ addEventListener("mousedown", e => {
   }
 }, true);
 
-// A thread's collapse button or a collapsed thread toggles that thread alone, even on a block's
-// first line, where `r` toggles the block's threads. **Reply…** comments on the thread's line, as `c`;
+// A thread's collapse button or a collapsed thread toggles that thread alone. **Reply…** comments on
+// the thread's line, as `c`;
 // **Delete** saves the user's last comment empty, which deletes it.
 export function cardClick(id, e) {
   const c = e.target.closest(".card[data-th]"), b = e.target.closest("[data-act]");

@@ -193,9 +193,9 @@ export function commentKey(id) {
   begin(id, "comment", { found, at });
 }
 
-// Turns comment mode on for page pane `id`, or off with `null`. Only the web app knows the mode: it
-// stays on when the page loads again or another page takes its place, and `onLayout` ends it when the
-// pane takes no comment.
+// Turns comment mode on for pane `id`, a file pane or a page, or off with `null`. Only the web app
+// knows the mode: it stays on when the page loads again or another page takes its place, and
+// `onLayout` ends it when the pane takes no comment.
 export function setCommentMode(id) {
   const old = ui.commentMode;
   ui.commentMode = id;
