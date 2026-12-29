@@ -13,6 +13,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 use crate::http::{self, answers, header};
+use crate::panel::files;
 use crate::platform::{self, data_dir, runtime_dir, shown_root, strip_verbatim};
 use crate::web;
 
@@ -517,7 +518,7 @@ fn dirs(typed: &str) -> Option<Value> {
         .flatten()
         .filter(|e| e.path().is_dir())
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| !n.starts_with('.'))
+        .filter(|n| !files::hidden(n))
         .collect();
     names.sort_by_key(|n| n.to_lowercase());
     let list: Vec<Value> = names

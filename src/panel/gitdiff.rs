@@ -1,7 +1,7 @@
 //! Diff an open file against git HEAD. #26 folds this to per-line markers;
 //! #18 renders removed/added text inline. One git call, header + body parse.
 //! `project` reads the folder's branch, changes and latest commit for the start canvas, and
-//! `ls_files` the folder's files for the pane selector.
+//! `ls_files` the files git tracks or would add, for [`super::files::list`].
 //!
 //! We shell out to the `git` CLI (not a git crate) to keep the release binary
 //! small and C-dependency-free — see `planning/git-diff-gutter.md`.
