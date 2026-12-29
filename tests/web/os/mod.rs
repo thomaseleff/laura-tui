@@ -8,6 +8,7 @@ use super::*;
 mod file_panes;
 mod glance;
 mod layout;
+mod modes;
 mod pages;
 mod shell;
 mod start;

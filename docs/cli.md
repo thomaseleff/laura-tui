@@ -237,7 +237,7 @@ Laura looks for the element on the page that the pane shows now. An argument of 
 
 ## Settings
 
-Laura saves your settings in `~/.laura/settings.json` and uses them in each workspace. Laura writes the file when you change a setting. To go back to a default, remove the key from the file, then start a new workspace.
+Laura saves your settings in `~/.laura/settings.json` and uses them in each workspace. Laura writes the file when you change a setting. To go back to a default, remove the key from the file, then start a new workspace (for `include_ignored`, open the pane selector again).
 
 If Laura can't read `settings.json`, for example after a typo in a hand edit, Laura uses the defaults and doesn't change the file. A setting that you change then applies to that workspace only. Fix the file, then start a new workspace.
 
@@ -247,6 +247,7 @@ Laura also keeps `~/.laura/settings.lock`, an empty file, so that two workspaces
 |---|---|---|
 | `drawer` | Shows the drawer at this height, in % of the workspace, from 20 to 85. Without the key, the drawer is 54%, or the start height over the start canvas (see [The drawer](navigation.md#the-drawer)). | [The drawer's grip](navigation.md#the-drawer) |
 | `editor_theme` | `laura` applies Laura's theme in editor panes, and `neovim` keeps your theme. Without the key, the TUI asks at start. | [The startup wizard](tui-navigation.md#lauras-theme) |
+| `include_ignored` | A list of folders or files in the workspace's folder, such as `["plans/"]`. The pane selector also finds the files in them that `.gitignore` names, after the other files, without hidden files and folders. `["."]` finds every such file. Laura skips an entry outside the workspace's folder, such as `../x`, `/etc` or `C:\x`. Write each name in the case that the folder shows. Without the key, the pane selector finds only the files that git tracks or would add. | A hand edit of `settings.json`. Laura uses the value the next time you open the pane selector. |
 
 An earlier Laura saved the theme in `~/.laura/editor-theme`. Laura moves the answer into `settings.json` at the next start. If Laura can't write `settings.json`, Laura uses the answer in `~/.laura/editor-theme` and moves the answer at a later start.
 
