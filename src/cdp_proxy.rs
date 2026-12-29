@@ -116,6 +116,8 @@ fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, watch: Watch) -> R
 /// Chrome can take more than 1 s (#440).
 fn json(stream: &mut TcpStream, chrome: u16, port: u16, method: &str, target: &str) -> Result<()> {
     let Some((status, body)) = browser::http(chrome, method, target) else {
+        // No target: `/json/new?<url>` holds a page's URL.
+        tracing::warn!(chrome, "Chrome didn't answer a /json request in time");
         return respond(stream, "502 Bad Gateway", None);
     };
     // Chrome answers `/json/activate` and `/json/close` with text.
