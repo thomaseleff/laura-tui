@@ -45,7 +45,9 @@ function makePane(p) {
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
   rowsPointer(el, p.id);
   const banner = el.querySelector(".banner");
-  new ResizeObserver(() => el.style.setProperty("--bn", banner.offsetHeight + "px")).observe(banner);
+  // At the next frame: Chrome can't deliver, in this pass, the change that `--bn` makes to `.rows`,
+  // the banner's sibling, and logs a ResizeObserver loop (#431).
+  new ResizeObserver(() => requestAnimationFrame(() => el.style.setProperty("--bn", banner.offsetHeight + "px"))).observe(banner);
   // `data-fit` doesn't resize the pane, so this doesn't loop.
   new ResizeObserver(() => fitHead(el)).observe(el);
   // Any change to the header (a chip, the spinner, the live badge, a name) fits it again. The

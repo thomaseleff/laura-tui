@@ -80,6 +80,8 @@ fn first_line(c: &Client) -> u64 {
 }
 
 /// The diff view's `-` rows are in pane 1, and not the file view's red row.
+/// The banner shows, and the rows sit below it: `--bn` holds the banner's height.
+const ROWS_BELOW_BANNER: &str = "(b => b.offsetHeight && document.querySelector('#p1 .rows').offsetTop >= b.offsetTop + b.offsetHeight)(document.querySelector('#p1 .banner'))";
 const REMOVED: &str = "document.querySelector('#p1 .row[data-change=\"removed\"]:not(.gap)')";
 
 /// `d` and `laura diff` keep the lines that the user sees in place, both ways: the outlined line,
@@ -320,6 +322,8 @@ fn an_outline_goes_around_its_lines_text() -> Result<()> {
         "the frozen pane",
         "layout.panes.find(p => p.id === 1)?.frozen",
     );
+    // The banner shows and the rows move below it: a freeze logs no ResizeObserver loop (#431).
+    c.until(&mut r, "the rows below the banner", ROWS_BELOW_BANNER);
     c.until(&mut r, "the outline after the frame", &fits);
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -971,6 +975,28 @@ fn a_thread_on_a_broken_image_outlines_the_image() -> Result<()> {
            (document.querySelector('#p1 .rows > .marks .mk.cur')?.getBoundingClientRect(), \
             document.querySelector('#p1 .rows img'))",
     );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// A freeze with no other resize in its frame logs no ResizeObserver loop (#431).
+#[test]
+fn a_freeze_logs_no_resize_loop() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let (mut r, c, dir) = with_file(&path, "a.txt", &lines("line"))?;
+    r.drive(&["comment", "120", "a thread", "--pane", "1"]);
+    c.until(
+        &mut r,
+        "the thread",
+        "document.querySelector('#p1 .rows .inl') !== null",
+    );
+    std::fs::write(
+        dir.path().join("a.txt"),
+        lines("line").replace("line 1\n", "line one\n"),
+    )?;
+    c.until(&mut r, "the rows below the banner", ROWS_BELOW_BANNER);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
