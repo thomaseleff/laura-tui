@@ -183,7 +183,7 @@ laura comment 11 "Should the message say Hello World, or Hello, World! with a co
 >
 > I just drafted a plan and brought it up as a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app.
 >
-> I left you a question on the plan. Focus the pane and select L11, then press **c** to reply. Press **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
+> I left you a question on the plan. Focus the pane and press **n** to jump to my question, then press **c** to reply. Press **Shift+S** and **Ctrl+Enter** to submit your reply as an inline review.
 
 _Then **wait** for the `[laura review · …]` block. If your partner sends `Next` instead, reply: "Submit your inline review with `Shift+S` (or refresh with `Ctrl+R` to skip it), then continue."_
 
