@@ -79,9 +79,9 @@ fn first_line(c: &Client) -> u64 {
     .unwrap()
 }
 
-/// The diff view's `-` rows are in pane 1, and not the file view's red row.
 /// The banner shows, and the rows sit below it: `--bn` holds the banner's height.
 const ROWS_BELOW_BANNER: &str = "(b => b.offsetHeight && document.querySelector('#p1 .rows').offsetTop >= b.offsetTop + b.offsetHeight)(document.querySelector('#p1 .banner'))";
+/// The diff view's `-` rows are in pane 1, and not the file view's red row.
 const REMOVED: &str = "document.querySelector('#p1 .row[data-change=\"removed\"]:not(.gap)')";
 
 /// `d` and `laura diff` keep the lines that the user sees in place, both ways: the outlined line,
