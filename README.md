@@ -12,8 +12,7 @@ Your agent can open the file you're discussing, the plan you're following, the d
 > [!TIP]
 > **New:**
 >
-> - The Laura server's page shows each workspace beside a side nav, which lists the running workspaces by folder and marks each one that waits for you. Select **+** on the rail to start another workspace on the same page. See [The Laura server](docs/workspace.md#the-laura-server).
-> - In the pane selector (`Ctrl+P`), type a file's name to find a file in the workspace's folder, then press `Enter` to open the file in a pane. See [Open a file from the pane selector](docs/navigation.md#open-a-file-from-the-pane-selector).
+> - In the web app, you can comment the same way in file panes, HTML pages and browser panes: point at a line or an element and press `c`, or press `n` to jump to a thread and `c` to reply. With nothing under the pointer, `c` turns on comment mode, where you click a line or an element to comment on it. See [Comment mode](docs/navigation.md#comment-mode).
 
 **Laura lets you:**
 
