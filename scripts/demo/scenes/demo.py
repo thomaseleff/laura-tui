@@ -117,7 +117,7 @@ async def scene(user, agent, camera, other):
         "**Shift+S** and **Ctrl+Enter** to submit your reply as an inline review."
     )
     await camera.shot("10-plan-say")
-    await user.goto_line(doc, 11)
+    await user.point_at_line(doc, 11)
     await user.press("c")
     await user.type("With the comma")
     await user.press("Enter")

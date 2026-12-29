@@ -4,12 +4,12 @@
 
 import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
 import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
-import { fitHead, fitNarrow, head, headClick, ic, paintChipDot, paintHead, tip, tooSmall } from "./head.js";
+import { fitHead, fitNarrow, head, headClick, paintChipDot, paintHead, tooSmall } from "./head.js";
 import { drawFrame, pointOf } from "./browser-pane.js";
 import { paintMarks, place, setCommentMode } from "./comment.js";
 import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
-import { dropPage, frameOf, show } from "./pages.js";
+import { dropPage, frameOf, lineAt, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
@@ -34,27 +34,16 @@ function makePane(p) {
   el.id = "p" + p.id;
   el.className = "pane";
   el.innerHTML = head() + BANNER
-    + `<div class="term"></div><div class="view"><canvas></canvas></div><div class="rows"></div><div class="narrow"></div><button class="cbtn" ${tip("Comment  c")} style="visibility: hidden">${ic("plus")}</button>`
-    + '<div class="cmhint">Comment mode · click an element to comment <kbd>Esc</kbd><button data-act="cm">Done</button></div>';
+    + `<div class="term"></div><div class="view"><canvas></canvas></div><div class="rows"></div><div class="narrow"></div>`
+    + '<div class="cmhint"><span class="ln">Comment mode · click a line to comment</span><span class="el">Comment mode · click an element to comment</span>'
+    + '<kbd>Esc</kbd><button data-act="cm">Done</button></div>';
   // A clicked button keeps no focus, so a later Enter can't press it again.
-  for (const b of el.querySelectorAll(".head, .banner, .rows, .cbtn, .cmhint")) {
+  for (const b of el.querySelectorAll(".head, .banner, .rows, .cmhint")) {
     b.addEventListener("mousedown", e => e.target.closest("button") && e.preventDefault());
   }
-  const rows = el.querySelector(".rows"), btn = el.querySelector(".cbtn");
-  btn.addEventListener("click", () => {
-    if (draft()) return followFocus(true);
-    focusPane(p.id);
-    begin(p.id, "comment", { at: { line: +btn.dataset.line } });
-  });
+  const rows = el.querySelector(".rows");
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
-  // The `+` follows the hovered line: a row, a block, or a block's code line, table row or item.
-  rows.addEventListener("mouseover", e => {
-    const t = e.target.closest("[data-line]"), u = t?.closest(".rows > [data-row]");
-    el.plus = u && { row: u.dataset.row, line: t.dataset.line, inner: t !== u };
-    placePlus(p.id);
-  });
-  rows.addEventListener("scroll", () => placePlus(p.id));
-  rows.addEventListener("click", e => cardClick(p.id, e));
+  rowsPointer(el, p.id);
   const banner = el.querySelector(".banner");
   new ResizeObserver(() => el.style.setProperty("--bn", banner.offsetHeight + "px")).observe(banner);
   // `data-fit` doesn't resize the pane, so this doesn't loop.
@@ -63,8 +52,8 @@ function makePane(p) {
   // chip dot's own change is taken, so it doesn't call this again.
   const mo = new MutationObserver(() => (paintChipDot(el), mo.takeRecords()));
   mo.observe(el.querySelector(".head"), { childList: true, characterData: true, subtree: true, attributeFilter: ["hidden", "class"] });
-  // A page's thread or comment box grows as the user types.
-  new ResizeObserver(() => place(p.id)).observe(rows);
+  // A page's thread or comment box grows as the user types, and a file's lines wrap again.
+  new ResizeObserver(() => (place(p.id), paintMarks(p.id))).observe(rows);
   el.lags = [];
   new ResizeObserver(() => sizeView(p.id)).observe(el.querySelector(".view"));
   // The line's box changes with the pane and when the line shows; `data-clip` changes only the
@@ -86,18 +75,40 @@ function makePane(p) {
     const k = pane(p.id)?.kind;
     if (!draft() && k && k !== "file") focusPane(p.id);
   });
+  return el;
+}
+
+// The pointer on a file pane's rows: the outlines that follow it, a thread's card, and a click on a
+// line or a link, which comment mode turns into a comment on the line.
+function rowsPointer(el, id) {
+  const rows = el.querySelector(".rows");
+  // What moves the lines under the pointer or the outlines: a move inside a line (`lineAt` reads its
+  // height), a scroll, also a code block's own, an image that loads or fails, and the comment box,
+  // which grows as the user types.
+  for (const t of ["pointermove", "mouseleave", "scroll", "load", "error", "input"]) rows.addEventListener(t, () => paintMarks(id), true);
+  // In comment mode, a press on a line selects nothing.
+  rows.addEventListener("mousedown", e => {
+    if (ui.commentMode !== id || !e.target.closest("[data-line]")) return;
+    e.preventDefault();
+    getSelection().removeAllRanges();
+  });
+  rows.addEventListener("click", e => cardClick(id, e));
   el.addEventListener("click", e => {
     if (!getSelection().isCollapsed) return;
     // A draft keeps its pane and line; a click only gives the draft its focus back.
     if (draft()) return followFocus(true);
-    if (pane(p.id)?.kind !== "file") return;
-    focusPane(p.id);
+    if (pane(id)?.kind !== "file") return;
+    focusPane(id);
+    if (ui.commentMode === id && e.target.closest(".rows > [data-row]")) {
+      e.preventDefault(); // a link's page
+      const t = lineAt(el, e);
+      return t && begin(id, "comment", { at: { line: +t.dataset.line } });
+    }
     const row = e.target.closest("[data-line]");
-    if (row) act({ act: "set_cursor", pane: p.id, line: +row.dataset.line });
+    if (row) act({ act: "set_cursor", pane: id, line: +row.dataset.line });
     const a = e.target.closest("a[data-href]");
-    if (a) act({ act: "open_link", pane: p.id, href: a.dataset.href });
+    if (a) act({ act: "open_link", pane: id, href: a.dataset.href });
   });
-  return el;
 }
 
 // The shell's pane holds the History beside the shell's xterm; `drawer_view` shows one of them.
@@ -343,29 +354,6 @@ export function splitKey(e) {
     act({ act: "unpin", ...ids });
   } else return false;
   return true;
-}
-
-// The `+` on the hovered line (`el.plus`), just past its text and centred on its first line. A click
-// or a reload replaces the line's element, so `onPane` places the `+` again from the new one.
-export function placePlus(id) {
-  const el = $("p" + id), rows = el?.querySelector(".rows"), btn = el?.querySelector(".cbtn"), q = pane(id), h = el?.plus;
-  if (!btn) return;
-  const u = h && rows.querySelector(`:scope > [data-row="${h.row}"]`);
-  const t = h?.inner ? u?.querySelector(`[data-line="${h.line}"]`) : u;
-  // No `+` while a comment is open, in the diff view, or before `laura ready`, which a comment needs.
-  const show = t && !draft() && q?.kind === "file" && !q.diff && layout.agent;
-  btn.style.visibility = show ? "" : "hidden";
-  if (!show) return;
-  // A block's text, past its gutter and its padding.
-  const m = t.querySelector(":scope > .md") ?? t;
-  const lh = parseFloat(getComputedStyle(m.firstElementChild ?? m).lineHeight) || ch;
-  // A tall block's top can scroll out; the `+` stays on the visible rows, inside the pane.
-  const box = el.getBoundingClientRect(), rb = rows.getBoundingClientRect(), r = document.createRange();
-  r.selectNodeContents(m);
-  const top = Math.max(m.getBoundingClientRect().top, rb.top);
-  btn.style.top = top - box.top + (lh - 24) / 2 + "px";
-  btn.style.left = Math.min(r.getBoundingClientRect().right + 6, rb.right - 30) - box.left + "px";
-  btn.dataset.line = t.dataset.line;
 }
 
 // Each editor pane's xterm at its pane's size. The header takes the border's top two rows, and the

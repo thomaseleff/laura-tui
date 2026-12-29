@@ -81,7 +81,7 @@ fn an_html_pane_shows_its_page() -> Result<()> {
     let hint = |arrows: bool| {
         move |f: &Frame| {
             matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1
-                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓" } else { "Click an element" }))
+                && pairs(&v["hints"]["pane"]).contains(if arrows { "↑ ↓ scroll" } else { "Click an element" }))
         }
     };
     rig.until(&mut ws, "hint without arrows", hint(false));
@@ -201,7 +201,7 @@ fn a_missing_html_file_shows_rows_with_the_arrows() -> Result<()> {
     // No route, so the pane shows rows, which take the arrows.
     rig.until(&mut ws, "hint with arrows", |f| {
         matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1
-            && pairs(&v["hints"]["pane"]).contains("↑ ↓"))
+            && pairs(&v["hints"]["pane"]).contains("↑ ↓ scroll"))
     });
     pane_frame(&mut rig, &mut ws, 1);
     Ok(())

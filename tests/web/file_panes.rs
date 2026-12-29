@@ -33,7 +33,7 @@ fn a_jump_to_a_line_asks_for_a_scroll_and_a_click_does_not() -> Result<()> {
     let frame = pane_frame(&mut rig, &mut ws, 1);
     assert_eq!(
         (frame["cursor"].clone(), frame["show"]["to"].clone()),
-        (json!(299), json!("cursor")),
+        (json!(299), json!("link")),
         "{frame}"
     );
     let jump = frame["show"]["n"].as_u64();
@@ -43,7 +43,7 @@ fn a_jump_to_a_line_asks_for_a_scroll_and_a_click_does_not() -> Result<()> {
     );
     let rows = rig.until(&mut ws, "rows", |f| f.is("rows")).json();
     assert_eq!(rows["show"]["n"].as_u64(), jump, "{rows}");
-    assert_eq!(rows["show"]["to"], "load", "{rows}");
+    assert_eq!(rows["show"]["to"], "nothing", "{rows}");
     // A highlight asks for the whole span, not only for the cursor's line.
     rig.drive(&["highlight", "--pane", "1", "310"]);
     let rows = rig
@@ -66,7 +66,7 @@ fn a_jump_to_a_line_asks_for_a_scroll_and_a_click_does_not() -> Result<()> {
         .until(
             &mut ws,
             "jump",
-            |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["show"]["to"] == "cursor"),
+            |f| matches!(f, Frame::Json(v) if v["cursor"] == 309 && v["show"]["to"] == "link"),
         )
         .json();
     assert!(rows["show"]["n"].as_u64() > highlight, "{rows}");
@@ -85,7 +85,7 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
     );
     assert_eq!(acted["ok"], true, "{acted}");
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 250);
-    assert_eq!(frame["show"]["to"], "cursor", "{frame}");
+    assert_eq!(frame["show"]["to"], "link", "{frame}");
     let jump = frame["show"].clone();
     // A click on the page moves the cursor, not the view.
     rig.act(
@@ -93,7 +93,7 @@ fn a_jump_to_a_line_in_an_html_file_tells_the_page_to_center_it() -> Result<()> 
         json!({"act": "set_cursor", "pane": 1, "line": 260}),
     );
     let frame = page_frame(&mut rig, &mut ws, 1, |v| v["cursor"] == 260);
-    let moved = json!({"n": jump["n"], "to": "load"});
+    let moved = json!({"n": jump["n"], "to": "nothing"});
     assert_eq!(frame["show"], moved, "{frame}");
     Ok(())
 }

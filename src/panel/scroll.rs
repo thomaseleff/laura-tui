@@ -5,9 +5,9 @@ use serde::Serialize;
 
 use super::{Panel, PanelLayout};
 
-/// Laura's last request to scroll a pane. A front-end does each `n` once, when the pane is large enough
-/// to show it. An HTML page that loads, or a new view, does the last request again; a browser pane's
-/// page, `page_show`'s.
+/// Laura's last request to scroll a pane, until the user moves the cursor. A front-end does each `n`
+/// once, when the pane is large enough to show it. A page that loads, or a new view, does the last
+/// request again.
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 pub(crate) struct Show {
     n: u64,
@@ -17,15 +17,16 @@ pub(crate) struct Show {
 #[derive(Clone, Copy, Default, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum To {
-    /// The user and the agent asked for no place yet, so the view starts at the top.
+    /// No request since the user moved the cursor, or none yet: the view keeps its place, and a page
+    /// that loads shows the cursor's element when no part of it is in view.
     #[default]
     Nothing,
     /// The view's top: a file took another's place (`open --panel`).
     Top,
     /// The cursor's line or element, only when a part of it is out of view.
     Cursor,
-    /// The cursor moved with no request: only a page that loads shows its element.
-    Load,
+    /// A link to the cursor's line, as `Cursor`; the web app also flashes the line once.
+    Link,
     /// The cursor, with the card of its thread on this 1-based line.
     Thread(usize),
     Highlight,
@@ -34,16 +35,6 @@ pub(crate) enum To {
 impl Panel {
     pub(crate) fn show(&self) -> Show {
         self.show
-    }
-
-    /// The request for a browser pane's page. Chrome restores the scroll of a page that loads, so the
-    /// page shows the cursor's element only for a thread (#418).
-    pub(super) fn page_show(&self) -> Show {
-        let to = match self.show.to {
-            To::Cursor | To::Load | To::Thread(_) if self.cursor_thread().is_none() => To::Nothing,
-            to => to,
-        };
-        Show { to, ..self.show }
     }
 
     /// Ask the view to scroll to `to`, also when the view did the same request before (#418).
@@ -57,13 +48,18 @@ impl Panel {
     /// Put the cursor on `row`. The view doesn't scroll, but a page that loads shows the cursor. `c` on
     /// the thread that `n` just found keeps `n`'s request.
     pub(crate) fn set_cursor(&mut self, row: usize) {
-        if row != self.cursor || !matches!(self.show.to, To::Top | To::Cursor | To::Thread(_)) {
-            self.show.to = To::Load;
+        if row != self.cursor
+            || !matches!(
+                self.show.to,
+                To::Top | To::Cursor | To::Link | To::Thread(_)
+            )
+        {
+            self.show.to = To::Nothing;
         }
         self.cursor = row;
     }
 
-    /// Ask for the cursor: a jump to a line, or a followed file's last line.
+    /// Ask for the cursor: a followed file's last line.
     pub(super) fn show_cursor(&mut self) {
         self.ask(To::Cursor);
     }
@@ -99,7 +95,7 @@ impl Panel {
     /// No request for a highlight that the pane no longer has.
     pub(super) fn forget_highlight(&mut self) {
         if self.show.to == To::Highlight {
-            self.show.to = To::Load;
+            self.show.to = To::Nothing;
             // A highlight cleared before its frame centers nothing.
             self.shown.set(self.show.n);
         }

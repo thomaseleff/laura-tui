@@ -94,8 +94,12 @@ fn a_thread_in_a_block_toggles_alone() -> Result<()> {
         json!({"act": "toggle_thread", "pane": 1, "line": 3}),
     );
     assert_eq!(collapsed(&rig), [true, false, false]);
-    // `r` on the block toggles every thread in the block.
+    // `r` on the block's first line toggles its own thread, as in the TUI.
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
+    rig.act(&mut ws, json!({"act": "toggle_thread", "pane": 1}));
+    assert_eq!(collapsed(&rig), [false, false, false]);
+    // On no thread, `r` toggles every thread.
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 1}));
     rig.act(&mut ws, json!({"act": "toggle_thread", "pane": 1}));
     assert_eq!(collapsed(&rig), [true, true, true]);
     Ok(())

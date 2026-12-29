@@ -74,7 +74,7 @@ The shell's own bell also marks the workspace, for example when bash rings the b
 
 ## Review a file
 
-1. Hover a line and click **+**, or move the cursor to the line and press `c`.
+1. Point at a line and press `c`, or turn on [comment mode](#comment-in-comment-mode) and click the line.
 2. Type the comment, then press `Enter`. Comment on as many lines as you like.
 3. Click **Submit review** or press `Shift+S`, type the review body, then press `Enter`. Laura submits the inline review into the chat.
 
@@ -82,14 +82,16 @@ When the agent edits the file while you review it, Laura freezes the pane, so yo
 
 ## Comment on an HTML page
 
-1. Point at an element and press `c`.
+1. Point at an element and press `c`, or turn on [comment mode](#comment-in-comment-mode) and click the element.
 2. Type the comment, then press `Enter`.
 
-To comment on several elements, click the comment-mode button in the pane header. Laura outlines the element under the pointer, and you click the element to comment on it. The page's own click handlers don't run. Click **Done** or press `Esc` to turn off comment mode.
+Laura quotes the element's start tag in the inline review. See [HTML files](navigation.md#html-files).
 
-Comment mode stays on when the page loads again, and when Laura shows another page in the pane. Laura turns off comment mode when the pane closes, or when the pane shows a file as text, the diff view or the editor view.
+## Comment in comment mode
 
-`Esc` turns off comment mode from any pane except the shell and an editor pane's editor view, where `Esc` goes to the program in the pane. Laura quotes the element's start tag in the inline review. See [HTML files](navigation.md#html-files).
+To comment on several lines or elements, click the comment-mode button in the pane header. Laura outlines the line or the element under the pointer, and you click it to comment on it. Click **Done** or press `Esc` to turn off comment mode.
+
+`Esc` turns off comment mode from any pane except the shell and an editor pane's editor view, where `Esc` goes to the program in the pane. See [Comment mode](navigation.md#comment-mode).
 
 ## Show a web app in a browser pane
 
@@ -121,7 +123,7 @@ When the page doesn't load, Laura shows a notice with the error, such as `⚠ Th
 
 ### Comment on a browser pane
 
-1. Point at an element and press `c`, or turn on [comment mode](#comment-on-an-html-page) and click the element.
+1. Point at an element and press `c`, or turn on [comment mode](#comment-in-comment-mode) and click the element.
 2. Type the comment, then press `Enter`.
 3. Press `Shift+S` to submit the inline review.
 

@@ -1,17 +1,18 @@
-// What an HTML page and a browser pane share: the tags, pins and outlines over the page, the place of
-// the cursor's thread, a pin's click, comment mode, and what `c` comments on. A kind of pane supplies
-// only what differs (`kindOf`).
+// What a file pane's rows, an HTML page and a browser pane share: the tags, pins and outlines, the place
+// of a page's cursor thread, a pin's click, comment mode, and what `c` comments on. A kind of pane
+// supplies only what differs (`kindOf`).
 
 import { $, act, draft, layout, pane, root, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { emuFit, pointOf } from "./browser-pane.js";
 import { paintHint } from "./bottom.js";
-import { frameOf, postPage } from "./pages.js";
+import { cursorLine, frameOf, lineAt, lineBox, postPage } from "./pages.js";
 import { authors, begin, paintThreads, who } from "./review.js";
 
 const same = b => b;
 // `at`: the place under the pointer, as `begin_comment` takes it. `toPane`: a box of the page's in the
-// pane's px. `drawn`: the web app draws the outlines.
+// pane's px. `drawn`: the web app draws the outlines. `marks`: the boxes, for a kind that measures its
+// own; a page sends its boxes (`onMarks`). `host`: what holds the layer of marks.
 const browser = {
   // Read at the call, not from `:hover`: the pane can open, move or change size under a still pointer.
   at(el) {
@@ -36,8 +37,29 @@ const page = {
   toPane: () => same,
   drawn: false,
 };
+// A file's lines, outlined in a layer inside the rows, in the rows' px, so an outline scrolls with its
+// line. A thread shows as its card below its line, so a line has no pin.
+const lines = {
+  at(el) {
+    const t = lineAt(el);
+    return t && { line: +t.dataset.line };
+  },
+  toPane: () => same,
+  drawn: true,
+  marks(el) {
+    // An editor view or the shell has rows of its own, with no lines.
+    if (!el.classList.contains("file")) return null;
+    const r = el.querySelector(".rows"), o = r.getBoundingClientRect();
+    const box = t => {
+      const b = t && lineBox(t);
+      return b && [[b.top - o.top + r.scrollTop, b.left - o.left + r.scrollLeft, b.bottom - o.top + r.scrollTop, b.right - o.left + r.scrollLeft], "L" + t.dataset.line];
+    };
+    return { th: [], hl: null, cur: box(cursorLine(r)), hov: box(lineAt(el)) };
+  },
+  host: el => el.querySelector(".rows"),
+};
 // Looked up at the call: a pane can change its kind.
-const kindOf = id => pane(id)?.kind === "browser" ? browser : page;
+const kindOf = id => pane(id)?.kind === "browser" ? browser : frameOf(id) ? page : lines;
 
 // Whether a page can send `m` as its marks. The page's content shapes the boxes, and an HTML page's
 // own script can post a message of its own, so each field is checked.
@@ -68,15 +90,18 @@ export const outlines = id => !!$("p" + id).outlined && layout?.focus === id;
 // A pin's authors: each one's initial, and whether it's an agent.
 const pinWho = t => [...new Set(authors(t))].map(a => [([...who(a)][0] ?? "?").toUpperCase(), a !== null]);
 
-// A page's outlines, tags and pins, in a layer over the page: a browser pane's page holds none of
-// them, so the agent's screenshots and snapshots show the page as the user's browser would.
+// The outlines, tags and pins, in a layer over a page or inside a file's rows: a browser pane's page
+// holds none of them, so the agent's screenshots and snapshots show the page as the user's browser would.
 export function paintMarks(id) {
   const el = $("p" + id);
   if (!el) return;
   postPage(id);
-  const old = el.querySelector(":scope > .marks"), m = el.marks;
-  if (!m) return old?.remove();
-  const layer = document.createElement("div"), kind = kindOf(id), to = kind.toPane(el);
+  const kind = kindOf(id), host = kind.host?.(el) ?? el, m = kind.marks?.(el) ?? el.marks;
+  // The layer of the kind that the pane showed before goes.
+  for (const o of el.querySelectorAll(":scope > .marks, :scope > .rows > .marks")) if (o.parentElement !== host || !m) o.remove();
+  const old = host.querySelector(":scope > .marks");
+  if (!m) return;
+  const layer = document.createElement("div"), to = kind.toPane(el);
   layer.className = "marks";
   const add = (cls, style, text) => {
     const d = document.createElement("div");
@@ -87,12 +112,15 @@ export function paintMarks(id) {
     layer.append(d);
     return d;
   };
+  // In Chrome's layout units (1/64 px): a scroll moves a file's boxes by a float that can differ in the
+  // last digit, and a mark at the same place must keep its element.
+  const unit = v => Math.round(v * 64) / 64;
   const box = (cls, b) => {
-    const [top, l, bottom, r] = to(b);
+    const [top, l, bottom, r] = to(b).map(unit);
     if (kind.drawn) add("mk " + cls, { left: l + "px", top: top + "px", width: r - l + "px", height: bottom - top + "px" });
   };
   const tag = ([b, text]) => {
-    const [top, l] = to(b);
+    const [top, l] = to(b).map(unit);
     add("mk-tag", { left: l - 4 + "px", top: Math.max(0, top - 20) + "px" }, text);
   };
   const picks = ui.commentMode === id;
@@ -114,9 +142,12 @@ export function paintMarks(id) {
     if (kind === page) pin.title = "L" + t.line;
     pin.addEventListener("click", () => (draft() ? followFocus(true) : pinClick(id, t.line)));
   }
-  // The same marks keep their elements, so a frame between a press and its release loses no click.
-  if (old?.isEqualNode(layer)) return;
-  old ? old.replaceWith(layer) : el.append(layer);
+  if (!old) return host.append(layer);
+  // A mark that stays keeps its element, so a frame between a press and its release loses no click,
+  // and a scroll in a long file makes Chrome compute no row's style again.
+  const ds = [...layer.children];
+  ds.forEach((d, i) => old.children[i]?.isEqualNode(d) || (old.children[i] ? old.children[i].replaceWith(d) : old.append(d)));
+  while (old.children.length > ds.length) old.lastElementChild.remove();
 }
 
 // A page's cursor thread or comment box floats below the cursor's element, inside the frame.
@@ -153,9 +184,8 @@ export function onPointed(f, { line, moved }) {
 
 // `c`: the thread that a jump found, else the thread of the card or pin under the pointer, else what
 // is under the pointer. Laura knows the found thread, and says why a pane takes no comment. With no
-// place, comment mode turns on. A file's rows comment on their cursor's line.
+// place, comment mode turns on.
 export function commentKey(id) {
-  if (!frameOf(id)) return begin(id, "comment", { at: "cursor" });
   const el = $("p" + id), found = ui.found === id;
   const th = el.querySelector(":is(.card, .mk-pin)[data-th]:hover")?.dataset.th;
   const at = th ? { line: +th } : kindOf(id).at(el);
@@ -163,9 +193,9 @@ export function commentKey(id) {
   begin(id, "comment", { found, at });
 }
 
-// Turns comment mode on for page pane `id`, or off with `null`. Only the web app knows the mode: it
-// stays on when the page loads again or another page takes its place, and `onLayout` ends it when the
-// pane takes no comment.
+// Turns comment mode on for pane `id`, a file pane or a page, or off with `null`. Only the web app
+// knows the mode: it stays on when the page loads again or another page takes its place, and
+// `onLayout` ends it when the pane takes no comment.
 export function setCommentMode(id) {
   const old = ui.commentMode;
   ui.commentMode = id;
