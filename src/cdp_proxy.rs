@@ -112,7 +112,8 @@ fn conn(mut stream: TcpStream, port: u16, chrome: &AtomicU16, watch: Watch) -> R
 }
 
 /// Chrome's answer to a `/json` request, with Chrome's port in its socket URLs changed to the
-/// proxy's `port`.
+/// proxy's `port`, or `502 Bad Gateway` when Chrome doesn't answer within `CALL_TIMEOUT`: a busy
+/// Chrome can take more than 1 s (#440).
 fn json(stream: &mut TcpStream, chrome: u16, port: u16, method: &str, target: &str) -> Result<()> {
     let Some((status, body)) = browser::http(chrome, method, target) else {
         return respond(stream, "502 Bad Gateway", None);
