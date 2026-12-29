@@ -621,3 +621,43 @@ fn a_page_the_tools_open_gets_no_pane() -> Result<()> {
     assert!(pages(&r).iter().any(|(t, _)| *t == target));
     Ok(())
 }
+
+mod os {
+    //! The tests of the CDP proxy's socket reads: a pull request runs them on macOS and Windows too.
+
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicU16;
+
+    use super::*;
+
+    /// #440: a busy Chrome answers a `/json` request after more than 1 s, and the agent's browser
+    /// tool still gets Chrome's answer, not `502 Bad Gateway`.
+    #[test]
+    fn a_busy_browser_answers_the_tool() -> Result<()> {
+        let chrome = TcpListener::bind("127.0.0.1:0")?;
+        let chrome_port = chrome.local_addr()?.port();
+        let late = thread::spawn(move || -> std::io::Result<()> {
+            let (mut s, _) = chrome.accept()?;
+            let (mut buf, mut chunk) = (Vec::new(), [0u8; 1024]);
+            while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+                let n = s.read(&mut chunk)?;
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            thread::sleep(Duration::from_millis(1500));
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]")
+        });
+        let proxy = TcpListener::bind("127.0.0.1:0")?;
+        let port = proxy.local_addr()?.port();
+        let _captures = laura::cdp_proxy::serve(proxy, Arc::new(AtomicU16::new(chrome_port)));
+        let (status, body) =
+            laura::browser::http(port, "GET", "/json/list").expect("the proxy answers");
+        assert_eq!((status.as_str(), body.as_str()), ("200 OK", "[]"));
+        late.join().expect("the fake Chrome's thread")?;
+        Ok(())
+    }
+}

@@ -53,7 +53,8 @@ pub const START_FAILED: &str =
 /// A first start on a CI runner took 7–30 s (cold disk, Defender's first scan). Later starts take
 /// 0.1–0.3 s.
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(60);
-/// How long `Cdp::call` waits for a reply.
+/// How long Laura waits for Chrome's answer: a CDP call's reply, or each read of a `/json`
+/// request (`http`).
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// At most one size per page this often, so a window drag doesn't restart the screencast each step.
 const RESIZE_EVERY: Duration = Duration::from_millis(100);
@@ -376,18 +377,18 @@ impl Drop for Browser {
 }
 
 /// A GET of Chrome's JSON at `path` on `port`, such as `/json/list`, as the agent's browser tools
-/// read it. `None` until Chrome answers.
+/// read it. `None` when Chrome doesn't answer, or a read waits past `CALL_TIMEOUT`.
 pub fn get_json(port: u16, path: &str) -> Option<Value> {
     let (_, body) = http(port, "GET", path)?;
     serde_json::from_str(&body).ok()
 }
 
 /// A `method` request to Chrome's HTTP endpoint at `path` on `port`: the status, such as `200 OK`,
-/// and the body. `None` until Chrome answers.
+/// and the body. `None` when Chrome doesn't answer, or a read waits past `CALL_TIMEOUT`.
 pub fn http(port: u16, method: &str, path: &str) -> Option<(String, String)> {
     use std::io::{Read, Write};
     let mut s = TcpStream::connect(("127.0.0.1", port)).ok()?;
-    s.set_read_timeout(Some(Duration::from_secs(1))).ok()?;
+    s.set_read_timeout(Some(CALL_TIMEOUT)).ok()?;
     write!(
         s,
         "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
