@@ -1,8 +1,8 @@
 //! The files below the folder Laura started in that the pane selector lists: the files git tracks
 //! or would add, else each file below the folder without a hidden name ([`hidden`]). After git's
-//! files come the files below the paths that the `include_ignored` setting names, though git
-//! ignores them, without hidden ones. The walk, the folder browser and the file route skip a hidden
-//! name; git's list keeps a tracked one, such as `.gitignore`.
+//! files come the files that git ignores below the paths that the `include_ignored` setting names,
+//! without hidden ones, each under its own path below the folder. The walk, the folder browser and
+//! the file route skip a hidden name; git's list keeps a tracked one, such as `.gitignore`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -30,12 +30,12 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
         Some(mut git) => {
             git.sort_unstable();
             git.dedup(); // a file with a merge conflict, once per side
-            let added = walk(root, &include_ignored(), &git, stop);
+            let added = ignored(root, &include_ignored(), git.len(), stop);
             git.extend(added);
             git
         }
         // git lists nothing in a folder that a repository ignores: walk it.
-        None => walk(root, &[String::new()], &[], stop)
+        None => walk(root, &[(String::new(), true)], 0, stop)
             .into_iter()
             .collect(),
     };
@@ -49,27 +49,74 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
         .collect()
 }
 
-/// The files below each of `starts` (`""` is `root`, a file is itself), without git, sorted and
-/// each once, but no [`hidden`] name and none of `skip` (sorted). With `skip`'s files, the walk
-/// stops at `MOST`; a skipped file does not count again. Does not enter a link to a folder, which
-/// could loop; `list` drops the link. Ends at the next folder once `stop` is set.
-fn walk(root: &Path, starts: &[String], skip: &[String], stop: &AtomicBool) -> BTreeSet<String> {
+/// The files that git ignores below `starts`, from [`gitdiff::ls_ignored`]: a start at or below a
+/// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
+/// the path. The walk never enters a folder that git lists files from, so no file is in both lists,
+/// and git or the disk spells each one. `counted` files come before them.
+fn ignored(root: &Path, starts: &[String], counted: usize, stop: &AtomicBool) -> BTreeSet<String> {
+    let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
+    if starts.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut walks = Vec::new();
+    for entry in gitdiff::ls_ignored(root).unwrap_or_default() {
+        let (path, is_dir) = match entry.strip_suffix('/') {
+            Some(p) => (p, true),
+            None => (entry.as_str(), false),
+        };
+        if path.split('/').any(hidden) {
+            continue;
+        }
+        for start in &starts {
+            if below(path, &start.0) {
+                walks.push((path.to_string(), is_dir));
+            } else if is_dir && below(&start.0, path) {
+                walks.push(start.clone());
+            }
+        }
+    }
+    walks.sort_unstable();
+    walks.dedup();
+    walk(root, &walks, counted, stop)
+}
+
+/// Whether `path` is `folder` or below it; every path is below `""`.
+fn below(path: &str, folder: &str) -> bool {
+    folder.is_empty()
+        || path
+            .strip_prefix(folder)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+}
+
+/// `start`'s real path below `root` (canonical), with `/` between its names, and whether it is a
+/// folder. A link resolves, so a file keeps one name and the disk's spelling. `None` for a path
+/// that is missing, outside `root` or hidden, such as a link to `..` or to `.cache`, or Windows'
+/// `NUL`.
+fn real(root: &Path, start: &str) -> Option<(String, bool)> {
+    let path = root.join(start).canonicalize().ok()?;
+    let names: Vec<&str> = (path.strip_prefix(root).ok()?.iter())
+        .map(|n| n.to_str())
+        .collect::<Option<_>>()?;
+    (!names.iter().any(|n| hidden(n))).then(|| (names.join("/"), path.is_dir()))
+}
+
+/// The files below each of `starts` (`(path, is_dir)`; `""` is `root`, which is canonical),
+/// sorted and each once, but no [`hidden`] name. With `counted` files before them, the walk stops
+/// at `MOST`. Does not enter a link below a start, which could loop; `list` drops a link to a
+/// folder. Ends at the next folder once `stop` is set.
+fn walk(
+    root: &Path,
+    starts: &[(String, bool)],
+    counted: usize,
+    stop: &AtomicBool,
+) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
-    // `(path, is_dir)`; a folder pushes its entries in reverse name order, so the walk takes the
-    // paths in name order and `MOST` keeps the first ones. `symlink_metadata` does not follow a
-    // link, as `DirEntry::file_type` below.
-    let mut stack: Vec<(String, bool)> = starts
-        .iter()
-        .rev()
-        .filter(|s| named(root, s))
-        .filter_map(|s| Some((s.clone(), root.join(s).symlink_metadata().ok()?.is_dir())))
-        .collect();
+    // A folder pushes its entries in reverse name order, so the walk takes the paths in name order
+    // and `MOST` keeps the first ones.
+    let mut stack: Vec<(String, bool)> = starts.iter().rev().cloned().collect();
     while let Some((path, is_dir)) = stack.pop() {
         if !is_dir {
-            if skip.binary_search(&path).is_err()
-                && files.insert(path)
-                && skip.len() + files.len() >= MOST
-            {
+            if files.insert(path) && counted + files.len() >= MOST {
                 break;
             }
             continue;
@@ -99,19 +146,6 @@ fn walk(root: &Path, starts: &[String], skip: &[String], stop: &AtomicBool) -> B
         }
     }
     files
-}
-
-/// Whether each part of `rel` is a name that its folder lists, as the folder spells it. On a disk
-/// that ignores case (macOS, Windows), `Plans` opens `plans/`, and Windows opens `NUL`, `plans.` and
-/// `PROGRA~1` too: the walk would list a file under a second name.
-fn named(root: &Path, rel: &str) -> bool {
-    let mut dir = root.to_path_buf();
-    rel.split('/').filter(|p| !p.is_empty()).all(|part| {
-        let found =
-            std::fs::read_dir(&dir).is_ok_and(|r| r.flatten().any(|e| e.file_name() == part));
-        dir.push(part);
-        found
-    })
 }
 
 /// The `include_ignored` setting's paths below the folder; `[]` for a value that is not a list.

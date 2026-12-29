@@ -34,40 +34,67 @@ fn write(path: &Path, body: &str) -> Result<()> {
     Ok(())
 }
 
+/// A repository at `repo` with `ignore` as its `.gitignore`, `files` on disk and in git's index
+/// but for the ignored ones, and `src/a.rs`.
+fn repo(repo: &Path, ignore: &str, files: &[&str]) -> Result<()> {
+    write(&repo.join("src/a.rs"), "fn main() {}\n")?;
+    write(&repo.join(".gitignore"), ignore)?;
+    for f in files {
+        write(&repo.join(f), "x\n")?;
+    }
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "."]);
+    Ok(())
+}
+
+/// Writes `include_ignored` in the settings of `home`.
+fn include(home: &Path, paths: Value) -> Result<()> {
+    let v = json!({ "include_ignored": paths });
+    write(&home.join(".laura/settings.json"), &v.to_string())
+}
+
 #[test]
 fn a_setting_lists_the_files_that_gitignore_names() -> Result<()> {
     let home = tempfile::tempdir()?;
     let top = tempfile::tempdir()?;
-    let repo = top.path().join("repo");
-    write(&repo.join("src/a.rs"), "fn main() {}\n")?;
-    write(
-        &repo.join(".gitignore"),
-        "plans/\ntmp/\nnotes/\n.env\n.cache/\n",
-    )?;
-    for f in [
+    let repo_dir = top.path().join("repo");
+    let ignore = "plans/\ntmp/\nnotes/\n.env\n.cache/\n";
+    let on_disk = [
         "plans/p.md",
         "tmp/t.md",
+        "tmp/plans/x.md",
         "notes/n.md",
         ".env",
         ".cache/c.txt",
-    ] {
-        write(&repo.join(f), "x\n")?;
-    }
+    ];
+    repo(&repo_dir, ignore, &on_disk)?;
+    let repo = repo_dir.as_path();
+    // A tracked file in `tmp/`, so git lists `tmp/`'s ignored paths one by one.
+    write(&repo.join("tmp/forced/k.md"), "x\n")?;
+    git(repo, &["add", "-f", "tmp/forced/k.md"]);
     write(&top.path().join("x/out.md"), "x\n")?;
-    git(&repo, &["init", "-q"]);
-    git(&repo, &["add", "."]);
-    let settings = |v: Value| write(&home.path().join(".laura/settings.json"), &v.to_string());
-    let (_child, mut ws) = laura_web_at(&repo, home.path())?;
+    let (_child, mut ws) = laura_web_at(repo, home.path())?;
 
     let f = files(&mut ws);
     assert!(f.contains(&"src/a.rs".into()), "{f:?}");
     assert!(!f.contains(&"plans/p.md".into()), "{f:?}");
 
-    // The entries that leave the folder, name a hidden part, or spell a folder in another case add
-    // nothing on any OS; `\` splits the parts on each OS.
-    settings(json!({"include_ignored": [
-        "plans/", "Plans", ".cache/", "../x", "/etc", "C:\\x", "C:x", "\\\\srv\\x", "notes\\n.md"
-    ]}))?;
+    // The entries that leave the folder or name a hidden part add nothing on any OS, and one that
+    // spells a folder in another case lists no second name; `\` splits the parts on each OS.
+    include(
+        home.path(),
+        json!([
+            "plans/",
+            "Plans",
+            ".cache/",
+            "../x",
+            "/etc",
+            "C:\\x",
+            "C:x",
+            "\\\\srv\\x",
+            "notes\\n.md"
+        ]),
+    )?;
     let f = files(&mut ws);
     let at = |p: &str| f.iter().position(|x| x == p);
     assert!(
@@ -85,7 +112,17 @@ fn a_setting_lists_the_files_that_gitignore_names() -> Result<()> {
     );
     assert!(!f.iter().any(|p| p.starts_with("Plans/")), "{f:?}");
 
-    settings(json!({"include_ignored": [".", "plans"]}))?;
+    include(home.path(), json!(["tmp/plans"]))?;
+    let f = files(&mut ws);
+    assert!(f.contains(&"tmp/plans/x.md".into()), "{f:?}");
+    assert!(!f.contains(&"tmp/t.md".into()), "{f:?}");
+    assert_eq!(
+        f.iter().filter(|p| *p == "tmp/forced/k.md").count(),
+        1,
+        "{f:?}"
+    );
+
+    include(home.path(), json!([".", "plans"]))?;
     let f = files(&mut ws);
     assert!(f.contains(&"tmp/t.md".into()), "{f:?}");
     assert!(
@@ -98,8 +135,77 @@ fn a_setting_lists_the_files_that_gitignore_names() -> Result<()> {
     once.dedup();
     assert_eq!(once.len(), f.len(), "{f:?}");
 
-    settings(json!({"include_ignored": ["."]}))?;
+    include(home.path(), json!(["."]))?;
     let (_child, mut ws) = laura_web_at(&repo.join("src"), home.path())?;
     assert_eq!(files(&mut ws), ["a.rs"]);
+    Ok(())
+}
+
+/// An entry through a link lists each file once, under its real path, and a link out of the
+/// folder or into a hidden folder adds nothing.
+#[cfg(unix)]
+#[test]
+fn a_link_in_a_setting_lists_files_under_their_own_path() -> Result<()> {
+    use std::os::unix::fs::symlink;
+    let home = tempfile::tempdir()?;
+    let top = tempfile::tempdir()?;
+    let repo = top.path().join("repo");
+    let ignore = "plans/\nnotes\nalias\nsecret\n.hid/\n";
+    self::repo(&repo, ignore, &["plans/sub/p.md", ".hid/sub/h.md"])?;
+    write(&top.path().join("elsewhere/sub/out.md"), "x\n")?;
+    symlink("../elsewhere", repo.join("notes"))?;
+    symlink("plans", repo.join("alias"))?;
+    symlink(".hid", repo.join("secret"))?;
+    include(
+        home.path(),
+        json!(["notes", "notes/sub", "alias/sub", "plans", "secret/sub"]),
+    )?;
+    let (_child, mut ws) = laura_web_at(&repo, home.path())?;
+    let f = files(&mut ws);
+    assert_eq!(
+        f.iter().filter(|p| *p == "plans/sub/p.md").count(),
+        1,
+        "{f:?}"
+    );
+    assert!(
+        !f.iter()
+            .any(|p| ["notes/", "alias/", "secret/", "elsewhere"]
+                .iter()
+                .any(|n| p.contains(n))),
+        "{f:?}"
+    );
+    Ok(())
+}
+
+/// On a disk that ignores case or keeps a name's Unicode form, git's list and the disk spell a
+/// file in two ways: a file still shows once.
+#[cfg(any(target_os = "macos", windows))]
+#[test]
+fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path();
+    // On macOS, git keeps the name in NFC, and the disk keeps the NFD that the test writes.
+    let names: &[&str] = if cfg!(target_os = "macos") {
+        &["README.md", "cafe\u{301}.md"]
+    } else {
+        &["README.md"]
+    };
+    self::repo(repo, "build/\n", names)?;
+    std::fs::rename(repo.join("README.md"), repo.join("Readme.md"))?;
+    include(home.path(), json!(["."]))?;
+    let (_child, mut ws) = laura_web_at(repo, home.path())?;
+    let f = files(&mut ws);
+    let readme = f
+        .iter()
+        .filter(|p| p.eq_ignore_ascii_case("readme.md"))
+        .count();
+    assert_eq!(readme, 1, "{f:?}");
+    if cfg!(target_os = "macos") {
+        let cafe = f
+            .iter()
+            .filter(|p| ["caf\u{e9}.md", "cafe\u{301}.md"].contains(&p.as_str()));
+        assert_eq!(cafe.count(), 1, "{f:?}");
+    }
     Ok(())
 }
