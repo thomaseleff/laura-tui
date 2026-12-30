@@ -36,7 +36,7 @@ In the TUI, `laura open <url>` returns `browser panes need the web app: start La
 
 ## Pane borders
 
-A pane's border shows what the pane header shows in the browser:
+A pane's border shows what the pane header shows in the browser. In place of the file's name, the border shows the file's path, from the folder in which Laura started, or the full path for a file outside it:
 
 - `#<id>`: the pane id. The focused pane's border is bright, and the others are gray.
 - `+N -M`: the lines added and removed since git `HEAD`.

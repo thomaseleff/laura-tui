@@ -1613,6 +1613,73 @@ fn submit_review_names_shift_s() -> Result<()> {
     Ok(())
 }
 
+/// #443: a click on a pane's name copies the path that the tooltip shows, and the header shows
+/// **Copied ✓** for 2 seconds, only when the clipboard write resolves. The shell's name copies
+/// nothing.
+#[test]
+fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let _five = open_five(&mut r)?;
+    let dir = tempfile::tempdir()?;
+    let b = dir.path().join("b.txt");
+    std::fs::write(&b, "b\n")?;
+    assert_eq!(r.drive(&["open", &b.to_string_lossy()]), "2");
+    let c = Client::open(&mut r, &path);
+    // A layout from before the page's size (`--cols`) moves the name from under the click.
+    let at = c.until(
+        &mut r,
+        "pane 1's name, at the page's size",
+        &format!(
+            "layout.focus === 2 && !acts.length && {AT_COLS} && (() => {{ \
+               const n = document.querySelector('#p1 .head .name'), b = n?.getBoundingClientRect(); \
+               return b?.width && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+                 && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
+        ),
+    );
+    let (x, y) = (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    assert_eq!(
+        c.eval(
+            "[document.querySelector('#p0 .head .name').dataset.act ?? null, \
+              document.querySelector('#p1 .head .name').dataset.act]"
+        ),
+        Ok(json!([null, "copy_path"]))
+    );
+    // A rejected write shows no chip. Laura's reply to the click's focus move comes after the
+    // rejection's handler, and after an unhandled rejection would reach `c.errors()`.
+    c.eval("navigator.clipboard.writeText = () => Promise.reject(new Error('denied'))")
+        .map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "pane 1 focused",
+        "layout.focus === 1 && !acts.length",
+    );
+    assert_eq!(
+        c.eval("document.querySelector('#p1 .head .copied').hidden"),
+        Ok(json!(true))
+    );
+    assert_eq!(c.errors(), json!([]));
+    c.eval("navigator.clipboard.writeText = t => { window.copied = t; return Promise.resolve(); }")
+        .map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    c.until(
+        &mut r,
+        "the path copied, and Copied ✓",
+        "window.copied === layout.panes.find(p => p.id === 1).path \
+         && !document.querySelector('#p1 .head .copied').hidden",
+    );
+    c.until(
+        &mut r,
+        "Copied ✓ hidden again",
+        "document.querySelector('#p1 .head .copied').hidden",
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     let Some((path, _one)) = chrome() else {
