@@ -26,7 +26,7 @@ use crate::http::{
     next_head, nonce, nothing_yet, our_origin, pct_decode, pct_encode, peek_head, poll, respond_as,
     respond_framed, same, send_queue,
 };
-use crate::panel::is_page;
+use crate::panel::{files, is_page};
 use crate::platform::{redirect_page, shown_root, write_private};
 use crate::protocol::{PTY_PANE, PaneId};
 use crate::serve::{live, origins, record_path, workspaces_dir};
@@ -1116,7 +1116,7 @@ fn content_hash(p: &Panel) -> u64 {
 
 /// A path segment the file route serves: not empty, not hidden, no separator, drive or NUL.
 fn segment(s: &str) -> bool {
-    !s.is_empty() && !s.starts_with('.') && !s.contains(['/', '\\', ':', '\0'])
+    !s.is_empty() && !files::hidden(s) && !s.contains(['/', '\\', ':', '\0'])
 }
 
 /// A `view` or `shell` message's `cols` and `rows`, clamped: a minimized window or a hostile frame

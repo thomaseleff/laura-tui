@@ -1,7 +1,8 @@
 //! Diff an open file against git HEAD. #26 folds this to per-line markers;
 //! #18 renders removed/added text inline. One git call, header + body parse.
 //! `project` reads the folder's branch, changes and latest commit for the start canvas, and
-//! `ls_files` the folder's files for the pane selector.
+//! `ls_files` the files git tracks or would add, and `ls_ignored` the ones it ignores, for
+//! [`super::files::list`].
 //!
 //! We shell out to the `git` CLI (not a git crate) to keep the release binary
 //! small and C-dependency-free — see `planning/git-diff-gutter.md`.
@@ -229,6 +230,17 @@ fn files(root: &Path, rev: &[&str]) -> Option<Vec<FileChange>> {
 /// `None` outside a repository or without git.
 pub(crate) fn ls_files(root: &Path) -> Option<Vec<String>> {
     let out = git(root, &["ls-files", "-co", "--exclude-standard", "-z"])?;
+    Some(nul_split(&out).map(String::from).collect())
+}
+
+/// The paths below `root` that git ignores, a folder that git ignores whole once, with a `/` at
+/// its end. git lists none of the files that [`ls_files`] lists, and spells a name as its settings
+/// do (NFC on macOS).
+pub(crate) fn ls_ignored(root: &Path) -> Option<Vec<String>> {
+    let out = git(
+        root,
+        &["ls-files", "-oi", "--exclude-standard", "--directory", "-z"],
+    )?;
     Some(nul_split(&out).map(String::from).collect())
 }
 
