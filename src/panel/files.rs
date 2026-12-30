@@ -52,6 +52,9 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 /// Each entry goes through [`real`], so git, the starts and the walk spell a name as the disk does;
 /// a link keeps its own name. At most `room` files.
 fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
+    if room == 0 {
+        return BTreeSet::new();
+    }
     let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
     if starts.is_empty() {
         return BTreeSet::new();
