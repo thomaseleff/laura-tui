@@ -51,7 +51,6 @@ export const head = () => `<div class="head"><span class="pid"></span>`
   + `<span class="seg tip-c" ${tip("Flip the view  Ctrl+L")}><button data-act="editor">E<span class="tl">ditor</span></button><button data-act="file">F<span class="tl">ile</span></button></span>`
   + `<span class="seg dview tip-c" ${tip("Flip the drawer  Ctrl+.")}><button data-act="history">History</button><button data-act="shell">Shell</button></span>`
   + '<span class="chips"><span class="chip warn unsaved">● Unsaved</span><span class="chip ok reloaded" hidden>Reloaded</span>'
-  + '<span class="chip ok copied" hidden>Copied ✓</span>'
   + '<span class="chip paused">Paused</span><span class="chip warn frozen">Frozen</span><span class="chip diffc">Diff view</span>'
   + `<button class="chip hlc tip-l" data-act="highlight" data-tip="Scroll to the highlight">${ic("target")}<span class="l"></span>`
   + `<span class="x" data-act="clear_highlight" ${tip("Clear the highlight  h")}>×</span></button>`
@@ -112,18 +111,14 @@ export function paintHead(el, p) {
   // `open --panel` can show a page or a log in a file's pane.
   q("> .ic").innerHTML = I[p.id === 0 ? "term" : p.icon ?? "file"];
   q(".nm").textContent = p.name;
-  // The shell has no path, and an empty `data-tip` would show an empty box.
+  // The shell has no path, and an empty `data-tip` would show an empty box. A copy's tooltip holds
+  // no chip, so a narrow header doesn't refit (`copyPath`).
   const nm = q(".name");
   if (p.path) {
     nm.dataset.act = "copy_path";
-    nm.dataset.tip = `${p.path}\nClick to copy`;
+    nm.dataset.tip = el.copyTimer ? "Copied ✓" : `${p.path}\nClick to copy`;
     nm.setAttribute("aria-label", nm.dataset.tip);
     nm.setAttribute("role", "button");
-  } else {
-    delete nm.dataset.act;
-    delete nm.dataset.tip;
-    nm.removeAttribute("aria-label");
-    nm.removeAttribute("role");
   }
   q(".add").textContent = `+${p.added}`;
   q(".del").textContent = `−${p.removed}`;
@@ -227,17 +222,17 @@ export function headClick(id, e) {
   else act({ act: a, pane: id });
 }
 
-// **Copied ✓** shows only when the write resolves: a chip on a failed copy would tell the user the
-// wrong thing.
+// The name's tooltip reads **Copied ✓** only when the write resolves: on a failed copy it would tell
+// the user the wrong thing.
 function copyPath(id) {
   // As a click on text does: else the window's `mouseup` copy writes the selection over the path.
   getSelection().removeAllRanges();
   terms.get(id)?.clearSelection();
   navigator.clipboard?.writeText(pane(id).path).then(() => {
-    const el = $("p" + id), chip = el?.querySelector(".head .copied");
-    if (!chip) return;
-    chip.hidden = false;
+    const el = $("p" + id), paint = () => pane(id) && paintHead(el, pane(id));
+    if (!el) return;
     clearTimeout(el.copyTimer);
-    el.copyTimer = setTimeout(() => (chip.hidden = true), 2000);
+    el.copyTimer = setTimeout(() => ((el.copyTimer = null), paint()), 2000);
+    paint();
   }, () => {});
 }

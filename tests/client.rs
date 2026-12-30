@@ -1613,11 +1613,13 @@ fn submit_review_names_shift_s() -> Result<()> {
     Ok(())
 }
 
-/// #443: a click on a pane's name copies the path that the tooltip shows, and the header shows
+/// #443: a click on a pane's name copies the path that the tooltip shows, and the tooltip reads
 /// **Copied ✓** for 2 seconds, only when the clipboard write resolves. The shell's name copies
 /// nothing.
 #[test]
 fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
+    const TIP: &str = "document.querySelector('#p1 .head .name').dataset.tip";
+    const PATH_TIP: &str = "layout.panes.find(p => p.id === 1).path + '\\nClick to copy'";
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -1658,10 +1660,7 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         "pane 1 focused",
         "layout.focus === 1 && !acts.length",
     );
-    assert_eq!(
-        c.eval("document.querySelector('#p1 .head .copied').hidden"),
-        Ok(json!(true))
-    );
+    assert_eq!(c.eval(&format!("{TIP} === {PATH_TIP}")), Ok(json!(true)));
     assert_eq!(c.errors(), json!([]));
     // A click on the name clears a selection, as a click on text does, so the window's `mouseup`
     // copy can't write over the path.
@@ -1693,8 +1692,7 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     c.until(
         &mut r,
         "the path copied, and Copied ✓",
-        "window.settled && getSelection().isCollapsed \
-         && !document.querySelector('#p1 .head .copied').hidden",
+        &format!("window.settled && getSelection().isCollapsed && {TIP} === 'Copied ✓'"),
     );
     assert_eq!(
         c.eval("JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])"),
@@ -1704,8 +1702,8 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     );
     c.until(
         &mut r,
-        "Copied ✓ hidden again",
-        "document.querySelector('#p1 .head .copied').hidden",
+        "the path in the tooltip again",
+        &format!("{TIP} === {PATH_TIP}"),
     );
     // A drag from the rows that ends on the name is a selection, and copies the selection. The
     // pointer goes through line 1, as the user's does: a selection can't end in the header.
@@ -1729,10 +1727,10 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         "window.settled && !acts.length",
     );
     assert_eq!(
-        c.eval(
+        c.eval(&format!(
             "[window.writes.length === 1 && window.writes[0].includes('line 2'), \
-              document.querySelector('#p1 .head .copied').hidden]"
-        ),
+              {TIP} !== 'Copied ✓']"
+        )),
         Ok(json!([true, true])),
         "{:?}",
         c.eval("window.writes")
@@ -1769,6 +1767,30 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         "{:?}",
         c.eval("window.writes")
     );
+    // In a narrow header, the copy's tooltip changes no width: the fit, the id and the name stay.
+    c.resize(420, 800);
+    let at = c.until(
+        &mut r,
+        "pane 1's narrow header, with the path in the tooltip",
+        &format!(
+            "{AT_COLS} && {TIP} === {PATH_TIP} && (() => {{ \
+               const el = document.getElementById('p1'), n = el.querySelector('.head .name'), b = n.getBoundingClientRect(); \
+               return +el.dataset.fit >= 2 && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+                 && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
+        ),
+    );
+    // A chip would fold into the dot, which can push the header to a narrower fit (#451).
+    let head = "(el => [el.dataset.fit, el.querySelector('.head .pid').checkVisibility(), \
+                 el.querySelector('.head .cdot').checkVisibility(), \
+                 el.querySelector('.head .name').getBoundingClientRect().x])(document.getElementById('p1'))";
+    let before = c.eval(head).map_err(anyhow::Error::msg)?;
+    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    c.until(
+        &mut r,
+        "Copied ✓ in the narrow header's tooltip",
+        &format!("{TIP} === 'Copied ✓' && !acts.length"),
+    );
+    assert_eq!(c.eval(head), Ok(before));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
