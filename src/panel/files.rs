@@ -26,34 +26,31 @@ pub(crate) fn hidden(name: &str) -> bool {
 /// The folder's files, from `root`, with `/` between names. The walk, and the check of git's files
 /// on disk, end early once `stop` is set.
 pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
-    let files = match gitdiff::ls_files(root).filter(|f| !f.is_empty()) {
-        Some(mut git) => {
-            git.sort_unstable();
-            git.dedup(); // a file with a merge conflict, once per side
-            let added = ignored(root, &include_ignored(), git.len(), stop);
-            git.extend(added);
-            git
-        }
+    let Some(mut git) = gitdiff::ls_files(root).filter(|f| !f.is_empty()) else {
         // git lists nothing in a folder that a repository ignores: walk it.
-        None => walk(root, &[(String::new(), true)], 0, stop)
+        return walk(root, &[(String::new(), true)], MOST, stop)
             .into_iter()
-            .collect(),
+            .collect();
     };
-    // git lists a deleted tracked file, a submodule and a nested repository, and the walk a link to
-    // a folder or a broken link: the pane selector lists only what `open_path` opens.
-    files
+    git.sort_unstable();
+    git.dedup(); // a file with a merge conflict, once per side
+    // git lists a deleted tracked file, a submodule and a nested repository: the pane selector
+    // lists only what `open_path` opens.
+    let mut files: Vec<String> = git
         .into_iter()
         .take_while(|_| !stop.load(Relaxed))
         .filter(|f| root.join(f).is_file())
         .take(MOST)
-        .collect()
+        .collect();
+    files.extend(ignored(root, &include_ignored(), MOST - files.len(), stop));
+    files
 }
 
 /// The files that git ignores below `starts`, from [`gitdiff::ls_ignored`]: a start at or below a
 /// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
 /// the path. The walk never enters a folder that git lists files from, so no file is in both lists,
-/// and git or the disk spells each one. `counted` files come before them.
-fn ignored(root: &Path, starts: &[String], counted: usize, stop: &AtomicBool) -> BTreeSet<String> {
+/// and git or the disk spells each one. At most `room` files.
+fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
     let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
     if starts.is_empty() {
         return BTreeSet::new();
@@ -77,7 +74,7 @@ fn ignored(root: &Path, starts: &[String], counted: usize, stop: &AtomicBool) ->
     }
     walks.sort_unstable();
     walks.dedup();
-    walk(root, &walks, counted, stop)
+    walk(root, &walks, room, stop)
 }
 
 /// Whether `path` is `folder` or below it; every path is below `""`.
@@ -101,23 +98,25 @@ fn real(root: &Path, start: &str) -> Option<(String, bool)> {
 }
 
 /// The files below each of `starts` (`(path, is_dir)`; `""` is `root`, which is canonical),
-/// sorted and each once, but no [`hidden`] name. With `counted` files before them, the walk stops
-/// at `MOST`. Does not enter a link below a start, which could loop; `list` drops a link to a
-/// folder. Ends at the next folder once `stop` is set.
+/// sorted and each once, but no [`hidden`] name: at most `room` of the files that `open_path`
+/// opens. Does not enter a link below a start, which could loop, and keeps a link only to a file.
+/// Ends at the next folder once `stop` is set.
 fn walk(
     root: &Path,
     starts: &[(String, bool)],
-    counted: usize,
+    room: usize,
     stop: &AtomicBool,
 ) -> BTreeSet<String> {
     let mut files = BTreeSet::new();
     // A folder pushes its entries in reverse name order, so the walk takes the paths in name order
     // and `MOST` keeps the first ones.
     let mut stack: Vec<(String, bool)> = starts.iter().rev().cloned().collect();
-    while let Some((path, is_dir)) = stack.pop() {
+    while files.len() < room
+        && let Some((path, is_dir)) = stack.pop()
+    {
         if !is_dir {
-            if files.insert(path) && counted + files.len() >= MOST {
-                break;
+            if root.join(&path).is_file() {
+                files.insert(path);
             }
             continue;
         }

@@ -141,6 +141,44 @@ fn a_setting_lists_the_files_that_gitignore_names() -> Result<()> {
     Ok(())
 }
 
+/// 50,000 files in git's index that are not on disk leave the whole cap to the files that show:
+/// a listed path still lists each of its files.
+#[test]
+fn the_cap_counts_only_files_on_disk() -> Result<()> {
+    use std::process::Stdio;
+    let home = tempfile::tempdir()?;
+    let dir = tempfile::tempdir()?;
+    let repo = dir.path();
+    self::repo(repo, "plans/\n", &["plans/p.md", "plans/q.md"])?;
+    let run = |args: &[&str], input: &str| -> Result<String> {
+        let mut child = StdCommand::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .expect("stdin is piped")
+            .write_all(input.as_bytes())?;
+        let out = child.wait_with_output()?;
+        assert!(out.status.success(), "git {args:?} failed");
+        Ok(String::from_utf8(out.stdout)?.trim().to_string())
+    };
+    let blob = run(&["hash-object", "-w", "--stdin"], "")?;
+    let gone: String = (0..50_000)
+        .map(|n| format!("100644 {blob}\tgone/{n}.md\n"))
+        .collect();
+    run(&["update-index", "--index-info"], &gone)?;
+    include(home.path(), json!(["plans"]))?;
+    let (_child, mut ws) = laura_web_at(repo, home.path())?;
+    let f = files(&mut ws);
+    assert_eq!(f, [".gitignore", "src/a.rs", "plans/p.md", "plans/q.md"]);
+    Ok(())
+}
+
 /// An entry through a link lists each file once, under its real path, and a link out of the
 /// folder or into a hidden folder adds nothing.
 #[cfg(unix)]
