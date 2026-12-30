@@ -49,7 +49,7 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 /// The files that git ignores below `starts`, from [`gitdiff::ls_ignored`]: a start at or below a
 /// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
 /// the path. The walk never enters a folder that git lists files from, so no file is in both lists,
-/// and git or the disk spells each one. At most `room` files.
+/// and the disk spells each path, as git's ignored list does. At most `room` files.
 fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
     let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
     if starts.is_empty() {

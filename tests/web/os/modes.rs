@@ -215,8 +215,8 @@ fn a_link_in_a_setting_lists_files_under_their_own_path() -> Result<()> {
     Ok(())
 }
 
-/// On a disk that ignores case or keeps a name's Unicode form, git's list and the disk spell a
-/// file in two ways: a file still shows once.
+/// On a disk that ignores case or keeps a name's Unicode form, git's lists, the setting and the
+/// disk can spell a file in two ways: a file still shows once, and a listed folder lists its files.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
@@ -229,8 +229,12 @@ fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
     } else {
         &["README.md"]
     };
-    self::repo(repo, "build/\n", names)?;
+    self::repo(repo, "build/\ntmp/\n", names)?;
     std::fs::rename(repo.join("README.md"), repo.join("Readme.md"))?;
+    // A tracked file in `tmp/`, so git lists `tmp/`'s ignored folders one by one.
+    write(&repo.join("tmp/forced/k.md"), "x\n")?;
+    git(repo, &["add", "-f", "tmp/forced/k.md"]);
+    write(&repo.join("tmp/cafe\u{301}/x.md"), "x\n")?;
     include(home.path(), json!(["."]))?;
     let (_child, mut ws) = laura_web_at(repo, home.path())?;
     let f = files(&mut ws);
@@ -244,6 +248,13 @@ fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
             .iter()
             .filter(|p| ["caf\u{e9}.md", "cafe\u{301}.md"].contains(&p.as_str()));
         assert_eq!(cafe.count(), 1, "{f:?}");
+        // The setting names the folder in NFC, then in the NFD that the disk keeps.
+        for folder in ["tmp/caf\u{e9}", "tmp/cafe\u{301}"] {
+            include(home.path(), json!([folder]))?;
+            let f = files(&mut ws);
+            let x = f.iter().filter(|p| p.ends_with("/x.md")).count();
+            assert_eq!(x, 1, "{folder}: {f:?}");
+        }
     }
     Ok(())
 }
