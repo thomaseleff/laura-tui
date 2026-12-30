@@ -186,8 +186,8 @@ export function headClick(id, e) {
   if (!b) return;
   e.stopPropagation();
   const a = b.dataset.act;
-  // The user can copy a path into a comment: the draft keeps the focus.
-  if (a === "copy_path") return copyPath(id), draft() ? followFocus(true) : focusPane(id);
+  // The user can paste the path into the chat or a comment: the focus stays (the name's `mousedown`).
+  if (a === "copy_path") return copyPath(id);
   // **Retry submit** retries, as the review body's **Retry** does.
   if (a === "review" && draft()?.kind === "review" && draft().pane === id && ui.box?.failed) return confirmDraft();
   if (draft()) return followFocus(true);

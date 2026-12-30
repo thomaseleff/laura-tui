@@ -41,6 +41,9 @@ function makePane(p) {
   for (const b of el.querySelectorAll(".head, .banner, .rows, .cmhint")) {
     b.addEventListener("mousedown", e => e.target.closest("button") && e.preventDefault());
   }
+  // A click on the name copies, and leaves the focus where it is (`head.js` → `copyPath`): the pane's
+  // own `mousedown` would focus the pane.
+  el.querySelector(".head .name").addEventListener("mousedown", e => e.target.closest("[data-act=copy_path]") && (e.preventDefault(), e.stopPropagation()));
   const rows = el.querySelector(".rows");
   for (const b of el.querySelectorAll(".head, .banner, .cmhint")) b.addEventListener("click", e => headClick(p.id, e));
   rowsPointer(el, p.id);

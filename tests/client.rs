@@ -1650,17 +1650,23 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         ),
         Ok(json!([null, "copy_path"]))
     );
-    // A rejected write shows no chip. Laura's reply to the click's focus move comes after the
-    // rejection's handler, and after an unhandled rejection would reach `c.errors()`.
+    // A rejected write shows no Copied ✓, and the click leaves the focus on pane 2. The page's
+    // timer runs after the rejection's handler, and after an unhandled rejection would reach
+    // `c.errors()`.
     c.eval("navigator.clipboard.writeText = () => Promise.reject(new Error('denied'))")
         .map_err(anyhow::Error::msg)?;
     c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
     c.until(
         &mut r,
-        "pane 1 focused",
-        "layout.focus === 1 && !acts.length",
+        "the click settled",
+        "window.settled && !acts.length",
     );
-    assert_eq!(c.eval(&format!("{TIP} === {PATH_TIP}")), Ok(json!(true)));
+    assert_eq!(
+        c.eval(&format!("[layout.focus, {TIP} === {PATH_TIP}]")),
+        Ok(json!([2, true]))
+    );
     assert_eq!(c.errors(), json!([]));
     // A click on the name clears a selection, as a click on text does, so the window's `mouseup`
     // copy can't write over the path.
@@ -1735,10 +1741,34 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         "{:?}",
         c.eval("window.writes")
     );
+    // With the shell in the drawer, a click on the name copies the path, and the shell keeps the
+    // focus, so the user can paste the path into the chat.
+    c.eval("getSelection().removeAllRanges(); window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the shell in the open drawer",
+        "layout.focus === 0 && layout.drawer_open && !acts.length",
+    );
+    c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the click settled",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(
+            "[layout.focus, layout.drawer_open, !!document.activeElement.closest('#p0 .term'), \
+              JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])]"
+        ),
+        Ok(json!([0, true, true, true]))
+    );
     // A click on the name during a comment copies the path, and the comment box keeps the focus,
     // its text and its caret.
-    c.eval("getSelection().removeAllRanges()")
-        .map_err(anyhow::Error::msg)?;
+    c.focus(&mut r, 1);
     point_at_line(&mut r, &c, 2);
     c.press(C);
     c.until(
@@ -1791,6 +1821,49 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         &format!("{TIP} === 'Copied ✓' && !acts.length"),
     );
     assert_eq!(c.eval(head), Ok(before));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #443: a click on an editor pane's name clears the editor's selection, so the window's `mouseup`
+/// copy of a terminal's selection can't write over the path. The click leaves the focus on pane 1,
+/// where the pane's own `mousedown` would focus an editor pane.
+#[test]
+fn a_click_on_an_editor_panes_name_copies_only_its_path() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let (c, _cols, _dirs) = editor_beside(&mut r, &path)?;
+    let at = c.until(
+        &mut r,
+        "pane 2's name, with the editor's text selected",
+        "!acts.length && (() => { terms.get(2).selectAll(); \
+           const n = document.querySelector('#p2 .head .name'), b = n.getBoundingClientRect(); \
+           return n.dataset.act === 'copy_path' && terms.get(2).hasSelection() \
+             && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+             && [b.x + b.width / 2, b.y + b.height / 2]; })()",
+    );
+    c.eval("window.writes = []; navigator.clipboard.writeText = t => { window.writes.push(t); return Promise.resolve(); }")
+        .map_err(anyhow::Error::msg)?;
+    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    // Timers of one delay run in order, so this one runs after the click's `mouseup` copy.
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the click settled",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(
+            "[JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 2).path]), \
+              terms.get(2).hasSelection(), layout.focus]"
+        ),
+        Ok(json!([true, false, 1])),
+        "{:?}",
+        c.eval("window.writes")
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
