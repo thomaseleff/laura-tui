@@ -1813,13 +1813,25 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     let head = "(el => [el.dataset.fit, el.querySelector('.head .pid').checkVisibility(), \
                  el.querySelector('.head .cdot').checkVisibility(), \
                  el.querySelector('.head .name').getBoundingClientRect().x])(document.getElementById('p1'))";
+    let at = (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    // The pointer stays on the name, so its tooltip shows: a fit then would measure the tooltip.
+    c.hover(at.0, at.1);
     let before = c.eval(head).map_err(anyhow::Error::msg)?;
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    c.click(at.0, at.1);
     c.until(
         &mut r,
         "Copied ✓ in the narrow header's tooltip",
         &format!("{TIP} === 'Copied ✓' && !acts.length"),
     );
+    assert_eq!(c.eval(head), Ok(before.clone()));
+    c.until(
+        &mut r,
+        "the path in the narrow header's tooltip again",
+        &format!("{TIP} === {PATH_TIP}"),
+    );
+    // The header's `MutationObserver` fits in a microtask after the tooltip's change.
+    c.eval("new Promise(r => setTimeout(r))")
+        .map_err(anyhow::Error::msg)?;
     assert_eq!(c.eval(head), Ok(before));
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -1864,6 +1876,15 @@ fn a_click_on_an_editor_panes_name_copies_only_its_path() -> Result<()> {
         "{:?}",
         c.eval("window.writes")
     );
+    // The pane closes before the tooltip's 2 s end.
+    r.drive(&["close", "2"]);
+    c.until(
+        &mut r,
+        "pane 2 closed",
+        "!layout.panes.some(p => p.id === 2) && !acts.length",
+    );
+    c.eval("new Promise(r => setTimeout(r, 2100))")
+        .map_err(anyhow::Error::msg)?;
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

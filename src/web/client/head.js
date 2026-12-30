@@ -111,15 +111,8 @@ export function paintHead(el, p) {
   // `open --panel` can show a page or a log in a file's pane.
   q("> .ic").innerHTML = I[p.id === 0 ? "term" : p.icon ?? "file"];
   q(".nm").textContent = p.name;
-  // The shell has no path, and an empty `data-tip` would show an empty box. A copy's tooltip holds
-  // no chip, so a narrow header doesn't refit (`copyPath`).
-  const nm = q(".name");
-  if (p.path) {
-    nm.dataset.act = "copy_path";
-    nm.dataset.tip = el.copyTimer ? "Copied ✓" : `${p.path}\nClick to copy`;
-    nm.setAttribute("aria-label", nm.dataset.tip);
-    nm.setAttribute("role", "button");
-  }
+  // The shell has no path, and an empty `data-tip` would show an empty box.
+  if (p.path) paintName(el, p);
   q(".add").textContent = `+${p.added}`;
   q(".del").textContent = `−${p.removed}`;
   show(".delta", p.added || p.removed);
@@ -222,6 +215,17 @@ export function headClick(id, e) {
   else act({ act: a, pane: id });
 }
 
+// The name's tooltip: the path, or **Copied ✓** for 2 s after a copy, in place of a chip that would
+// refit a narrow header. Attributes only, which the header's `MutationObserver` doesn't watch: a fit
+// while the pointer is on the name would measure its tooltip.
+function paintName(el, p) {
+  const nm = el.querySelector(".head .name");
+  nm.dataset.act = "copy_path";
+  nm.dataset.tip = el.copyTimer ? "Copied ✓" : `${p.path}\nClick to copy`;
+  nm.setAttribute("aria-label", nm.dataset.tip);
+  nm.setAttribute("role", "button");
+}
+
 // The name's tooltip reads **Copied ✓** only when the write resolves: on a failed copy it would tell
 // the user the wrong thing.
 function copyPath(id) {
@@ -229,7 +233,8 @@ function copyPath(id) {
   getSelection().removeAllRanges();
   terms.get(id)?.clearSelection();
   navigator.clipboard?.writeText(pane(id).path).then(() => {
-    const el = $("p" + id), paint = () => pane(id) && paintHead(el, pane(id));
+    // The pane can close within the 2 s.
+    const el = $("p" + id), paint = () => pane(id) && paintName(el, pane(id));
     if (!el) return;
     clearTimeout(el.copyTimer);
     el.copyTimer = setTimeout(() => ((el.copyTimer = null), paint()), 2000);
