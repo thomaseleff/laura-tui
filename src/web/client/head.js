@@ -1,6 +1,6 @@
 // The pane header: its icons, its buttons and chips, and its fit in a narrow pane.
 
-import { $, act, draft, layout, pane, ui } from "./state.js";
+import { $, act, draft, layout, pane, terms, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { begin, confirmDraft, paintPops } from "./review.js";
 import { commentKey, setCommentMode } from "./comment.js";
@@ -229,6 +229,9 @@ export function headClick(id, e) {
 // **Copied ✓** shows only when the write resolves: a chip on a failed copy would tell the user the
 // wrong thing.
 function copyPath(id) {
+  // As a click on text does: else the window's `mouseup` copy writes the selection over the path.
+  getSelection().removeAllRanges();
+  terms.get(id)?.clearSelection();
   navigator.clipboard?.writeText(pane(id).path).then(() => {
     const el = $("p" + id), chip = el?.querySelector(".head .copied");
     if (!chip) return;

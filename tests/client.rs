@@ -1662,7 +1662,8 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         Ok(json!(true))
     );
     assert_eq!(c.errors(), json!([]));
-    // A selection that the click keeps: the window's `mouseup` copy must not write over the path.
+    // A click on the name clears a selection, as a click on text does, so the window's `mouseup`
+    // copy can't write over the path.
     let line = c
         .eval(
             "navigator.clipboard.writeText = t => { window.writes.push(t); return Promise.resolve(); }; \
@@ -1691,7 +1692,7 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     c.until(
         &mut r,
         "the path copied, and Copied ✓",
-        "window.settled && !getSelection().isCollapsed \
+        "window.settled && getSelection().isCollapsed \
          && !document.querySelector('#p1 .head .copied').hidden",
     );
     assert_eq!(
@@ -1704,6 +1705,36 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         &mut r,
         "Copied ✓ hidden again",
         "document.querySelector('#p1 .head .copied').hidden",
+    );
+    // A drag from the rows that ends on the name is a selection, and copies the selection. The
+    // pointer goes through line 1, as the user's does: a selection can't end in the header.
+    let rows = c
+        .eval(
+            "[3, 1].flatMap(n => (b => [b.x + b.width / 2, b.y + b.height / 2]) \
+               (document.querySelector(`#p1 .rows > [data-line=\"${n}\"]`).getBoundingClientRect()))",
+        )
+        .map_err(anyhow::Error::msg)?;
+    let at = |i: usize| rows[i].as_f64().unwrap_or(0.0);
+    c.eval("window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.drag_hold((at(0), at(1)), (at(2), at(3)));
+    c.hold_to((x, y));
+    c.release((x, y));
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the drag's selection copied",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(
+            "[window.writes.length === 1 && window.writes[0].includes('line 2'), \
+              document.querySelector('#p1 .head .copied').hidden]"
+        ),
+        Ok(json!([true, true])),
+        "{:?}",
+        c.eval("window.writes")
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
