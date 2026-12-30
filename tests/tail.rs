@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use assert_cmd::Command;
 use common::Result;
 use laura::tab::{After, UserAction};
-use laura::{PaneId, Rect, Tab};
+use laura::{Message, PaneId, Rect, Response, Tab};
 
 /// Journal into `target/tmp/.laura`, not the real `~/.laura`, and drop an enclosing Laura's spool dir.
 fn isolate_home() {
@@ -74,11 +74,150 @@ fn drive_tab_env(tab: &mut Tab, args: &[&str], stdin: &str, env: &[(&str, &str)]
     out
 }
 
+/// Send one raw `Message` over the tab's socket, as an agent client does, and name the pane it made.
+fn request_tab(tab: &mut Tab, msg: Message) -> Result<PaneId> {
+    let name = tab.socket.clone();
+    let (tx, rx) = mpsc::channel();
+    let h = thread::spawn(move || {
+        tx.send(laura::protocol::request(&name, &msg)).unwrap();
+    });
+    let start = Instant::now();
+    let resp = loop {
+        tab.drain(Rect::new(0, 0, 120, 40));
+        if let Ok(r) = rx.try_recv() {
+            break r;
+        }
+        assert!(start.elapsed() < common::DEADLINE, "client timed out");
+        thread::sleep(Duration::from_millis(5));
+    };
+    h.join().unwrap();
+    match resp? {
+        Response::Opened { pane, .. } => Ok(pane),
+        other => panic!("expected Opened, got {other:?}"),
+    }
+}
+
 /// Tail `hello\n` into a new pane; return its id and spool path.
 fn tail(tab: &mut Tab) -> Result<(PaneId, String)> {
     let out = drive_tab(tab, &["tail", "--title", "t"], "hello\n");
     let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
     Ok((id, tab.panels[&id].path.clone()))
+}
+
+/// #277: the TUI's border names a tail pane by its `--title`, not by its spool's file name.
+#[test]
+fn a_tail_panes_border_shows_its_title() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "build"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let title = laura::view::pane_title(id, &tab.panels[&id], None);
+    let text: String = title.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert!(text.contains(&format!("#{id} build")), "{text}");
+    assert!(
+        !text.contains(".txt"),
+        "the border holds no spool name: {text}"
+    );
+    Ok(())
+}
+
+/// The stem keeps `.`, so `--title app.log` names its spool `app.log-<pid>.txt`.
+#[test]
+fn tail_spools_to_a_stem_that_keeps_dots() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "app.log"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let path = tab.panels[&id].path.clone();
+    // The client's pid, not the test's, names the spool: `<stem>-<pid>.txt`.
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let (_, rest) = name.split_once("app.log-").unwrap_or(("", ""));
+    let (pid, suffix) = rest.split_once(".txt").unwrap_or(("", ""));
+    assert!(
+        !pid.is_empty() && pid.parse::<u32>().is_ok() && suffix.is_empty(),
+        "{path}"
+    );
+    assert_eq!(tab.panels[&id].tail_title.as_deref(), Some("app.log"));
+    std::fs::remove_file(&path)?;
+    Ok(())
+}
+
+/// #396: a client that marks an ordinary file a tail shows that file's name. A path's shape cannot
+/// prove Laura wrote the file it names, so only `laura tail` sends a title.
+#[test]
+fn a_tail_mark_on_an_ordinary_file_shows_its_name() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let dir = tempfile::tempdir()?;
+    let file = dir.path().join("report-2024.txt");
+    std::fs::write(&file, "hello\n")?;
+    let pane = request_tab(
+        &mut tab,
+        Message::Open {
+            path: file.to_string_lossy().into_owned(),
+            split: None,
+            dir: None,
+            ratio: None,
+            side: None,
+            focus: false,
+            follow: false,
+            tail: true,
+            tail_title: None,
+            dry_run: false,
+            highlight: None,
+            diff: false,
+            panel: None,
+            edit: false,
+        },
+    )?;
+    let title = laura::view::pane_title(pane, &tab.panels[&pane], None);
+    let spans: Vec<&str> = title.spans.iter().map(|s| s.content.as_ref()).collect();
+    let text = spans.join("");
+    assert!(
+        text.ends_with("report-2024.txt"),
+        "the border holds the file: {text}"
+    );
+    assert!(
+        !spans.contains(&"report"),
+        "no title read from the file's name: {text}"
+    );
+    Ok(())
+}
+
+/// The stem keeps a space, so `--title "cargo build"` names its spool `cargo build-<pid>.txt` and
+/// the pane reads the title as the user wrote it.
+#[test]
+fn tail_spools_to_a_stem_that_keeps_a_space() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "cargo build"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let path = tab.panels[&id].path.clone();
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(name.starts_with("cargo build-"), "{path}");
+    assert_eq!(tab.panels[&id].tail_title.as_deref(), Some("cargo build"));
+    std::fs::remove_file(&path)?;
+    Ok(())
+}
+
+/// Windows refuses a device name whatever its extension, so a title of one takes the default stem.
+#[cfg(windows)]
+#[test]
+fn a_reserved_device_title_spools_to_the_default_stem() -> Result<()> {
+    let mut tab = spawn_tab()?;
+    let out = drive_tab(&mut tab, &["tail", "--title", "COM1.log"], "hello\n");
+    let id: PaneId = String::from_utf8(out.stdout)?.trim().parse()?;
+    let path = tab.panels[&id].path.clone();
+    let name = Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    assert!(name.starts_with("tail-"), "{path}");
+    assert_eq!(tab.panels[&id].tail_title.as_deref(), Some("tail"));
+    std::fs::remove_file(&path)?;
+    Ok(())
 }
 
 #[test]
@@ -216,6 +355,8 @@ fn tail_falls_back_when_xdg_runtime_dir_is_unusable() -> Result<()> {
     let path = tab.panels[&id].path.clone();
     assert!(!Path::new(&path).starts_with(bogus.path()), "{path}");
     assert_eq!(std::fs::read_to_string(&path)?, "hello\n");
+    // #277: the pane knows it is a tail, so its name reads the title where a History row cannot.
+    assert_eq!(tab.panels[&id].tail_title.as_deref(), Some("t"));
     // The test never closes the pane, so it removes the spool itself.
     std::fs::remove_file(&path)?;
     Ok(())

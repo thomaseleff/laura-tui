@@ -46,6 +46,8 @@ Split a pane and render a file in the new pane, or show a page from a URL in a b
 <dd>Move focus into the new pane.</dd>
 <dt><code>tail</code> · boolean · <em>default: <code>false</code></em></dt>
 <dd>Marks the pane as a tail pane: the user can pause it, and the web app shows the log icon. <code>laura tail</code> sets it.</dd>
+<dt><code>tail_title</code> · string · <em>optional — absent → the pane shows the file's name</em></dt>
+<dd>The tail's title, which the pane's header and border show in place of the spool's name. Only <code>laura tail</code> sets it, from the title it spooled to: a path's shape cannot prove Laura wrote the file it names, so a client that marks an ordinary file a tail shows that file's name.</dd>
 <dt><code>dry_run</code> · boolean · <em>default: <code>false</code></em></dt>
 <dd>Report the resulting layout without changing anything.</dd>
 <dt><code>highlight</code> · [int, int] · <em>default: <code>null</code></em></dt>

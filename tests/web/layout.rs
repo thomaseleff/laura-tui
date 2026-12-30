@@ -38,6 +38,30 @@ fn the_layout_describes_each_pane() -> Result<()> {
     Ok(())
 }
 
+/// #277: a tail pane goes by its `--title` in its pane header, not by its spool's file name.
+#[test]
+fn a_tail_pane_is_named_by_its_title() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    assert!(rig.run(&["tail", "--title", "build"]).status.success());
+    let layout = rig
+        .until(&mut ws, "the tail pane", |f| match f {
+            Frame::Json(v) if v["t"] == "layout" => v["panes"]
+                .as_array()
+                .is_some_and(|ps| ps.iter().any(|p| p["id"] == 1 && p["name"] == "build")),
+            _ => false,
+        })
+        .json();
+    let p = &layout["panes"][1];
+    assert_eq!(p["name"], "build", "{p}");
+    assert!(
+        p["path"].as_str().is_some_and(|s| s.ends_with(".txt")),
+        "the pane still holds the spool: {p}"
+    );
+    assert_eq!(layout["panes"][0]["name"], "shell", "{layout}");
+    Ok(())
+}
+
 /// The shell takes the `--agent` name of the latest `laura ready`, and is `shell` before it.
 #[test]
 fn the_shell_takes_the_agents_name() -> Result<()> {

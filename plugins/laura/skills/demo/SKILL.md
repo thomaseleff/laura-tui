@@ -252,7 +252,7 @@ _Run this beat only if port 8000 was free and Python is installed (see Setup)._
 # Wait for the app's port, with no request that shows in the log.
 until python -c 'import socket; socket.create_connection(("127.0.0.1", 8000), timeout=1)' 2>/dev/null; do sleep 0.5; done
 # The app can open its port before `laura tail` opens the log's pane: wait for the pane too.
-until TAIL=$(laura layout | python -c 'import json, sys; print([p["id"] for p in json.load(sys.stdin)["panes"] if "app-log" in (p["path"] or "")][-1])' 2>/dev/null); do sleep 0.5; done
+until TAIL=$(laura layout | python -c 'import json, sys; print([p["id"] for p in json.load(sys.stdin)["panes"] if "app.log" in (p["path"] or "")][-1])' 2>/dev/null); do sleep 0.5; done
 ```
 
 _If `laura ready` printed a `browser_url`, open the app's page above the log:_
