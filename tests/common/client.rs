@@ -646,6 +646,11 @@ impl Client {
         // The pointer comes to the point first, as the user's does.
         self.mouse("mouseMoved", from, 0, 1);
         self.mouse("mousePressed", from, 1, 1);
+        self.hold_to(to);
+    }
+
+    /// The pointer moves to `to` with the left button held, as during a drag.
+    pub fn hold_to(&self, to: (f64, f64)) {
         self.mouse("mouseMoved", to, 1, 1);
     }
 

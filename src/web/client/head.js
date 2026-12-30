@@ -1,6 +1,6 @@
 // The pane header: its icons, its buttons and chips, and its fit in a narrow pane.
 
-import { $, act, draft, layout, pane, ui } from "./state.js";
+import { $, act, draft, layout, pane, terms, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { begin, confirmDraft, paintPops } from "./review.js";
 import { commentKey, setCommentMode } from "./comment.js";
@@ -112,8 +112,7 @@ export function paintHead(el, p) {
   q("> .ic").innerHTML = I[p.id === 0 ? "term" : p.icon ?? "file"];
   q(".nm").textContent = p.name;
   // The shell has no path, and an empty `data-tip` would show an empty box.
-  if (p.path) q(".name").dataset.tip = p.path;
-  else delete q(".name").dataset.tip;
+  if (p.path) paintName(el, p);
   q(".add").textContent = `+${p.added}`;
   q(".del").textContent = `−${p.removed}`;
   show(".delta", p.added || p.removed);
@@ -179,10 +178,12 @@ export function headClick(id, e) {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   e.stopPropagation();
-  // **Retry submit** retries, as the review body's **Retry** does.
-  if (b.dataset.act === "review" && draft()?.kind === "review" && draft().pane === id && ui.box?.failed) return confirmDraft();
-  if (draft()) return followFocus(true);
   const a = b.dataset.act;
+  // The user can paste the path into the chat or a comment: the focus stays (the name's `mousedown`).
+  if (a === "copy_path") return copyPath(id);
+  // **Retry submit** retries, as the review body's **Retry** does.
+  if (a === "review" && draft()?.kind === "review" && draft().pane === id && ui.box?.failed) return confirmDraft();
+  if (draft()) return followFocus(true);
   if (a === "more") {
     ui.moreOpen = ui.moreOpen === id ? null : id;
     ui.listOpen = null;
@@ -212,4 +213,31 @@ export function headClick(id, e) {
   if (a === "cm") return commentKey(id);
   if (a === "review") begin(id, a);
   else act({ act: a, pane: id });
+}
+
+// The name's tooltip: the path, or **Copied ✓** for 2 s after a copy, in place of a chip that would
+// refit a narrow header. Attributes only, which the header's `MutationObserver` doesn't watch: a fit
+// while the pointer is on the name would measure its tooltip.
+function paintName(el, p) {
+  const nm = el.querySelector(".head .name");
+  nm.dataset.act = "copy_path";
+  nm.dataset.tip = el.copyTimer ? "Copied ✓" : `${p.path}\nClick to copy`;
+  nm.setAttribute("aria-label", nm.dataset.tip);
+  nm.setAttribute("role", "button");
+}
+
+// The name's tooltip reads **Copied ✓** only when the write resolves: on a failed copy it would tell
+// the user the wrong thing.
+function copyPath(id) {
+  // As a click on text does: else the window's `mouseup` copy writes the selection over the path.
+  getSelection().removeAllRanges();
+  terms.get(id)?.clearSelection();
+  navigator.clipboard?.writeText(pane(id).path).then(() => {
+    // The pane can close within the 2 s.
+    const el = $("p" + id), paint = () => pane(id) && paintName(el, pane(id));
+    if (!el) return;
+    clearTimeout(el.copyTimer);
+    el.copyTimer = setTimeout(() => ((el.copyTimer = null), paint()), 2000);
+    paint();
+  }, () => {});
 }

@@ -1613,6 +1613,282 @@ fn submit_review_names_shift_s() -> Result<()> {
     Ok(())
 }
 
+/// #443: a click on a pane's name copies the path that the tooltip shows, and the tooltip reads
+/// **Copied ✓** for 2 seconds, only when the clipboard write resolves. The shell's name copies
+/// nothing.
+#[test]
+fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
+    const TIP: &str = "document.querySelector('#p1 .head .name').dataset.tip";
+    const PATH_TIP: &str = "layout.panes.find(p => p.id === 1).path + '\\nClick to copy'";
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    r.tab.agent = true;
+    let _five = open_five(&mut r)?;
+    let dir = tempfile::tempdir()?;
+    let b = dir.path().join("b.txt");
+    std::fs::write(&b, "b\n")?;
+    assert_eq!(r.drive(&["open", &b.to_string_lossy()]), "2");
+    let c = Client::open(&mut r, &path);
+    // A layout from before the page's size (`--cols`) moves the name from under the click.
+    let at = c.until(
+        &mut r,
+        "pane 1's name, at the page's size",
+        &format!(
+            "layout.focus === 2 && !acts.length && {AT_COLS} && (() => {{ \
+               const n = document.querySelector('#p1 .head .name'), b = n?.getBoundingClientRect(); \
+               return b?.width && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+                 && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
+        ),
+    );
+    let (x, y) = (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    assert_eq!(
+        c.eval(
+            "[document.querySelector('#p0 .head .name').dataset.act ?? null, \
+              document.querySelector('#p1 .head .name').dataset.act]"
+        ),
+        Ok(json!([null, "copy_path"]))
+    );
+    // A rejected write shows no Copied ✓, and the click leaves the focus on pane 2. The page's
+    // timer runs after the rejection's handler, and after an unhandled rejection would reach
+    // `c.errors()`.
+    c.eval("navigator.clipboard.writeText = () => Promise.reject(new Error('denied'))")
+        .map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the click settled",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(&format!("[layout.focus, {TIP} === {PATH_TIP}]")),
+        Ok(json!([2, true]))
+    );
+    assert_eq!(c.errors(), json!([]));
+    // A click on the name clears a selection, as a click on text does, so the window's `mouseup`
+    // copy can't write over the path.
+    let line = c
+        .eval(
+            "navigator.clipboard.writeText = t => { window.writes.push(t); return Promise.resolve(); }; \
+             window.writes = []; \
+             (row => { const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let t; \
+               while (w.nextNode()) t = w.currentNode; \
+               const g = document.createRange(); g.selectNodeContents(t); const r = g.getClientRects()[0]; \
+               return [r.right - 3, r.top + r.height / 2]; }) \
+             (document.querySelector('#p1 .rows > [data-row]'))",
+        )
+        .map_err(anyhow::Error::msg)?;
+    c.triple_click(
+        line[0].as_f64().unwrap_or(0.0),
+        line[1].as_f64().unwrap_or(0.0),
+    );
+    c.until(
+        &mut r,
+        "a selection in pane 1",
+        "!getSelection().isCollapsed && window.writes.length && !acts.length",
+    );
+    c.eval("window.writes = []").map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    // Timers of one delay run in order, so this one runs after the click's `mouseup` copy.
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the path copied, and Copied ✓",
+        &format!("window.settled && getSelection().isCollapsed && {TIP} === 'Copied ✓'"),
+    );
+    assert_eq!(
+        c.eval("JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])"),
+        Ok(json!(true)),
+        "{:?}",
+        c.eval("window.writes")
+    );
+    c.until(
+        &mut r,
+        "the path in the tooltip again",
+        &format!("{TIP} === {PATH_TIP}"),
+    );
+    // A drag from the rows that ends on the name is a selection, and copies the selection. The
+    // pointer goes through line 1, as the user's does: a selection can't end in the header.
+    let rows = c
+        .eval(
+            "[3, 1].flatMap(n => (b => [b.x + b.width / 2, b.y + b.height / 2]) \
+               (document.querySelector(`#p1 .rows > [data-line=\"${n}\"]`).getBoundingClientRect()))",
+        )
+        .map_err(anyhow::Error::msg)?;
+    let at = |i: usize| rows[i].as_f64().unwrap_or(0.0);
+    c.eval("window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.drag_hold((at(0), at(1)), (at(2), at(3)));
+    c.hold_to((x, y));
+    c.release((x, y));
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the drag's selection copied",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(&format!(
+            "[window.writes.length === 1 && window.writes[0].includes('line 2'), \
+              {TIP} !== 'Copied ✓']"
+        )),
+        Ok(json!([true, true])),
+        "{:?}",
+        c.eval("window.writes")
+    );
+    // With the shell in the drawer, a click on the name copies the path, and the shell keeps the
+    // focus, so the user can paste the path into the chat.
+    c.eval("getSelection().removeAllRanges(); window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the shell in the open drawer",
+        "layout.focus === 0 && layout.drawer_open && !acts.length",
+    );
+    c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the click settled",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(
+            "[layout.focus, layout.drawer_open, !!document.activeElement.closest('#p0 .term'), \
+              JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])]"
+        ),
+        Ok(json!([0, true, true, true]))
+    );
+    // A click on the name during a comment copies the path, and the comment box keeps the focus,
+    // its text and its caret.
+    c.focus(&mut r, 1);
+    point_at_line(&mut r, &c, 2);
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea')",
+    );
+    c.type_text("abcdef");
+    c.eval("document.activeElement.setSelectionRange(3, 3); window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the path copied during the comment",
+        "window.settled && !acts.length && window.writes.length",
+    );
+    c.type_text("X");
+    assert_eq!(
+        c.eval(
+            "[JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path]), \
+              document.activeElement?.matches('.draft textarea') && document.activeElement.value]"
+        ),
+        Ok(json!([true, "abcXdef"])),
+        "{:?}",
+        c.eval("window.writes")
+    );
+    // In a narrow header, the copy's tooltip changes no width: the fit, the id and the name stay.
+    c.resize(420, 800);
+    let at = c.until(
+        &mut r,
+        "pane 1's narrow header, with the path in the tooltip",
+        &format!(
+            "{AT_COLS} && {TIP} === {PATH_TIP} && (() => {{ \
+               const el = document.getElementById('p1'), n = el.querySelector('.head .name'), b = n.getBoundingClientRect(); \
+               return +el.dataset.fit >= 2 && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+                 && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
+        ),
+    );
+    // A chip would fold into the dot, which can push the header to a narrower fit (#451).
+    let head = "(el => [el.dataset.fit, el.querySelector('.head .pid').checkVisibility(), \
+                 el.querySelector('.head .cdot').checkVisibility(), \
+                 el.querySelector('.head .name').getBoundingClientRect().x])(document.getElementById('p1'))";
+    let at = (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    // The pointer stays on the name, so its tooltip shows: a fit then would measure the tooltip.
+    c.hover(at.0, at.1);
+    let before = c.eval(head).map_err(anyhow::Error::msg)?;
+    c.click(at.0, at.1);
+    c.until(
+        &mut r,
+        "Copied ✓ in the narrow header's tooltip",
+        &format!("{TIP} === 'Copied ✓' && !acts.length"),
+    );
+    assert_eq!(c.eval(head), Ok(before.clone()));
+    c.until(
+        &mut r,
+        "the path in the narrow header's tooltip again",
+        &format!("{TIP} === {PATH_TIP}"),
+    );
+    // The header's `MutationObserver` fits in a microtask after the tooltip's change.
+    c.eval("new Promise(r => setTimeout(r))")
+        .map_err(anyhow::Error::msg)?;
+    assert_eq!(c.eval(head), Ok(before));
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #443: a click on an editor pane's name clears the editor's selection, so the window's `mouseup`
+/// copy of a terminal's selection can't write over the path. The click leaves the focus on pane 1,
+/// where the pane's own `mousedown` would focus an editor pane.
+#[test]
+fn a_click_on_an_editor_panes_name_copies_only_its_path() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let (c, _cols, _dirs) = editor_beside(&mut r, &path)?;
+    let at = c.until(
+        &mut r,
+        "pane 2's name, with the editor's text selected",
+        "!acts.length && (() => { terms.get(2).selectAll(); \
+           const n = document.querySelector('#p2 .head .name'), b = n.getBoundingClientRect(); \
+           return n.dataset.act === 'copy_path' && terms.get(2).hasSelection() \
+             && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+             && [b.x + b.width / 2, b.y + b.height / 2]; })()",
+    );
+    c.eval("window.writes = []; navigator.clipboard.writeText = t => { window.writes.push(t); return Promise.resolve(); }")
+        .map_err(anyhow::Error::msg)?;
+    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    // Timers of one delay run in order, so this one runs after the click's `mouseup` copy.
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the click settled",
+        "window.settled && !acts.length",
+    );
+    assert_eq!(
+        c.eval(
+            "[JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 2).path]), \
+              terms.get(2).hasSelection(), layout.focus]"
+        ),
+        Ok(json!([true, false, 1])),
+        "{:?}",
+        c.eval("window.writes")
+    );
+    // The pane closes before the tooltip's 2 s end.
+    r.drive(&["close", "2"]);
+    c.until(
+        &mut r,
+        "pane 2 closed",
+        "!layout.panes.some(p => p.id === 2) && !acts.length",
+    );
+    c.eval("new Promise(r => setTimeout(r, 2100))")
+        .map_err(anyhow::Error::msg)?;
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 #[test]
 fn ctrl_p_opens_the_pane_selector() -> Result<()> {
     let Some((path, _one)) = chrome() else {

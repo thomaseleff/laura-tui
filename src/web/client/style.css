@@ -292,6 +292,7 @@ button.frow:hover { background: var(--acc-soft); }
 .pane:not(.unseen) .dot { display: none; }
 .name { font-weight: 500; display: flex; align-items: center; gap: 6px; min-width: 48px; flex-shrink: 0.1; }
 .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.head .name[data-act] { cursor: pointer; }
 .chips { display: flex; align-items: center; gap: 8px; }
 /* A narrow header's chips, folded into one dot. */
 .cdot { display: none; width: 8px; height: 8px; border-radius: 50%; background: var(--warn); flex: none; }
