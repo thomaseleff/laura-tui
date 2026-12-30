@@ -4,7 +4,7 @@
 //! without hidden ones, each under its own path below the folder. The walk, the folder browser and
 //! the file route skip a hidden name; git's list keeps a tracked one, such as `.gitignore`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
@@ -23,8 +23,8 @@ pub(crate) fn hidden(name: &str) -> bool {
     name.starts_with('.')
 }
 
-/// The folder's files, from `root`, with `/` between names. The walk, and the check of git's files
-/// on disk, end early once `stop` is set.
+/// The folder's files, from `root`, with `/` between names. The walk, the check of git's files on
+/// disk and the read of git's ignored list end early once `stop` is set.
 pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
     let Some(mut git) = gitdiff::ls_files(root).filter(|f| !f.is_empty()) else {
         // git lists nothing in a folder that a repository ignores: walk it.
@@ -49,8 +49,8 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 /// The files that git ignores below `starts`, from [`gitdiff::ls_ignored`]: a start at or below a
 /// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
 /// the path. The walk never enters a folder that git lists files from, so no file is in both lists.
-/// Each entry goes through [`real`], so git, the starts and the walk spell a name as the disk does;
-/// a link keeps its own name. At most `room` files.
+/// An entry near a start goes through [`disk`], so git, the starts and the walk spell a name as the
+/// disk does; a link keeps its own name. At most `room` files.
 fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
     if room == 0 {
         return BTreeSet::new();
@@ -60,9 +60,21 @@ fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BT
         return BTreeSet::new();
     }
     let mut walks = Vec::new();
-    for entry in gitdiff::ls_ignored(root).unwrap_or_default() {
+    // An entry's real path is its folder's real path and a name, so an entry whose folder is
+    // neither at or below a start nor above one cannot reach a start, and only its folder resolves.
+    let mut folders: HashMap<&str, bool> = HashMap::new();
+    let entries = gitdiff::ls_ignored(root).unwrap_or_default();
+    for entry in entries.iter().take_while(|_| !stop.load(Relaxed)) {
         let path = entry.trim_end_matches('/');
         if path.split('/').any(hidden) {
+            continue;
+        }
+        let folder = path.rsplit_once('/').map_or("", |(f, _)| f);
+        let near = *folders.entry(folder).or_insert_with(|| {
+            real(root, folder)
+                .is_some_and(|(f, _)| starts.iter().any(|s| below(&f, &s.0) || below(&s.0, &f)))
+        });
+        if !near {
             continue;
         }
         let Some((path, is_dir)) = disk(root, path) else {
@@ -117,7 +129,7 @@ fn real(root: &Path, start: &str) -> Option<(String, bool)> {
 /// The files below each of `starts` (`(path, is_dir)`; `""` is `root`, which is canonical),
 /// sorted and each once, but no [`hidden`] name: at most `room` of the files that `open_path`
 /// opens. Does not enter a link below a start, which could loop, and keeps a link only to a file.
-/// Ends at the next folder once `stop` is set.
+/// Ends once `stop` is set.
 fn walk(
     root: &Path,
     starts: &[(String, bool)],
@@ -131,14 +143,14 @@ fn walk(
     while files.len() < room
         && let Some((path, is_dir)) = stack.pop()
     {
+        if stop.load(Relaxed) {
+            break;
+        }
         if !is_dir {
             if root.join(&path).is_file() {
                 files.insert(path);
             }
             continue;
-        }
-        if stop.load(Relaxed) {
-            break;
         }
         let Ok(read) = std::fs::read_dir(root.join(&path)) else {
             continue;
