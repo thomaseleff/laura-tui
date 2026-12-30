@@ -50,9 +50,9 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 /// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
 /// the path. The walk never enters a folder that git lists files from, so no file is in both lists.
 /// An entry near a start goes through [`disk`], so git, the starts and the walk spell a name as the
-/// disk does; a link keeps its own name. At most `room` files.
+/// disk does; a link keeps its own name. At most `room` files, and none once `stop` is set.
 fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
-    if room == 0 {
+    if room == 0 || stop.load(Relaxed) {
         return BTreeSet::new();
     }
     let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
