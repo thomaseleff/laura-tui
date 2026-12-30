@@ -1662,14 +1662,43 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         Ok(json!(true))
     );
     assert_eq!(c.errors(), json!([]));
-    c.eval("navigator.clipboard.writeText = t => { window.copied = t; return Promise.resolve(); }")
+    // A selection that the click keeps: the window's `mouseup` copy must not write over the path.
+    let line = c
+        .eval(
+            "navigator.clipboard.writeText = t => { window.writes.push(t); return Promise.resolve(); }; \
+             window.writes = []; \
+             (row => { const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT); let t; \
+               while (w.nextNode()) t = w.currentNode; \
+               const g = document.createRange(); g.selectNodeContents(t); const r = g.getClientRects()[0]; \
+               return [r.right - 3, r.top + r.height / 2]; }) \
+             (document.querySelector('#p1 .rows > [data-row]'))",
+        )
         .map_err(anyhow::Error::msg)?;
+    c.triple_click(
+        line[0].as_f64().unwrap_or(0.0),
+        line[1].as_f64().unwrap_or(0.0),
+    );
+    c.until(
+        &mut r,
+        "a selection in pane 1",
+        "!getSelection().isCollapsed && window.writes.length && !acts.length",
+    );
+    c.eval("window.writes = []").map_err(anyhow::Error::msg)?;
     c.click(x, y);
+    // Timers of one delay run in order, so this one runs after the click's `mouseup` copy.
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
     c.until(
         &mut r,
         "the path copied, and Copied ✓",
-        "window.copied === layout.panes.find(p => p.id === 1).path \
+        "window.settled && !getSelection().isCollapsed \
          && !document.querySelector('#p1 .head .copied').hidden",
+    );
+    assert_eq!(
+        c.eval("JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])"),
+        Ok(json!(true)),
+        "{:?}",
+        c.eval("window.writes")
     );
     c.until(
         &mut r,

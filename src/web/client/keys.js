@@ -268,7 +268,8 @@ addEventListener("paste", e => {
 // line above a `data-sp` block. A selection in a thread or popover copies as shown.
 addEventListener("mouseup", e => {
   const el = e.target.closest?.(".pane");
-  if (!el) return;
+  // A click on a pane's name copies its path (`head.js` → `copyPath`); the selection would write over it.
+  if (!el || e.target.closest("[data-act=copy_path]")) return;
   const id = +el.id.slice(1);
   setTimeout(() => {
     const t = terms.get(id);
