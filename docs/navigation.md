@@ -291,7 +291,7 @@ To delete your comment, press `c` on its line, clear the text, and press `Enter`
 
 The pane header shows the pane's id, the file's name and, when the file has changes, the lines added and removed, such as `+3 −1`. A dot before the name is the unseen marker: the pane changed while you worked in another pane. Hover over the name to see the file's path.
 
-Click the name to copy the file's path, from the folder in which Laura started, or the full path for a file outside it. In a browser pane, click the page's title to copy the page's URL. Laura shows **Copied ✓** for 2 seconds.
+Click the name to copy the file's path, from the folder in which Laura started, or the full path for a file outside it. In a browser pane, click the page's title to copy the page's URL. Laura shows **Copied ✓** for 2 seconds. You can also click the name while you write a comment.
 
 | Chip | What it means |
 |---|---|

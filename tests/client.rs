@@ -1622,6 +1622,7 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         return Ok(());
     };
     let mut r = bare()?;
+    r.tab.agent = true;
     let _five = open_five(&mut r)?;
     let dir = tempfile::tempdir()?;
     let b = dir.path().join("b.txt");
@@ -1733,6 +1734,38 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
               document.querySelector('#p1 .head .copied').hidden]"
         ),
         Ok(json!([true, true])),
+        "{:?}",
+        c.eval("window.writes")
+    );
+    // A click on the name during a comment copies the path, and the comment box keeps the focus,
+    // its text and its caret.
+    c.eval("getSelection().removeAllRanges()")
+        .map_err(anyhow::Error::msg)?;
+    point_at_line(&mut r, &c, 2);
+    c.press(C);
+    c.until(
+        &mut r,
+        "the comment's box",
+        "document.activeElement?.matches('.draft textarea')",
+    );
+    c.type_text("abcdef");
+    c.eval("document.activeElement.setSelectionRange(3, 3); window.writes = []; window.settled = false")
+        .map_err(anyhow::Error::msg)?;
+    c.click(x, y);
+    c.eval("setTimeout(() => (window.settled = true))")
+        .map_err(anyhow::Error::msg)?;
+    c.until(
+        &mut r,
+        "the path copied during the comment",
+        "window.settled && !acts.length && window.writes.length",
+    );
+    c.type_text("X");
+    assert_eq!(
+        c.eval(
+            "[JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path]), \
+              document.activeElement?.matches('.draft textarea') && document.activeElement.value]"
+        ),
+        Ok(json!([true, "abcXdef"])),
         "{:?}",
         c.eval("window.writes")
     );

@@ -190,10 +190,12 @@ export function headClick(id, e) {
   const b = e.target.closest("[data-act]");
   if (!b) return;
   e.stopPropagation();
-  // **Retry submit** retries, as the review body's **Retry** does.
-  if (b.dataset.act === "review" && draft()?.kind === "review" && draft().pane === id && ui.box?.failed) return confirmDraft();
-  if (draft()) return followFocus(true);
   const a = b.dataset.act;
+  // The user can copy a path into a comment: the draft keeps the focus.
+  if (a === "copy_path") return copyPath(id), draft() ? followFocus(true) : focusPane(id);
+  // **Retry submit** retries, as the review body's **Retry** does.
+  if (a === "review" && draft()?.kind === "review" && draft().pane === id && ui.box?.failed) return confirmDraft();
+  if (draft()) return followFocus(true);
   if (a === "more") {
     ui.moreOpen = ui.moreOpen === id ? null : id;
     ui.listOpen = null;
@@ -217,7 +219,6 @@ export function headClick(id, e) {
     return;
   }
   if (a !== "close") focusPane(id);
-  if (a === "copy_path") return copyPath(id);
   if (a === "back" || a === "fwd") return act({ act: "browser_history", pane: id, delta: a === "back" ? -1 : 1 });
   if (a === "cm" && pane(id)?.takes_comment) return setCommentMode(ui.commentMode === id ? null : id);
   // Laura's gate says why a pane takes no comment.
