@@ -48,8 +48,9 @@ pub(crate) fn list(root: &Path, stop: &AtomicBool) -> Vec<String> {
 
 /// The files that git ignores below `starts`, from [`gitdiff::ls_ignored`]: a start at or below a
 /// folder that git ignores walks the start, and an ignored path at or below a start walks or adds
-/// the path. The walk never enters a folder that git lists files from, so no file is in both lists,
-/// and the disk spells each path, as git's ignored list does. At most `room` files.
+/// the path. The walk never enters a folder that git lists files from, so no file is in both lists.
+/// Each entry goes through [`real`], so git, the starts and the walk spell a name as the disk does;
+/// a link keeps its own name. At most `room` files.
 fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BTreeSet<String> {
     let starts: Vec<(String, bool)> = starts.iter().filter_map(|s| real(root, s)).collect();
     if starts.is_empty() {
@@ -57,17 +58,17 @@ fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BT
     }
     let mut walks = Vec::new();
     for entry in gitdiff::ls_ignored(root).unwrap_or_default() {
-        let (path, is_dir) = match entry.strip_suffix('/') {
-            Some(p) => (p, true),
-            None => (entry.as_str(), false),
-        };
+        let path = entry.trim_end_matches('/');
         if path.split('/').any(hidden) {
             continue;
         }
+        let Some((path, is_dir)) = disk(root, path) else {
+            continue;
+        };
         for start in &starts {
-            if below(path, &start.0) {
-                walks.push((path.to_string(), is_dir));
-            } else if is_dir && below(&start.0, path) {
+            if below(&path, &start.0) {
+                walks.push((path.clone(), is_dir));
+            } else if is_dir && below(&start.0, &path) {
                 walks.push(start.clone());
             }
         }
@@ -75,6 +76,19 @@ fn ignored(root: &Path, starts: &[String], room: usize, stop: &AtomicBool) -> BT
     walks.sort_unstable();
     walks.dedup();
     walk(root, &walks, room, stop)
+}
+
+/// A git entry in the disk's spelling, and whether it is a folder: git spells a name as its index
+/// and settings do (NFC on macOS, the index's case on Windows). A link keeps its own name and only
+/// its folder resolves, so the link is listed, not followed; git never enters a linked folder.
+fn disk(root: &Path, entry: &str) -> Option<(String, bool)> {
+    if !root.join(entry).is_symlink() {
+        return real(root, entry);
+    }
+    match entry.rsplit_once('/') {
+        Some((folder, name)) => real(root, folder).map(|(f, _)| (format!("{f}/{name}"), false)),
+        None => Some((entry.to_string(), false)),
+    }
 }
 
 /// Whether `path` is `folder` or below it; every path is below `""`.

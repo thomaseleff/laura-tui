@@ -215,26 +215,44 @@ fn a_link_in_a_setting_lists_files_under_their_own_path() -> Result<()> {
     Ok(())
 }
 
-/// On a disk that ignores case or keeps a name's Unicode form, git's lists, the setting and the
-/// disk can spell a file in two ways: a file still shows once, and a listed folder lists its files.
+/// git spells a name as its settings do (NFC on macOS, the index's case for a folder), and the
+/// disk as it stores the name: a file still shows once, and a listed folder lists its files.
 #[cfg(any(target_os = "macos", windows))]
 #[test]
 fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
     let home = tempfile::tempdir()?;
     let dir = tempfile::tempdir()?;
     let repo = dir.path();
-    // On macOS, git keeps the name in NFC, and the disk keeps the NFD that the test writes.
-    let names: &[&str] = if cfg!(target_os = "macos") {
-        &["README.md", "cafe\u{301}.md"]
+    let mac = cfg!(target_os = "macos");
+    // On macOS, git keeps a name in NFC, and the disk keeps the NFD that the test writes. The
+    // `.gitignore` names a folder in NFC.
+    let (ignore, names): (&str, &[&str]) = if mac {
+        (
+            "build/\ntmp/\n*.pdf\nr\u{e9}sum\u{e9}/\n",
+            &["README.md", "cafe\u{301}.md"],
+        )
     } else {
-        &["README.md"]
+        ("build/\ntmp/\n", &["README.md"])
     };
-    self::repo(repo, "build/\ntmp/\n", names)?;
+    self::repo(repo, ignore, names)?;
     std::fs::rename(repo.join("README.md"), repo.join("Readme.md"))?;
-    // A tracked file in `tmp/`, so git lists `tmp/`'s ignored folders one by one.
-    write(&repo.join("tmp/forced/k.md"), "x\n")?;
-    git(repo, &["add", "-f", "tmp/forced/k.md"]);
-    write(&repo.join("tmp/cafe\u{301}/x.md"), "x\n")?;
+    // A tracked file in `tmp/`, so git lists `tmp/`'s ignored entries one by one. Then its folder
+    // changes case on disk only.
+    write(&repo.join("tmp/Forced/k.md"), "x\n")?;
+    git(repo, &["add", "-f", "tmp/Forced/k.md"]);
+    std::fs::rename(repo.join("tmp/Forced"), repo.join("tmp/forced"))?;
+    write(&repo.join("tmp/forced/n.md"), "x\n")?;
+    if mac {
+        write(&repo.join("tmp/cafe\u{301}/t.md"), "x\n")?;
+        write(&repo.join("cafe\u{301}.pdf"), "x\n")?;
+        git(
+            repo,
+            &["add", "-f", "tmp/cafe\u{301}/t.md", "cafe\u{301}.pdf"],
+        );
+        write(&repo.join("tmp/cafe\u{301}/x.md"), "x\n")?;
+        write(&repo.join("re\u{301}sume\u{301}/r.md"), "x\n")?;
+    }
+    let ends = |f: &[String], end: &str| f.iter().filter(|p| p.ends_with(end)).count();
     include(home.path(), json!(["."]))?;
     let (_child, mut ws) = laura_web_at(repo, home.path())?;
     let f = files(&mut ws);
@@ -243,17 +261,24 @@ fn a_file_shows_once_under_the_disks_spelling() -> Result<()> {
         .filter(|p| p.eq_ignore_ascii_case("readme.md"))
         .count();
     assert_eq!(readme, 1, "{f:?}");
-    if cfg!(target_os = "macos") {
+    if mac {
         let cafe = f
             .iter()
             .filter(|p| ["caf\u{e9}.md", "cafe\u{301}.md"].contains(&p.as_str()));
         assert_eq!(cafe.count(), 1, "{f:?}");
+        assert_eq!(ends(&f, "/r.md"), 1, "{f:?}");
+        assert_eq!(ends(&f, ".pdf"), 1, "{f:?}");
+    }
+    include(home.path(), json!(["tmp/forced"]))?;
+    let f = files(&mut ws);
+    assert_eq!((ends(&f, "/n.md"), ends(&f, "/k.md")), (1, 1), "{f:?}");
+    if mac {
         // The setting names the folder in NFC, then in the NFD that the disk keeps.
         for folder in ["tmp/caf\u{e9}", "tmp/cafe\u{301}"] {
             include(home.path(), json!([folder]))?;
             let f = files(&mut ws);
-            let x = f.iter().filter(|p| p.ends_with("/x.md")).count();
-            assert_eq!(x, 1, "{folder}: {f:?}");
+            let tx = (ends(&f, "/t.md"), ends(&f, "/x.md"));
+            assert_eq!(tx, (1, 1), "{folder}: {f:?}");
         }
     }
     Ok(())

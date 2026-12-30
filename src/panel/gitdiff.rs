@@ -234,20 +234,12 @@ pub(crate) fn ls_files(root: &Path) -> Option<Vec<String>> {
 }
 
 /// The paths below `root` that git ignores, a folder that git ignores whole once, with a `/` at
-/// its end. git lists none of the files that [`ls_files`] lists. Each path is in the disk's
-/// spelling, as `files::real` and `read_dir` give it: macOS's git would write a name in NFC.
+/// its end. git lists none of the files that [`ls_files`] lists, and spells a name as its settings
+/// do (NFC on macOS).
 pub(crate) fn ls_ignored(root: &Path) -> Option<Vec<String>> {
     let out = git(
         root,
-        &[
-            "-c",
-            "core.precomposeunicode=false",
-            "ls-files",
-            "-oi",
-            "--exclude-standard",
-            "--directory",
-            "-z",
-        ],
+        &["ls-files", "-oi", "--exclude-standard", "--directory", "-z"],
     )?;
     Some(nul_split(&out).map(String::from).collect())
 }
