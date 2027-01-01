@@ -873,8 +873,8 @@ impl Tab {
             .map(panel::say_quote)
             .filter(|q| !q.is_empty());
         let block = match quote {
-            Some(q) => format!("[laura reply · re: \"{q}\"]\n{text}"),
-            None => format!("[laura reply]\n{text}"),
+            Some(q) => format!("{} · re: \"{q}\"]\n{text}", panel::REPLY_HEAD),
+            None => format!("{}]\n{text}", panel::REPLY_HEAD),
         };
         let res = paste_into_shell(&self.pty, &block);
         self.log_event(Event::Reply {

@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
 use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::PaneId;
 
@@ -167,12 +168,7 @@ impl Event {
 /// A prompt that Laura journals as its own event, or none: an inline review's or a reply's block,
 /// which Laura wrote into the chat, or Claude Code's notice that a background task ended.
 pub(crate) fn own_record(prompt: &str) -> bool {
-    const OWN: [&str; 4] = [
-        "[laura review ·",
-        "[laura reply ·",
-        "[laura reply]",
-        "<task-notification>",
-    ];
+    const OWN: [&str; 3] = [REVIEW_HEAD, REPLY_HEAD, "<task-notification>"];
     let prompt = prompt.trim_start();
     OWN.iter().any(|o| prompt.starts_with(o))
 }

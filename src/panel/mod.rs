@@ -819,7 +819,7 @@ impl Panel {
     /// The review block over `threads`: each thread under a 1-based source header (`L<n>` or
     /// `L<a>-<b>` for a block), author-labeled; `overall` omitted when empty (#45).
     fn assemble(&self, pane: PaneId, overall: &str, mut threads: Vec<&Thread>) -> String {
-        let mut out = format!("[laura review · pane #{pane} · {}]\n", self.path);
+        let mut out = format!("{REVIEW_HEAD}pane #{pane} · {}]\n", self.path);
         // A frozen snapshot's line numbers are against the reviewed content, not disk — warn the agent.
         if self.source_changed {
             out.push_str(
@@ -1439,6 +1439,11 @@ pub(crate) fn quote(text: &str) -> String {
         .unwrap_or_else(|| head.chars().take(MAX).collect());
     format!("{cut}…")
 }
+
+/// The start of an inline review's block, which `journal::own_record` reads back.
+pub(crate) const REVIEW_HEAD: &str = "[laura review · ";
+/// The start of a reply's block, with or without its quote, which `journal::own_record` reads back.
+pub(crate) const REPLY_HEAD: &str = "[laura reply";
 
 /// A say's quote: its markdown as plain text, through the quote rule, as a reply's block names it.
 pub(crate) fn say_quote(md: &str) -> String {
