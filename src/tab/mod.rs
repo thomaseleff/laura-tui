@@ -642,9 +642,11 @@ impl Tab {
         if let Some(j) = &self.journal {
             j.log(&event);
         }
-        let panels = &self.panels;
-        self.history
-            .push(&event, |pane| panels.get(&pane).map(|p| p.path.clone()));
+        let path = event
+            .pane()
+            .and_then(|pane| self.panels.get(&pane))
+            .map(|p| p.path.clone());
+        self.history.push(&event, path);
     }
 
     /// The agent's latest `say` in this session, with a count that names it over the tab's life.

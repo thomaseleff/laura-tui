@@ -140,6 +140,20 @@ pub(crate) enum Event {
     },
 }
 
+impl Event {
+    /// The pane that a command's event names.
+    pub(crate) fn pane(&self) -> Option<PaneId> {
+        match self {
+            Event::Close { pane, .. } => *pane,
+            Event::Focus { pane }
+            | Event::Highlight { pane, .. }
+            | Event::Diff { pane, .. }
+            | Event::Comment { pane, .. } => Some(*pane),
+            _ => None,
+        }
+    }
+}
+
 fn is_false(b: &bool) -> bool {
     !b
 }
