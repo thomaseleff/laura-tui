@@ -368,19 +368,18 @@ const day = at => new Date(at).toLocaleString([], { month: "short", day: "numeri
 const hm = at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 function paintSessions() {
-  const folders = [...new Set(slist.map(s => s.root).filter(Boolean))];
-  if (!folders.includes(sfolder)) sfolder = null;
+  // Newest folder first, as `slist` comes; a session with no folder shows only in All folders.
+  const folders = [...Map.groupBy(slist.filter(s => s.root), s => s.root)];
+  if (!folders.some(([f]) => f === sfolder)) sfolder = null;
   const rows = slist.filter(s => sfolder === null || s.root === sfolder);
   if (!rows.some(s => s.id === scur)) scur = rows[0]?.id ?? null;
   const q = $("sq").value.trim();
   $("scount").textContent = q ? `${rows.length} found` : String(rows.length);
-  $("sfolders").replaceChildren(...[null, ...folders].map(f => {
-    const b = el("button", f === sfolder ? "fc on" : "fc", f === null ? "All folders" : f.split(/[\\/]/).filter(Boolean).at(-1) ?? f);
-    b.title = f ?? "All folders";
-    b.setAttribute("aria-pressed", String(f === sfolder));
-    b.onclick = () => ((sfolder = f), paintSessions());
-    return b;
-  }));
+  $("sfolder").replaceChildren(
+    new Option(`All folders (${slist.length})`, ""),
+    ...folders.map(([f, ss]) => new Option(`${f} (${ss.length})`, f)),
+  );
+  $("sfolder").value = sfolder ?? "";
   const groups = [...Map.groupBy(rows, s => s.root ?? "")].map(([root, ss]) => {
     const g = el("div", "ng"), ul = el("ul", "nl");
     ul.append(...ss.map(s => {
@@ -470,6 +469,7 @@ function card(r) {
 }
 
 $("sq").oninput = searchSessions;
+$("sfolder").onchange = e => ((sfolder = e.target.value || null), paintSessions());
 // The Laura server serves no files: a link opens a web page in a new tab, and another link does nothing.
 $("sessions").onclick = e => {
   const a = e.target.closest("a");

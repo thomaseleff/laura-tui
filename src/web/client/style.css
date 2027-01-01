@@ -1133,9 +1133,11 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
   background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
 }
 .sv .sq input:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-.sf { display: flex; gap: 4px; flex-wrap: wrap; margin: 0 0 10px; }
-.fc { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12px var(--sans); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--mute); background: var(--pane); cursor: pointer; }
-.fc.on { background: var(--acc-soft); border-color: var(--acc-line); color: var(--acc); }
+#sfolder {
+  width: 100%; box-sizing: border-box; margin: 0 0 10px; font: 13px var(--sans); padding: 6px 8px; color: var(--fg);
+  background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
+}
+#sfolder:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
 .sr {
   width: 100%; display: block; padding: 6px 8px 6px 16px; border: 0; border-radius: 8px; background: none;
   color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;

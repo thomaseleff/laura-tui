@@ -219,11 +219,11 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
 | **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, the magnifying glass for **Sessions**, **+** and the pin. | icon bar, sidebar |
-| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with the search field and the folder filters. | nav panel, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with the search field and the folder filter. | nav panel, sidebar |
 | **Sessions** | The view of the Laura server's page that the magnifying glass on the rail shows: the sessions that the journals hold, in every folder, and one session's records. | history, archive, log |
 | **record** | One card of a session on **Sessions**: a `laura` command, a say, a prompt, a response, a reply or a submitted inline review, from the journal. | entry, item, event (in prose) |
 | **avatar** | The round mark on **Sessions** at the start of each run of records by one actor: **Y** for the user, the agent's first letter for the agent. | pin, icon, badge |
-| **folder filter** | A button under the search field of **Sessions** that keeps only the sessions of one folder, or **All folders**. | chip, pill, tag |
+| **folder filter** | The list under the search field of **Sessions**, which keeps only the sessions of one folder, or **All folders**. | chip, pill, tag |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |

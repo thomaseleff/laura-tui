@@ -1214,11 +1214,24 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
             && document.querySelectorAll('#sessions .srec').length === 3; })()";
     c.wait("the newest session", shown, || {});
 
-    click_on(&c, "#sfolders .fc[title='~/alpha']")?;
+    let options = "[...document.querySelectorAll('#sfolder option')].map(o => o.textContent).join()";
+    assert_eq!(
+        c.eval(options),
+        Ok(json!("All folders (2),~/beta (1),~/alpha (1)"))
+    );
+    // The browser draws a select's open list outside the page, where a click of CDP's can't reach,
+    // so the test picks the folder as that list does.
+    let choose = |folder: &str| {
+        c.eval(&format!(
+            "(s => {{ s.value = {folder:?}; s.dispatchEvent(new Event('change')); }})(document.getElementById('sfolder'))"
+        ))
+        .map_err(anyhow::Error::msg)
+    };
+    choose("~/alpha")?;
     let alpha = "[...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key).join() === 'old' \
         && document.querySelector('#sessions h1')?.textContent === 'Old task'";
     c.wait("the folder's session", alpha, || {});
-    click_on(&c, "#sfolders .fc")?;
+    choose("")?;
 
     click_on(&c, "#sq")?;
     c.type_text("zebra");
