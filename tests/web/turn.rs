@@ -515,6 +515,24 @@ fn the_tool_at_work_names_itself() -> Result<()> {
     layout_when(&mut rig, &mut ws, "the MCP tool", |l| {
         l["tool"] == "click 1_2"
     });
+    // A file's tool names the file, not its absolute path, which the shell button cuts.
+    for (call, label) in [
+        (
+            json!({"tool_name": "Read", "tool_input": {"file_path": "/home/u/laura/src/tab/mod.rs"}}),
+            "Read mod.rs",
+        ),
+        (
+            json!({"tool_name": "NotebookEdit", "tool_input": {"cell_id": "c1", "notebook_path": "/x/a.ipynb"}}),
+            "NotebookEdit a.ipynb",
+        ),
+        (
+            json!({"tool_name": "Skill", "tool_input": {"args": "453", "skill": "ld-trail"}}),
+            "Skill ld-trail",
+        ),
+    ] {
+        hook_on(&mut rig, "PreToolUse", &name, call);
+        layout_when(&mut rig, &mut ws, label, |l| l["tool"] == label);
+    }
     let long = format!("echo {}", "x".repeat(100));
     hook_on(&mut rig, "PreToolUse", &name, bash(&long));
     let l = layout_when(&mut rig, &mut ws, "the long tool", |l| {

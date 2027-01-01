@@ -521,7 +521,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
 <dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
 <dt><code>text</code> · string | null · <em>default: <code>null</code></em></dt>
-<dd>For <code>UserPromptSubmit</code>, the user's prompt (the hook's <code>prompt</code>). For <code>Stop</code>, the agent's response (its <code>last_assistant_message</code>). For <code>PreToolUse</code>, a label of the tool call: the tool's name without an MCP server's <code>mcp__&lt;server&gt;__</code> prefix, and the first line of its command, file, URL, query, pattern or description, at most 80 characters. <code>laura hook</code> sends <code>null</code> for another hook.</dd>
+<dd>For <code>UserPromptSubmit</code>, the user's prompt (the hook's <code>prompt</code>). For <code>Stop</code>, the agent's response (its <code>last_assistant_message</code>). For <code>PreToolUse</code>, a label of the tool call: the tool's name without an MCP server's <code>mcp__&lt;server&gt;__</code> prefix, and the first line of its command, the name of its file, its URL, query, pattern, skill or description, at most 80 characters. <code>laura hook</code> sends <code>null</code> for another hook.</dd>
 </dl>
 
 </td>
