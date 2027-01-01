@@ -558,6 +558,10 @@ fn hook_message() -> Result<Message> {
     let text = match hook.hook_event_name.as_str() {
         "UserPromptSubmit" => hook.prompt,
         "Stop" => hook.last_assistant_message,
+        "PreToolUse" => hook
+            .tool_name
+            .as_deref()
+            .map(|n| tool_label(n, hook.tool_input.as_ref())),
         _ => None,
     };
     let call = (hook.tool_name.is_some() || hook.mcp_server_name.is_some()).then(|| {
@@ -576,6 +580,39 @@ fn hook_message() -> Result<Message> {
         call,
         text,
     })
+}
+
+/// The shell button's label of a tool call: the tool's `name` without an MCP server's
+/// `mcp__<server>__` prefix, then the first line of the first of its `input`'s `command`,
+/// `file_path`, `url`, `query`, `pattern` and `description`, else of its first string. Cut at 80
+/// characters, so a large input stays off the socket.
+fn tool_label(name: &str, input: Option<&serde_json::Value>) -> String {
+    const MAX: usize = 80;
+    let name = name
+        .strip_prefix("mcp__")
+        .and_then(|n| n.split_once("__"))
+        .map_or(name, |(_, tool)| tool);
+    let input = input.and_then(serde_json::Value::as_object);
+    let arg = input
+        .and_then(|i| {
+            [
+                "command",
+                "file_path",
+                "url",
+                "query",
+                "pattern",
+                "description",
+            ]
+            .iter()
+            .find_map(|k| i.get(*k)?.as_str())
+            .or_else(|| i.values().find_map(serde_json::Value::as_str))
+        })
+        .and_then(|a| a.lines().map(str::trim).find(|l| !l.is_empty()));
+    let label = arg.map_or_else(|| name.to_string(), |a| format!("{name} {a}"));
+    if label.chars().count() <= MAX {
+        return label;
+    }
+    label.chars().take(MAX - 1).chain(['…']).collect()
 }
 
 /// Send one request to the current workspace's socket ($LAURA_TAB) and print its response. Never touches ratatui.

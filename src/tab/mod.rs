@@ -744,7 +744,7 @@ impl Tab {
         } else {
             Chat::Live
         };
-        self.turn.hook(event, call);
+        self.turn.hook(event, call, text.as_deref());
         match (event, text) {
             ("UserPromptSubmit", Some(t)) => self.prompt(t),
             ("Stop", Some(t)) if !t.trim().is_empty() => {
@@ -762,8 +762,8 @@ impl Tab {
     }
 
     /// The agent's turn (`turn.rs`), for the web app's shell button.
-    pub(crate) fn turn(&self) -> turn::Turn {
-        self.turn
+    pub(crate) fn turn(&self) -> &turn::Turn {
+        &self.turn
     }
 
     /// A send may keep the focus on the panes only while a hook tells the turn: without hooks,
@@ -1180,7 +1180,7 @@ impl Tab {
 
     /// Whether the agent waits, works or idles (`status.rs`), for each list of workspaces.
     pub fn status(&self) -> Status {
-        Status::new(self.wait.waiting(), self.turn)
+        Status::new(self.wait.waiting(), &self.turn)
     }
 
     /// The bell count that names the current wait, for the web app's `seen`.

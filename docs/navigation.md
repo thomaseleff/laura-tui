@@ -69,14 +69,15 @@ The shell button in the middle of the bottom line shows the shell's name. While 
 In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
 
 - While the agent works, the dot pulses. While the drawer is closed, or the shell is a pane and another pane has the focus, the shell button reads `<agent> Working…`, also beside a say. Laura darkens the letters of `Working…` one after another, with a short pause after each wave. With reduced motion set in your system, the letters stay still.
-- While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber.
+- While the agent runs a tool, the shell button reads the tool in place of `Working…`, such as `<agent> Bash cargo nextest run`. Laura cuts a long tool with `…`.
+- While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber. After a turn that ended with no response, because you pressed `Esc` or an API error ended it, the shell button also reads `<agent> Waiting for you`, until your next prompt.
 - While a permission prompt or a question waits and the shell button shows a say, the say stays, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell. An `Enter` that answers the prompt keeps the say.
 - While the agent waits at its prompt, the dot rests.
 - After you answer a prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints.
 
 Without the hooks, the dot pulses while the shell prints, and the shell button never reads `Working…`.
 
-While the shell button shows a say and the shell waits for you, the top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber. The shell waits when a permission prompt or a question waits, as the hooks tell Laura. When the hooks don't tell Laura the agent's turn, for example without the hooks, the shell waits when it rings the bell or sends a notification. With the hooks, a bell at the end of the agent's turn doesn't change the say's card.
+While the shell button shows a say and the shell waits for you, the top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber. The shell waits when a permission prompt or a question waits, or after a turn that ended with no response, as the hooks tell Laura. When the hooks don't tell Laura the agent's turn, for example without the hooks, the shell waits when it rings the bell or sends a notification. With the hooks, a bell at the end of the agent's turn doesn't change the say's card.
 
 A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
 

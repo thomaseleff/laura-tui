@@ -3596,8 +3596,9 @@ fn a_reply_as_the_say_folds_leaves_the_field_one_line_tall() -> Result<()> {
 }
 
 /// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
-/// works, until the user's `Esc` in the shell; and, while a permission prompt waits, the say's card
-/// reads `Waiting for you` and hides its Reply field, so the user answers in the shell.
+/// works, the tool's label in its place while a tool runs, and `Waiting for you` after the user's
+/// `Esc` in the shell; and, while a permission prompt waits, the say's card reads `Waiting for you`
+/// and hides its Reply field, so the user answers in the shell.
 #[test]
 fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -3608,10 +3609,12 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    let hook = |r: &mut Rig, event: &str| {
-        let json = json!({"hook_event_name": event, "session_id": session});
-        assert!(r.hook(&json.to_string()).status.success());
+    let hook_with = |r: &mut Rig, event: &str, mut fields: Value| {
+        fields["hook_event_name"] = json!(event);
+        fields["session_id"] = json!(session);
+        assert!(r.hook(&fields.to_string()).status.success());
     };
+    let hook = |r: &mut Rig, event: &str| hook_with(r, event, json!({}));
     const WORKING: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
          && document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')";
 
@@ -3633,17 +3636,32 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
         ),
     );
 
-    // `Esc` in the shell ends the turn: no hook comes after it.
+    // A tool's label takes the place of `Working…`.
+    let bash = json!({"tool_name": "Bash", "tool_input": {"command": "cargo nextest run"}});
+    hook_with(&mut r, "PreToolUse", bash);
+    c.until(
+        &mut r,
+        "the tool's label",
+        "layout.tool === 'Bash cargo nextest run' \
+         && !document.querySelector('#sbtn .wk').checkVisibility() \
+         && document.querySelector('#sbtn .tl').textContent === 'Bash cargo nextest run' \
+         && document.querySelector('#sbtn .tl').checkVisibility() \
+         && document.getElementById('sbtn').getAttribute('aria-label').includes('Bash cargo nextest run · Still on it')",
+    );
+
+    // `Esc` in the shell ends the turn with no response: no hook comes after it.
     c.focus(&mut r, 0);
     c.press(ESCAPE);
-    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
+    c.until(&mut r, "the turn's end", "layout.turn === 'ended'");
     c.focus(&mut r, 1);
     c.until(
         &mut r,
-        "the shell button without Working…",
+        "the shell button's Waiting for you, without Working…",
         &format!(
             "layout.focus === 1 && !layout.drawer_open && !acts.length \
-             && document.getElementById('sbtn').checkVisibility() && !({WORKING})"
+             && document.getElementById('sbtn').checkVisibility() && !({WORKING}) \
+             && !document.querySelector('#sbtn .tl').checkVisibility() \
+             && document.getElementById('sbtn').innerText.includes('Waiting for you')"
         ),
     );
 

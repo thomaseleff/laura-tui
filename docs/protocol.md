@@ -521,7 +521,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
 <dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
 <dt><code>text</code> · string | null · <em>default: <code>null</code></em></dt>
-<dd>For <code>UserPromptSubmit</code>, the user's prompt (the hook's <code>prompt</code>). For <code>Stop</code>, the agent's response (its <code>last_assistant_message</code>). <code>laura hook</code> sends <code>null</code> for another hook.</dd>
+<dd>For <code>UserPromptSubmit</code>, the user's prompt (the hook's <code>prompt</code>). For <code>Stop</code>, the agent's response (its <code>last_assistant_message</code>). For <code>PreToolUse</code>, a label of the tool call: the tool's name without an MCP server's <code>mcp__&lt;server&gt;__</code> prefix, and the first line of its command, file, URL, query, pattern or description, at most 80 characters. <code>laura hook</code> sends <code>null</code> for another hook.</dd>
 </dl>
 
 </td>
@@ -562,17 +562,19 @@ Laura journals no other event for a `hook`.
 |---|---|
 | `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
 | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure`, `ElicitationResult` | works |
+| `PreToolUse` | works, with the tool's label (`text`) on the shell button until the next `PreToolUse` or the turn's end |
 | `Stop` | waits at its prompt |
+| `Interrupt`, `StopFailure` | ended with no response: the user interrupted the turn, or an API error ended it. The workspace [waits](workspace.md#know-when-the-agent-waits) for the user's next prompt. |
 | `SessionEnd` | Laura can't tell: the agent CLI ended |
 | `SessionStart` with `source` `clear` | Laura can't tell until the next hook: Laura starts the new chat's session |
 
-While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
+While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time, and its `PreToolUse` keeps the prompt. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
 
 Laura can't see the prompt: `Enter` between the questions of a menu, or a digit in a prompt's text field, makes the turn unknown while the prompt still shows.
 
 Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
 
-- `Esc` ends the turn.
+- `Esc` ends the turn with no response, as `Interrupt` does. Claude Code sends `Interrupt` from v2.1.335.
 - `Enter`, a digit or `Ctrl+C` at a prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
 
 A `ready` with a new `session` also makes the turn unknown until the next hook.
