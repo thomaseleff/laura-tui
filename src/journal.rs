@@ -10,9 +10,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::browser;
 use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
 use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
-use crate::protocol::PaneId;
+use crate::protocol::{PTY_PANE, PaneId};
 
 /// Where every session's journal lives.
 pub fn sessions_dir() -> PathBuf {
@@ -164,6 +165,43 @@ impl Event {
             _ => None,
         }
     }
+
+    /// The command's name, as the agent types it.
+    pub(crate) fn verb(&self) -> &'static str {
+        match self {
+            Event::Open { .. } => "open",
+            Event::Close { .. } => "close",
+            Event::Focus { .. } => "focus",
+            Event::Highlight { .. } => "highlight",
+            Event::Diff { .. } => "diff",
+            Event::Comment { .. } => "comment",
+            _ => "",
+        }
+    }
+
+    /// What the command acted on: the file's name, with its lines, its element, or the state it set.
+    pub(crate) fn target(&self, path: Option<&str>) -> String {
+        let name = match (path, self.pane()) {
+            (Some(p), _) => file_name(p),
+            (None, Some(n)) => format!("pane #{n}"),
+            (None, None) => String::new(),
+        };
+        match self {
+            Event::Close { all: true, .. } => "every pane".into(),
+            Event::Focus { pane } if *pane == PTY_PANE => "the shell".into(),
+            Event::Highlight { cleared: true, .. } => format!("{name} · cleared"),
+            Event::Highlight {
+                selector: Some(s), ..
+            }
+            | Event::Comment {
+                selector: Some(s), ..
+            } => format!("{name} {s}"),
+            Event::Highlight { start, end, .. } => format!("{name}:{}", lines(*start, *end)),
+            Event::Comment { line, .. } => format!("{name}:{}", lines(*line, *line)),
+            Event::Diff { on, .. } => format!("{name} · {}", if *on { "on" } else { "off" }),
+            _ => name,
+        }
+    }
 }
 
 /// A prompt that Laura journals as its own event, or none: an inline review's or a reply's block,
@@ -172,6 +210,26 @@ pub(crate) fn own_record(prompt: &str) -> bool {
     const OWN: [&str; 3] = [REVIEW_HEAD, REPLY_HEAD, "<task-notification>"];
     let prompt = prompt.trim_start();
     OWN.iter().any(|o| prompt.starts_with(o))
+}
+
+/// `L40` or `L40–52`.
+fn lines(start: Option<u32>, end: Option<u32>) -> String {
+    let (s, e) = (start.unwrap_or_default(), end.or(start).unwrap_or_default());
+    if e > s {
+        format!("L{s}–{e}")
+    } else {
+        format!("L{s}")
+    }
+}
+
+/// A file's name, or a URL as it is.
+pub(crate) fn file_name(path: &str) -> String {
+    if browser::is_url(path) {
+        return path.into();
+    }
+    Path::new(path)
+        .file_name()
+        .map_or_else(|| path.into(), |n| n.to_string_lossy().into_owned())
 }
 
 fn is_false(b: &bool) -> bool {

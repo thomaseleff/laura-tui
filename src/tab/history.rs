@@ -8,7 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use crate::browser;
-use crate::journal::{Event, is_runtime_temp, now_ms};
+use crate::journal::{Event, file_name, is_runtime_temp, now_ms};
 use crate::protocol::{PTY_PANE, PaneId, Response};
 
 use super::apply::line_words;
@@ -57,8 +57,8 @@ impl Row {
         match &self.entry {
             Entry::Ready { title } => json!({"kind": "ready", "at": at, "title": title}),
             Entry::Command { event, path } => json!({
-                "kind": "command", "at": at, "verb": verb(event),
-                "target": target(event, path.as_deref()), "replay": self.replayable(),
+                "kind": "command", "at": at, "verb": event.verb(),
+                "target": event.target(path.as_deref()), "replay": self.replayable(),
             }),
             Entry::Say { html, .. } => json!({"kind": "say", "at": at, "html": html}),
             Entry::Review { path, comments } => json!({
@@ -361,61 +361,4 @@ fn done(r: Response) -> Result<(), Error> {
         Response::Error { message } => Err(Error::Text(message)),
         _ => Ok(()),
     }
-}
-
-/// The command's name, as the agent types it.
-fn verb(event: &Event) -> &'static str {
-    match event {
-        Event::Open { .. } => "open",
-        Event::Close { .. } => "close",
-        Event::Focus { .. } => "focus",
-        Event::Highlight { .. } => "highlight",
-        Event::Diff { .. } => "diff",
-        Event::Comment { .. } => "comment",
-        _ => "",
-    }
-}
-
-/// What the command acted on: the file's name, with its lines, its element, or the state it set.
-fn target(event: &Event, path: Option<&str>) -> String {
-    let name = match (path, event.pane()) {
-        (Some(p), _) => file_name(p),
-        (None, Some(n)) => format!("pane #{n}"),
-        (None, None) => String::new(),
-    };
-    match event {
-        Event::Close { all: true, .. } => "every pane".into(),
-        Event::Focus { pane } if *pane == PTY_PANE => "the shell".into(),
-        Event::Highlight { cleared: true, .. } => format!("{name} · cleared"),
-        Event::Highlight {
-            selector: Some(s), ..
-        }
-        | Event::Comment {
-            selector: Some(s), ..
-        } => format!("{name} {s}"),
-        Event::Highlight { start, end, .. } => format!("{name}:{}", lines(*start, *end)),
-        Event::Comment { line, .. } => format!("{name}:{}", lines(*line, *line)),
-        Event::Diff { on, .. } => format!("{name} · {}", if *on { "on" } else { "off" }),
-        _ => name,
-    }
-}
-
-/// `L40` or `L40–52`.
-fn lines(start: Option<u32>, end: Option<u32>) -> String {
-    let (s, e) = (start.unwrap_or_default(), end.or(start).unwrap_or_default());
-    if e > s {
-        format!("L{s}–{e}")
-    } else {
-        format!("L{s}")
-    }
-}
-
-/// A file's name, or a URL as it is.
-fn file_name(path: &str) -> String {
-    if browser::is_url(path) {
-        return path.into();
-    }
-    Path::new(path)
-        .file_name()
-        .map_or_else(|| path.into(), |n| n.to_string_lossy().into_owned())
 }
