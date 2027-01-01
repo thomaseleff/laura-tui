@@ -558,7 +558,7 @@ fn hook_message() -> Result<Message> {
     let text = match hook.hook_event_name.as_str() {
         "UserPromptSubmit" => hook.prompt,
         "Stop" => hook.last_assistant_message,
-        "PreToolUse" => hook
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => hook
             .tool_name
             .as_deref()
             .map(|n| tool_label(n, hook.tool_input.as_ref())),

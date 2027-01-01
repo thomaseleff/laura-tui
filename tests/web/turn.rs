@@ -550,6 +550,20 @@ fn the_tool_at_work_names_itself() -> Result<()> {
     hook_on(&mut rig, "PreToolUse", &name, bash("ls"));
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["text"], held_notice("claude"), "{acted}");
+    // The asked call's end names the tool again.
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
+    layout_when(&mut rig, &mut ws, "the asked tool", |l| {
+        l["tool"] == "Bash cargo test"
+    });
+    // Also after an `Enter` at the prompt, which Laura can't tell from a "No".
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo build"));
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "answered", |l| l["turn"] == "unknown");
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo build"));
+    layout_when(&mut rig, &mut ws, "the answered tool", |l| {
+        l["tool"] == "Bash cargo build"
+    });
     Ok(())
 }
 

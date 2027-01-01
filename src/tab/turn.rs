@@ -16,7 +16,8 @@ pub(crate) enum Turn {
     #[default]
     Unknown,
     /// `tool`: the label of the latest tool call that the agent started (`laura hook`'s
-    /// `tool_label`), until the next one or the turn's end. A parallel call's end keeps it.
+    /// `tool_label`), until the next one or the turn's end. A parallel call's end keeps it; after a
+    /// prompt, the ended call names itself.
     Working {
         tool: Option<String>,
     },
@@ -34,7 +35,7 @@ pub(crate) enum Turn {
 
 impl Turn {
     /// The hook `event` (its `hook_event_name`) about the tool call or question `call` came from
-    /// the agent's session; `text` is a `PreToolUse`'s label of the tool.
+    /// the agent's session; `text` is the label of a tool call's tool.
     pub(super) fn hook(&mut self, event: &str, call: Option<u64>, text: Option<&str>) {
         const ENDS: [&str; 3] = ["PostToolUse", "PostToolUseFailure", "ElicitationResult"];
         *self = match (event, &*self) {
@@ -44,7 +45,9 @@ impl Turn {
                 if call.is_none() || call != *asked {
                     return;
                 }
-                Turn::Working { tool: None }
+                Turn::Working {
+                    tool: text.map(str::to_string),
+                }
             }
             // A parallel call that starts while the prompt waits: the prompt still waits.
             ("PreToolUse", Turn::Asking { .. }) => return,
@@ -55,7 +58,9 @@ impl Turn {
             ("UserPromptSubmit", Turn::Working { .. }) => return,
             (e, Turn::Working { .. }) if ENDS.contains(&e) => return,
             ("UserPromptSubmit", _) => Turn::Working { tool: None },
-            (e, _) if ENDS.contains(&e) => Turn::Working { tool: None },
+            (e, _) if ENDS.contains(&e) => Turn::Working {
+                tool: text.map(str::to_string),
+            },
             ("Stop", _) => Turn::Idle,
             ("Interrupt" | "StopFailure", _) => Turn::Ended,
             ("SessionEnd", _) => Turn::Unknown,

@@ -172,8 +172,8 @@ pub enum Message {
     /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
     /// `session_id`, `source` a `SessionStart`'s `source`, `reason` a `SessionEnd`'s `reason`,
     /// `call` a hash of the tool call or the question it is about, `text` the user's prompt of a
-    /// `UserPromptSubmit`, the agent's response of a `Stop`, or the label of a `PreToolUse`'s
-    /// tool. Laura keeps the agent's turn from it, for the shell button and the hold on a paste,
+    /// `UserPromptSubmit`, the agent's response of a `Stop`, or the label of a `PreToolUse`'s,
+    /// `PostToolUse`'s or `PostToolUseFailure`'s tool. Laura keeps the agent's turn from it, for the shell button and the hold on a paste,
     /// and journals the text; `serve` forwards it apart from the other requests, so it never waits
     /// for the user.
     Hook {
