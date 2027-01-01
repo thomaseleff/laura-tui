@@ -155,6 +155,10 @@ impl History {
         self.agent = on;
     }
 
+    pub(super) fn is_agent(&self) -> bool {
+        self.agent
+    }
+
     /// `ready`: the ready row goes first. A new session after an earlier one starts an empty
     /// History; the first `ready` keeps the rows before it, which belong to the same work. The same
     /// session with a session label changes the ready row's label.

@@ -900,6 +900,8 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
             json!({"type": "highlight", "ts": 4, "pane": 1, "start": 3, "end": 5, "path": notes}),
             json!({"type": "response", "ts": 5, "body": "See **the plan**."}),
             json!({"type": "wait", "ts": 6, "said": false}),
+            // The user's own close shows no record, as in the History.
+            json!({"type": "close", "ts": 6, "pane": 1, "all": false, "by": "user"}),
             json!({"type": "review", "ts": 7, "pane": 1, "path": notes, "comments": 1,
                    "body": "Ship it.", "block": block}),
             json!({"type": "response", "ts": 8, "body": "Fixed."}),

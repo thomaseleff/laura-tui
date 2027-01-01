@@ -840,6 +840,7 @@ impl Tab {
                 root,
             },
             None,
+            false,
         );
         self.journal = Some(journal);
         // The new chat's first prompt came before its `ready`.

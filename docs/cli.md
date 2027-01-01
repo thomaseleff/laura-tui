@@ -293,7 +293,7 @@ Each event's fields:
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
 | `browser` | `error` (why Laura's browser didn't start), `output` (the last 10 lines of Chrome's output) |
 
-Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` and `review`'s `block` are missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
+Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. An `open`, `close`, `focus`, `highlight`, `diff` or `comment` event has `by: "user"` when the user ran the command in the workspace, such as a close with `x` or a click on a link, and no `by` when the agent ran the command. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` and `review`'s `block` are missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
 
 ## Logs
 

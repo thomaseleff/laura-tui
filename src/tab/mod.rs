@@ -648,7 +648,9 @@ impl Tab {
             .and_then(|pane| self.panels.get(&pane))
             .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
-            j.log(&event, path.as_deref());
+            // The user's close, link click or replay runs the agent's commands too.
+            let user = !event.verb().is_empty() && !self.history.is_agent();
+            j.log(&event, path.as_deref(), user);
         }
         self.history.push(&event, path);
     }

@@ -268,15 +268,19 @@ impl Journal {
     }
 
     /// Append one event, stamping `ts` (unix ms), `session`, `agent`, and `path`: the file or URL
-    /// of the pane that the event names, where the event has none of its own. Best-effort: a write
-    /// error is dropped — journaling must never crash the run loop.
-    pub(crate) fn log(&self, event: &Event, path: Option<&str>) {
+    /// of the pane that the event names, where the event has none of its own, and `by: "user"` on
+    /// a command that the user ran. Best-effort: a write error is dropped — journaling must never
+    /// crash the run loop.
+    pub(crate) fn log(&self, event: &Event, path: Option<&str>, user: bool) {
         let Ok(Value::Object(mut obj)) = serde_json::to_value(event) else {
             return;
         };
         stamp(&mut obj, "ts", Value::from(now_ms()));
         if let Some(p) = path {
             stamp(&mut obj, "path", Value::from(p));
+        }
+        if user {
+            stamp(&mut obj, "by", Value::from("user"));
         }
         stamp(&mut obj, "version", Value::from(build_version()));
         stamp(&mut obj, "session", Value::from(self.session.clone()));
@@ -546,8 +550,8 @@ fn by(kind: &str) -> &'static str {
 }
 
 /// The records of a session's events, as the History shows them, with the chat's prompts and
-/// responses: no wait, feedback or browser event, and no review or reply that didn't reach the
-/// shell. A highlight or close from an older Laura has no `path`: the pane's last open names it.
+/// responses: no wait, feedback or browser event, no command that the user ran, and no review or
+/// reply that didn't reach the shell. A highlight or close from an older Laura has no `path`: the pane's last open names it.
 fn records(events: &[Value]) -> Vec<Record> {
     let mut opened: HashMap<u64, String> = HashMap::new();
     let mut out = vec![];
@@ -557,6 +561,9 @@ fn records(events: &[Value]) -> Vec<Record> {
             && kind == "open"
         {
             opened.insert(pane, path.to_string());
+        }
+        if e["by"] == "user" {
+            continue;
         }
         let text = |k: &'static str| Kind::Text {
             kind: k,
