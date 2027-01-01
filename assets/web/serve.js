@@ -1,5 +1,6 @@
 // The Laura server's page: the rail, the side nav, the list of the running workspaces, the form
-// that starts one, and each workspace that the user shows, in its own frame.
+// that starts one, each workspace that the user shows, in its own frame, and Sessions, the past
+// sessions that Laura's journals hold.
 // Every text from Laura (a session label, a folder, an error) goes in as text, never as HTML.
 const $ = id => document.getElementById(id);
 // A browser can block storage; the page then starts at `~` and Shell.
@@ -22,6 +23,9 @@ const el = (tag, cls, text) => {
 const label = r => r.title ?? r.root.split(/[\\/]/).filter(Boolean).at(-1) ?? r.root;
 
 let list = [], sent = "", known = null, events = null;
+// Sessions: whether the page shows it, the sessions of the last search, the folder filter (null for
+// All folders), the chosen session's id, and the session that the page shows.
+let sview = false, slist = [], sfolder = null, scur = null, sshown = null;
 // The side nav: pinned beside the page, condensed to the rail, or floating over the page from the
 // condensed rail. The browser keeps the pin for the Laura server's address.
 let sideNav = store.get("laura-pin") === "pin" ? "pinned" : "condensed";
@@ -29,10 +33,21 @@ let sideNav = store.get("laura-pin") === "pin" ? "pinned" : "condensed";
 // One of the three screens: the list, how to start Laura (no key), or the stopped card. The gate
 // and the stopped card show over the page, so a shown workspace goes behind them.
 function show(screen) {
-  if (screen !== "signed") hideStage();
-  $("signed").hidden = $("footline").hidden = $("rail").hidden = $("navp").hidden = screen !== "signed";
+  if (screen !== "signed") (hideStage(), (sview = false));
+  $("rail").hidden = $("navp").hidden = screen !== "signed";
   $("gate").hidden = screen !== "gate";
   $("stopped").hidden = screen !== "stopped";
+  paintView();
+}
+
+// Sessions or the list of the workspaces, beside the rail.
+function paintView() {
+  const signed = !$("rail").hidden;
+  $("signed").hidden = $("footline").hidden = !signed || sview;
+  $("snav").hidden = $("sessions").hidden = !signed || !sview;
+  document.body.classList.toggle("sessions", sview);
+  $("sstab").classList.toggle("on", sview);
+  $("wstab").classList.toggle("on", !sview);
 }
 
 async function load() {
@@ -96,6 +111,7 @@ function apply(text) {
 const frames = new Map();
 
 function showWorkspace(url) {
+  leaveSessions();
   let f = frames.get(url);
   if (!f) {
     f = el("iframe");
@@ -123,6 +139,7 @@ function hideStage() {
 }
 
 function showList() {
+  leaveSessions();
   hideStage();
   paintChrome();
   load();
@@ -147,7 +164,7 @@ const tell = f => f.contentWindow?.postMessage({ shown: isShown(f) }, new URL(f.
 // The browser tab: the shown workspace's title and icon, as the workspace sent them, or the list's.
 const tabIcon = document.querySelector("link[rel=icon]");
 function paintTab(f) {
-  document.title = f?.tab?.title ?? "Laura · Workspaces";
+  document.title = f?.tab?.title ?? (sview ? "Laura · Sessions" : "Laura · Workspaces");
   const href = f?.tab?.icon ?? "favicon.svg";
   if (tabIcon.getAttribute("href") !== href) tabIcon.href = href;
 }
@@ -274,7 +291,9 @@ function paintNav() {
 
 $("home").onclick = showList;
 $("new").onclick = showStart;
+$("sstab").onclick = showSessions;
 $("wstab").onclick = e => {
+  if (sview) return showList();
   if (sideNav === "pinned") return;
   // A mouse click comes after the rail's hover showed the side nav, so the click keeps it; `Enter`
   // or `Space` (`detail` 0) shows or hides it.
@@ -308,6 +327,155 @@ $("rail").onkeydown = $("navp").onkeydown = e => {
 };
 addEventListener("focusin", e => e.target.closest?.("#rail, #navp") || unfloat());
 addEventListener("blur", unfloat);
+
+// Sessions: the side nav's search, folder filters and sessions by folder, and the chosen session's
+// records, each run of one actor's records under one avatar.
+// shortcut: the shown session doesn't refresh while its agent works; a click on its row reads it again.
+function showSessions() {
+  sview = true;
+  hideStage();
+  paintView();
+  searchSessions();
+  $("sq").focus();
+}
+
+function leaveSessions() {
+  if (!sview) return;
+  sview = false;
+  paintView();
+}
+
+// The page paints a reply only while its query is the search field's: an older reply comes late.
+async function searchSessions() {
+  const q = $("sq").value.trim();
+  let res;
+  try {
+    res = await api(`/sessions?q=${encodeURIComponent(q)}`);
+  } catch {
+    return load();
+  }
+  if (!res.ok) return load();
+  const found = await res.json();
+  if (!sview || q !== $("sq").value.trim()) return;
+  slist = found;
+  paintSessions();
+}
+
+const sessionLabel = s => s.label ?? s.root?.split(/[\\/]/).filter(Boolean).at(-1) ?? s.id.slice(0, 8);
+const day = at => new Date(at).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const hm = at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+function paintSessions() {
+  const folders = [...new Set(slist.map(s => s.root).filter(Boolean))];
+  if (!folders.includes(sfolder)) sfolder = null;
+  const rows = slist.filter(s => sfolder === null || s.root === sfolder);
+  if (!rows.some(s => s.id === scur)) scur = rows[0]?.id ?? null;
+  const q = $("sq").value.trim();
+  $("scount").textContent = q ? `${rows.length} found` : String(rows.length);
+  $("sfolders").replaceChildren(...[null, ...folders].map(f => {
+    const b = el("button", f === sfolder ? "fc on" : "fc", f === null ? "All folders" : f.split(/[\\/]/).filter(Boolean).at(-1) ?? f);
+    b.title = f ?? "All folders";
+    b.setAttribute("aria-pressed", String(f === sfolder));
+    b.onclick = () => ((sfolder = f), paintSessions());
+    return b;
+  }));
+  const groups = [...Map.groupBy(rows, s => s.root ?? "")].map(([root, ss]) => {
+    const g = el("div", "ng"), ul = el("ul", "nl");
+    ul.append(...ss.map(s => {
+      const li = el("li"), b = el("button", s.id === scur ? "sr cur" : "sr");
+      b.dataset.key = s.id;
+      if (s.id === scur) b.setAttribute("aria-current", "true");
+      b.append(el("span", "t", sessionLabel(s)), el("span", "m", day(s.end)));
+      if (s.snippet) b.append(el("span", "s", s.snippet));
+      b.onclick = () => openSession(s.id);
+      li.append(b);
+      return li;
+    }));
+    g.append(el("div", "gh", root || "No folder"), ul);
+    return g;
+  });
+  const none = el("div", "gh", q ? "No session matches." : "No sessions yet.");
+  keepFocus($("slist"), groups.length ? groups : [none]);
+  if (scur !== sshown?.id) openSession(scur);
+}
+
+// Read session `id` and show it; a reply for a session that is no longer chosen comes late.
+async function openSession(id) {
+  scur = id;
+  $("slist").querySelectorAll(".sr").forEach(b => b.classList.toggle("cur", b.dataset.key === id));
+  if (id === null) {
+    sshown = null;
+    return $("sessions").replaceChildren();
+  }
+  let res;
+  try {
+    res = await api(`/session?id=${encodeURIComponent(id)}`);
+  } catch {
+    return load();
+  }
+  if (res.status === 401) return load();
+  const s = res.ok ? await res.json() : { id };
+  if (!sview || id !== scur) return;
+  sshown = s;
+  if (!res.ok) return $("sessions").replaceChildren(el("p", "mute", "This session is gone."));
+  paintSession(s);
+}
+
+function paintSession(s) {
+  const mins = Math.max(1, Math.round((s.end - s.start) / 60000));
+  const length = mins > 90 ? `${Math.round(mins / 6) / 10} h` : `${mins} min`;
+  const meta = [s.root ?? "No folder", s.agent, day(s.start), length, `${s.records.length} records`];
+  const page = [el("h1", "", sessionLabel(s)), el("div", "smeta", meta.filter(Boolean).join(" · "))];
+  let run = null;
+  for (const r of s.records) {
+    if (run?.by !== r.by) {
+      const user = r.by === "user";
+      const g = el("div", "sgrp"), pin = el("div", "pin");
+      const av = el("span", user ? "av" : "av agent", user ? "Y" : (s.agent || "a")[0].toUpperCase());
+      av.title = user ? "You" : s.agent || "agent";
+      run = { by: r.by, box: el("div") };
+      pin.append(av);
+      g.append(pin, run.box);
+      page.push(g);
+    }
+    run.box.append(card(r));
+  }
+  $("sessions").replaceChildren(...page);
+  scrollTo(0, 0);
+}
+
+// One record: what the agent ran or who wrote, the time, and Laura's HTML of its text.
+function card(r) {
+  const c = el("div", "srec"), hd = el("div", "hd");
+  const verb = (v, rest) => {
+    const code = el("code", "sc");
+    code.append(el("b", "", v));
+    if (rest) code.append(` ${rest}`);
+    return code;
+  };
+  if (r.kind === "command") hd.append(verb(r.verb, r.target));
+  else if (r.kind === "review") hd.append(el("span", "s", `Inline review on ${r.path}`), el("span", "f", `${r.comments} thread${r.comments === 1 ? "" : "s"}`));
+  else hd.append(verb(r.kind));
+  hd.append(el("span", "grow"), el("span", "at", hm(r.at)));
+  c.append(hd);
+  if (r.html) {
+    const body = el("div", "md sbody");
+    // Laura's HTML, as the History paints a say.
+    body.innerHTML = r.html;
+    c.append(body);
+  }
+  return c;
+}
+
+$("sq").oninput = searchSessions;
+// The Laura server serves no files: a link opens a web page in a new tab, and another link does nothing.
+$("sessions").onclick = e => {
+  const a = e.target.closest("a");
+  if (!a) return;
+  e.preventDefault();
+  const href = a.getAttribute("href") ?? "";
+  if (/^https?:/i.test(href)) window.open(href, "_blank", "noopener");
+};
 
 // The folder browser: `cwd` is the folder it lists, and `sel` is the selected row's folder.
 // `loading` is the last `nav`: Use this folder waits for it and uses the folder that shows.

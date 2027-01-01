@@ -5,14 +5,16 @@
 //! - [`layout`] — geometry/split-tree: a tab's recursive pane arrangement, its rects, and the lines the user drags.
 //! - [`panel`] — a file's review state: content, cursor, threads, live reload; with `render`, `gitdiff`, `cursor`, `scroll` and `files`.
 //! - [`journal`] — the record of each session in an NDJSON file: the agent's `laura` commands,
-//!   says, replies and inline reviews, and the chat's prompts and responses.
+//!   says, replies and inline reviews, and the chat's prompts and responses, read back for
+//!   `laura journal` and the Laura server's Sessions.
 //! - [`browser`] — a browser pane's page in Laura's own headless Chrome or Edge.
 //! - [`cdp_proxy`] — `LAURA_BROWSER_URL`: the agent's browser tools reach Laura's browser through Laura.
 //! - [`editor`] — an editor pane's Neovim (experimental) and the startup gate.
 //! - [`tab`] — one workspace tab tying the above together over its socket; with `apply`, `act`, `links`, `browsers`, `mode` (the input modes) and `report`.
 //! - [`view`] — pane titles, file pane rows, and the hint, help, and notice text a front-end draws.
 //! - [`web`] — the web app: serves a workspace to the browser; with `frames`, `html`, `glance` and `folder`.
-//! - [`serve`] — the Laura server: one address that lists the workspaces and starts new ones.
+//! - [`serve`] — the Laura server: one address that lists the workspaces, starts new ones and
+//!   shows the past sessions.
 //! - [`http`] — HTTP for the web app, the Laura server and the CDP proxy: heads, responses, tokens, origins, and the polling websockets.
 //! - [`platform`] — Laura's folders, private files, and the opener for the user's browser.
 //! - [`log`] — Laura's log, which `LAURA_LOG` turns on: the events at each socket and process boundary.

@@ -1144,3 +1144,88 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
+
+/// The center of the page's first element that `selector` finds, in CSS px.
+fn center_of(c: &client_rig::Client, selector: &str) -> Result<(f64, f64)> {
+    let js = format!(
+        "(() => {{ const r = document.querySelector({selector:?}).getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+    );
+    let v = c.eval(&js).map_err(anyhow::Error::msg)?;
+    Ok((v[0].as_f64().expect("x"), v[1].as_f64().expect("y")))
+}
+
+/// A click in the middle of the page's first element that `selector` finds.
+fn click_on(c: &client_rig::Client, selector: &str) -> Result<()> {
+    let (x, y) = center_of(c, selector)?;
+    c.hover(x, y);
+    c.click(x, y);
+    Ok(())
+}
+
+/// #454: the magnifying glass on the rail shows the past sessions by folder, newest first, and the
+/// newest session's records under one avatar for each run. A folder filter and the search keep
+/// only the sessions that match; **Workspaces** shows the list of the workspaces again.
+#[test]
+fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let home = s.home.path().canonicalize()?;
+    let home = home.to_string_lossy();
+    let home = home.strip_prefix(r"\\?\").unwrap_or(&home);
+    let dir = s.home.path().join(".laura").join("sessions");
+    std::fs::create_dir_all(&dir)?;
+    let write = |id: &str, events: &[Value]| -> Result<()> {
+        let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+        Ok(std::fs::write(dir.join(format!("{id}.ndjson")), text)?)
+    };
+    write(
+        "old",
+        &[
+            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": "Old task", "root": format!("{home}/alpha")}),
+            json!({"type": "say", "ts": 2_000, "body": "The giraffe is done."}),
+        ],
+    )?;
+    write(
+        "new",
+        &[
+            json!({"type": "prompt", "ts": 3_000, "body": "Find the zebra."}),
+            json!({"type": "ready", "ts": 4_000, "pid": 1, "title": "New task", "root": format!("{home}/beta")}),
+            json!({"type": "response", "ts": 5_000, "body": "Found it.", "agent": "claude"}),
+        ],
+    )?;
+    let c = page_with(&s, &chrome, 0);
+
+    click_on(&c, "#sstab")?;
+    let shown = "(() => { const rows = [...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key);
+        const gs = [...document.querySelectorAll('#slist .gh')].map(g => g.textContent);
+        return document.getElementById('snav').checkVisibility() && document.getElementById('signed').hidden
+            && rows.join() === 'new,old' && gs.join() === '~/beta,~/alpha'
+            && document.querySelector('#sessions h1')?.textContent === 'New task'
+            && document.querySelectorAll('#sessions .sgrp').length === 2
+            && document.querySelectorAll('#sessions .av').length === 2
+            && document.querySelectorAll('#sessions .srec').length === 3; })()";
+    c.wait("the newest session", shown, || {});
+
+    click_on(&c, "#sfolders .fc[title='~/alpha']")?;
+    let alpha = "[...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key).join() === 'old' \
+        && document.querySelector('#sessions h1')?.textContent === 'Old task'";
+    c.wait("the folder's session", alpha, || {});
+    click_on(&c, "#sfolders .fc")?;
+
+    click_on(&c, "#sq")?;
+    c.type_text("zebra");
+    let found = "[...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key).join() === 'new' \
+        && document.querySelector('#slist .sr .s')?.textContent === 'Find the zebra.' \
+        && document.getElementById('scount').textContent === '1 found'";
+    c.wait("the session that holds the word", found, || {});
+
+    click_on(&c, "#wstab")?;
+    let list = "!document.getElementById('signed').hidden && document.getElementById('snav').hidden \
+        && document.getElementById('sessions').hidden";
+    c.wait("the list of the workspaces", list, || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}

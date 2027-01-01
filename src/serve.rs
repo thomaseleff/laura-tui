@@ -1,7 +1,8 @@
 //! The Laura server (#94): `laura --serve` lists the running workspaces at one fixed address and
 //! starts new ones. The Laura server owns no workspace and forwards none of a workspace's
 //! traffic: each workspace keeps its own port and token. The Laura server's page shows each
-//! workspace in a frame beside the rail, and `GET /events` pushes the list to the page.
+//! workspace in a frame beside the rail, `GET /events` pushes the list to the page, and
+//! `GET /sessions` and `GET /session` read the journals for the page's Sessions.
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -13,6 +14,7 @@ use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
 use crate::http::{self, answers, header};
+use crate::journal;
 use crate::panel::files;
 use crate::platform::{self, data_dir, runtime_dir, shown_root, strip_verbatim};
 use crate::web;
@@ -340,11 +342,15 @@ fn route(mut stream: TcpStream, s: &Server) -> Result<()> {
             | "/fonts/JetBrainsMono.woff2",
         ) => asset(&mut stream, path),
         ("GET", "/events") => events(stream, &req, s),
-        ("GET" | "POST", "/workspaces" | "/dirs" | "/new" | "/quit") if !authed => {
+        ("GET" | "POST", "/workspaces" | "/dirs" | "/sessions" | "/session" | "/new" | "/quit")
+            if !authed =>
+        {
             text(&mut stream, "401 Unauthorized", "")
         }
         ("GET", "/workspaces") => json_reply(&mut stream, &listed()),
         ("GET", "/dirs") => list_dirs(&mut stream, &req),
+        ("GET", "/sessions") => list_sessions(&mut stream, &req),
+        ("GET", "/session") => show_session(&mut stream, &req),
         // A second check: only the Laura server's own page starts or stops a process.
         ("POST", "/new" | "/quit") if !http::our_origin(header(&req.head, "Origin"), s.port) => {
             text(&mut stream, "403 Forbidden", "")
@@ -396,6 +402,39 @@ fn listed() -> Value {
         w["path"] = std::mem::replace(&mut w["root"], shown.into());
     }
     Value::Array(list)
+}
+
+/// The past sessions for the Sessions page, those that hold the query `q` when it has one.
+fn list_sessions(stream: &mut TcpStream, req: &Req) -> Result<()> {
+    let q = req
+        .param("q")
+        .and_then(http::pct_decode)
+        .unwrap_or_default();
+    let mut list = journal::sessions(&q);
+    list.iter_mut().for_each(shown);
+    json_reply(stream, &Value::Array(list))
+}
+
+/// The session whose id is in the query, with its records.
+fn show_session(stream: &mut TcpStream, req: &Req) -> Result<()> {
+    let id = req
+        .param("id")
+        .and_then(http::pct_decode)
+        .unwrap_or_default();
+    match journal::session(&id) {
+        Some(mut s) => {
+            shown(&mut s);
+            json_reply(stream, &s)
+        }
+        None => text(stream, "404 Not Found", ""),
+    }
+}
+
+/// A session's folder as the page shows it, as `listed` shows a workspace's.
+fn shown(s: &mut Value) {
+    if let Some(root) = s["root"].as_str() {
+        s["root"] = shown_root(Path::new(root)).into();
+    }
 }
 
 /// How often `/events` reads the records, as `WebServer::watch` does.

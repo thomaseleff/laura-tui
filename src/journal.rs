@@ -1,19 +1,22 @@
 //! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, says,
 //! replies and inline reviews, and the chat's prompts and responses, so the user can read a session
-//! after it ends. `read_events` reads them back for `laura journal`.
+//! after it ends. `read_events` reads them back for `laura journal`, and `sessions` and `session`
+//! for the Laura server's Sessions page, with each record's name and HTML.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
-use serde_json::{Map, Value};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
 
 use crate::browser;
 use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
 use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::{PTY_PANE, PaneId};
+use crate::render::{escape, markdown_html};
 
 /// Where every session's journal lives.
 pub fn sessions_dir() -> PathBuf {
@@ -52,8 +55,9 @@ fn sanitize(s: &str) -> String {
 
 /// One journaled event, written as `{"type": "<variant>", …}`. The field names and values are
 /// public: `laura journal` filters on them and `docs/cli.md` lists them; change both together.
-/// An absent flag or optional value leaves its key out, except where a `null` says "none".
-#[derive(Clone, Serialize)]
+/// An absent flag or optional value leaves its key out, except where a `null` says "none". The
+/// Laura server's Sessions page reads a command's line back into its event (`session`).
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub(crate) enum Event {
     /// The agent named its session. `title` and `root` are `null` when unknown.
@@ -65,16 +69,16 @@ pub(crate) enum Event {
     Open {
         pane: PaneId,
         path: String,
-        #[serde(skip_serializing_if = "is_false")]
+        #[serde(default, skip_serializing_if = "is_false")]
         replaced: bool,
-        #[serde(skip_serializing_if = "is_false")]
+        #[serde(default, skip_serializing_if = "is_false")]
         edit: bool,
     },
     /// One pane, or every pane with `all`.
     Close {
         #[serde(skip_serializing_if = "Option::is_none")]
         pane: Option<PaneId>,
-        #[serde(skip_serializing_if = "is_false")]
+        #[serde(default, skip_serializing_if = "is_false")]
         all: bool,
     },
     Focus {
@@ -89,7 +93,7 @@ pub(crate) enum Event {
         end: Option<u32>,
         #[serde(skip_serializing_if = "Option::is_none")]
         selector: Option<String>,
-        #[serde(skip_serializing_if = "is_false")]
+        #[serde(default, skip_serializing_if = "is_false")]
         cleared: bool,
     },
     Diff {
@@ -362,11 +366,7 @@ pub(crate) fn recent(root: &Path, n: usize) -> Vec<Recent> {
 
 /// One journal's session, when it belongs to `root`.
 fn session_in(text: &str, root: &Path) -> Option<Recent> {
-    let events: Vec<Value> = text
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(Value::is_object)
-        .collect();
+    let events = events(text);
     let kind = |e: &Value, t: &[&str]| t.iter().any(|t| e["type"] == *t);
     let ready = events.iter().rev().find(|e| kind(e, &["ready"]))?;
     // Before any `canonicalize`: a session in another folder costs no file system call.
@@ -415,15 +415,296 @@ fn session_in(text: &str, root: &Path) -> Option<Recent> {
     })
 }
 
+/// Each session with a record, newest first by its last event, as the Sessions page lists it: its
+/// id, session label, folder, agent, first and last event in Unix ms, and the count of its
+/// records. With a query `q`, only the sessions whose label, folder or a record's text holds `q`,
+/// each with a `snippet` around the first record's hit.
+// shortcut: reads every journal in full on each request, and `q` ignores case in ASCII only; read the newest files first if session count makes it slow, and fold case in Unicode if a user searches in another script.
+pub(crate) fn sessions(q: &str) -> Vec<Value> {
+    let q = q.trim().to_ascii_lowercase();
+    let mut list: Vec<Value> = journal_files()
+        .filter_map(|p| {
+            let id = p.file_stem()?.to_str()?.to_string();
+            let events = events(&std::fs::read_to_string(&p).ok()?);
+            let records = records(&events);
+            if records.is_empty() {
+                return None;
+            }
+            let mut s = head(&id, &events, records.len());
+            if !q.is_empty() {
+                let hits = |t: &str| t.to_ascii_lowercase().contains(&q);
+                let snippet = records.iter().find_map(|r| snippet(&r.text(), &q));
+                let named = [&s["label"], &s["root"]]
+                    .iter()
+                    .any(|v| v.as_str().is_some_and(hits));
+                if snippet.is_none() && !named {
+                    return None;
+                }
+                s["snippet"] = snippet.into();
+            }
+            Some(s)
+        })
+        .collect();
+    list.sort_by_key(|s| std::cmp::Reverse(s["end"].as_u64()));
+    list
+}
+
+/// Session `id`'s head, as `sessions` lists it, and its records in the journal's order, each with
+/// `at`, `by` (`agent` or `user`), `kind` and what the page paints: a command's `verb` and
+/// `target`, a review's `path` and `comments`, and Laura's `html` of a text.
+// shortcut: reads the journal in full on each request; read only the new lines if a long session makes it slow.
+pub(crate) fn session(id: &str) -> Option<Value> {
+    let events = events(&std::fs::read_to_string(session_path(id)).ok()?);
+    let records = records(&events);
+    let mut s = head(&sanitize(id), &events, records.len());
+    s["records"] = records.iter().map(Record::json).collect();
+    Some(s)
+}
+
+/// What a session's list row and page heading show.
+fn head(id: &str, events: &[Value], records: usize) -> Value {
+    let ready = events.iter().rev().find(|e| e["type"] == "ready");
+    let last = |key: &str| events.iter().rev().find_map(|e| e[key].as_str());
+    json!({
+        "id": id,
+        "label": ready.and_then(|e| e["title"].as_str()),
+        "root": ready.and_then(|e| e["root"].as_str()),
+        "agent": last("agent"),
+        "start": events.iter().map(ts).min().unwrap_or(0),
+        "end": events.iter().map(ts).max().unwrap_or(0),
+        "records": records,
+    })
+}
+
+/// One record of a session: a `laura` command, a text of the agent's or the user's, or a submitted
+/// inline review, at `at`.
+struct Record {
+    at: u64,
+    kind: Kind,
+}
+
+enum Kind {
+    /// A `laura` command: its name and what it acted on.
+    Command { verb: String, target: String },
+    /// A prompt, response, say or reply, as markdown.
+    Text { kind: &'static str, body: String },
+    /// `threads`: the review's block after its head line and its review body.
+    Review {
+        path: String,
+        comments: u64,
+        body: String,
+        threads: String,
+    },
+}
+
+impl Record {
+    /// The text that a search finds.
+    fn text(&self) -> String {
+        match &self.kind {
+            Kind::Command { target, .. } => target.clone(),
+            Kind::Text { body, .. } => body.clone(),
+            Kind::Review { body, threads, .. } => format!("{body}\n{threads}"),
+        }
+    }
+
+    fn json(&self) -> Value {
+        let at = self.at;
+        match &self.kind {
+            Kind::Command { verb, target } => json!({
+                "at": at, "by": "agent", "kind": "command", "verb": verb, "target": target,
+            }),
+            Kind::Text { kind, body } => {
+                json!({"at": at, "by": by(kind), "kind": kind, "html": text_html(kind, body)})
+            }
+            Kind::Review {
+                path,
+                comments,
+                body,
+                threads,
+            } => {
+                let mut html = markdown_html(body);
+                if !threads.is_empty() {
+                    html.push_str("<pre class=\"threads\">");
+                    escape(&mut html, threads);
+                    html.push_str("</pre>");
+                }
+                json!({
+                    "at": at, "by": "user", "kind": "review", "path": file_name(path),
+                    "comments": comments, "html": html,
+                })
+            }
+        }
+    }
+}
+
+/// Whose record a kind is: the user writes a prompt, an inline review and a reply.
+fn by(kind: &str) -> &'static str {
+    match kind {
+        "prompt" | "review" | "reply" => "user",
+        _ => "agent",
+    }
+}
+
+/// The records of a session's events, as the History shows them, with the chat's prompts and
+/// responses: no wait, feedback or browser event, and no review or reply that didn't reach the
+/// shell. A highlight or close from an older Laura has no `path`: the pane's last open names it.
+fn records(events: &[Value]) -> Vec<Record> {
+    let mut opened: HashMap<u64, String> = HashMap::new();
+    let mut out = vec![];
+    for e in events {
+        let kind = e["type"].as_str().unwrap_or("");
+        if let (Some(pane), Some(path)) = (e["pane"].as_u64(), e["path"].as_str())
+            && kind == "open"
+        {
+            opened.insert(pane, path.to_string());
+        }
+        let text = |k: &'static str| Kind::Text {
+            kind: k,
+            body: e["body"].as_str().unwrap_or("").to_string(),
+        };
+        let kind = match kind {
+            "review" | "reply" if e.get("error").is_some() => continue,
+            "prompt" => text("prompt"),
+            "response" => text("response"),
+            "say" => text("say"),
+            "reply" => text("reply"),
+            "review" => review(e),
+            "ready" => Kind::Command {
+                verb: "ready".into(),
+                target: e["title"].as_str().unwrap_or("").to_string(),
+            },
+            "open" | "close" | "focus" | "highlight" | "diff" | "comment" => {
+                let path = e["path"].as_str().or_else(|| {
+                    e["pane"]
+                        .as_u64()
+                        .and_then(|p| opened.get(&p))
+                        .map(String::as_str)
+                });
+                match serde_json::from_value::<Event>(e.clone()) {
+                    Ok(ev) => Kind::Command {
+                        verb: ev.verb().into(),
+                        target: ev.target(path),
+                    },
+                    Err(_) => Kind::Command {
+                        verb: kind.into(),
+                        target: String::new(),
+                    },
+                }
+            }
+            _ => continue,
+        };
+        out.push(Record { at: ts(e), kind });
+    }
+    out
+}
+
+/// A submitted inline review: its threads are its block without the head line and the review
+/// body. A review from an older Laura has no block.
+fn review(e: &Value) -> Kind {
+    let body = e["body"].as_str().unwrap_or("").to_string();
+    let block = e["block"].as_str().unwrap_or("");
+    let rest = block.split_once('\n').map_or("", |(_, rest)| rest);
+    let threads = if body.is_empty() {
+        rest.to_string()
+    } else {
+        rest.replacen(&format!("\n{body}\n"), "", 1)
+    };
+    Kind::Review {
+        path: e["path"].as_str().unwrap_or("").to_string(),
+        comments: e["comments"].as_u64().unwrap_or(0),
+        body,
+        threads: threads.trim_matches('\n').to_string(),
+    }
+}
+
+/// Laura's HTML of a record's markdown. The user's text keeps each paste as it is (`paste_html`).
+fn text_html(kind: &str, body: &str) -> String {
+    if by(kind) == "user" {
+        paste_html(body)
+    } else {
+        markdown_html(body)
+    }
+}
+
+/// The user's text as HTML, with each paste as an escaped quote: Claude Code writes a paste
+/// between a `<pasted_content id="…">` line and a `</pasted_content id="…">` line, and the paste
+/// is text as the user copied it, not markdown. `markdown_html` alone drops the lines as raw HTML.
+fn paste_html(body: &str) -> String {
+    let mut html = String::new();
+    let mut md = String::new();
+    let mut paste: Option<String> = None;
+    let quote = |html: &mut String, p: &str| {
+        html.push_str("<blockquote class=\"paste\"><pre>");
+        escape(html, p.trim_end_matches('\n'));
+        html.push_str("</pre></blockquote>");
+    };
+    for line in body.lines() {
+        match &mut paste {
+            None if line.starts_with("<pasted_content") => {
+                html.push_str(&markdown_html(&md));
+                md.clear();
+                paste = Some(String::new());
+            }
+            None => {
+                md.push_str(line);
+                md.push('\n');
+            }
+            Some(p) if line.starts_with("</pasted_content") => {
+                quote(&mut html, p);
+                paste = None;
+            }
+            Some(p) => {
+                p.push_str(line);
+                p.push('\n');
+            }
+        }
+    }
+    // A paste with no closing line: the rest of the text.
+    if let Some(p) = paste {
+        quote(&mut html, &p);
+    }
+    html.push_str(&markdown_html(&md));
+    html
+}
+
+/// About 70 characters of `text` around its first hit of the lowercase `q`, or `None`.
+fn snippet(text: &str, q: &str) -> Option<String> {
+    let at = text.to_ascii_lowercase().find(q)?;
+    let start = text.floor_char_boundary(at.saturating_sub(24));
+    let end = text.ceil_char_boundary((at + q.len() + 48).min(text.len()));
+    let cut = |b: bool| if b { "…" } else { "" };
+    Some(format!(
+        "{}{}{}",
+        cut(start > 0),
+        text[start..end]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" "),
+        cut(end < text.len())
+    ))
+}
+
+/// A journal's events, in the file's order. A bad line is skipped: the host may be mid-write.
+fn events(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(Value::is_object) // a bare `5` parses but isn't an event
+        .collect()
+}
+
 /// The text of each session's journal. An unreadable file is skipped: the host may be mid-write.
 fn journals() -> impl Iterator<Item = String> {
+    journal_files().filter_map(|p| std::fs::read_to_string(p).ok())
+}
+
+/// Each session's journal file.
+fn journal_files() -> impl Iterator<Item = PathBuf> {
     std::fs::read_dir(sessions_dir())
         .into_iter() // no sessions yet: no journals
         .flatten()
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "ndjson"))
-        .filter_map(|p| std::fs::read_to_string(p).ok())
 }
 
 fn ts(v: &Value) -> u64 {
