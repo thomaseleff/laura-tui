@@ -419,8 +419,8 @@ fn session_in(text: &str, root: &Path) -> Option<Recent> {
     })
 }
 
-/// Each session with a record, newest first by its last event, as the Sessions page lists it: its
-/// id, session label, folder, agent, first and last event in Unix ms, and the count of its
+/// Each session with a record, newest first by its last record, as the Sessions page lists it: its
+/// id, session label, folder, agent, first and last record in Unix ms, and the count of its
 /// records. With a query `q`, only the sessions whose label, folder or a record's text holds `q`,
 /// each with a `snippet` around the first record's hit.
 // shortcut: reads every journal in full on each request, and `q` ignores case in ASCII only; read the newest files first if session count makes it slow, and fold case in Unicode if a user searches in another script.
@@ -434,7 +434,7 @@ pub(crate) fn sessions(q: &str) -> Vec<Value> {
             if records.is_empty() {
                 return None;
             }
-            let mut s = head(&id, &events, records.len());
+            let mut s = head(&id, &events, &records);
             if !q.is_empty() {
                 let hits = |t: &str| t.to_ascii_lowercase().contains(&q);
                 let snippet = records.iter().find_map(|r| snippet(&r.text(), &q));
@@ -460,26 +460,33 @@ pub(crate) fn sessions(q: &str) -> Vec<Value> {
 pub(crate) fn session(id: &str) -> Option<Value> {
     let events = events(&std::fs::read_to_string(session_path(id)).ok()?);
     let records = records(&events);
-    let mut s = head(&sanitize(id), &events, records.len());
+    let mut s = head(&sanitize(id), &events, &records);
     s["records"] = records.iter().map(Record::json).collect();
     Some(s)
 }
 
-/// What a session's list row and page heading show, with the folder as the page shows it.
-fn head(id: &str, events: &[Value], records: usize) -> Value {
-    let ready = events.iter().rev().find(|e| e["type"] == "ready");
+/// What a session's list row and page heading show: the time of its first and last record, and
+/// its label and folder from the latest ready that names them, the folder as the page shows it.
+fn head(id: &str, events: &[Value], records: &[Record]) -> Value {
     let last = |key: &str| events.iter().rev().find_map(|e| e[key].as_str());
     json!({
         "id": id,
-        "label": ready.and_then(|e| e["title"].as_str()),
-        "root": ready
-            .and_then(|e| e["root"].as_str())
-            .map(|r| crate::platform::shown_root(Path::new(r))),
+        "label": latest_ready(events, "title"),
+        "root": latest_ready(events, "root").map(|r| crate::platform::shown_root(Path::new(r))),
         "agent": last("agent"),
-        "start": events.iter().map(ts).min().unwrap_or(0),
-        "end": events.iter().map(ts).max().unwrap_or(0),
-        "records": records,
+        "start": records.iter().map(|r| r.at).min().unwrap_or(0),
+        "end": records.iter().map(|r| r.at).max().unwrap_or(0),
+        "records": records.len(),
     })
+}
+
+/// The `key` of the latest ready that holds it: a later ready without `--title` keeps the label.
+fn latest_ready<'a>(events: &'a [Value], key: &str) -> Option<&'a str> {
+    events
+        .iter()
+        .rev()
+        .filter(|e| e["type"] == "ready")
+        .find_map(|e| e[key].as_str())
 }
 
 /// One record of a session: a `laura` command, a text of the agent's or the user's, or a submitted
@@ -537,16 +544,22 @@ impl Kind {
 }
 
 impl Record {
-    /// The text that a search finds: a paste's mark lines are Claude Code's, not the user's.
+    /// The text that a search finds, as the page shows it: a paste's mark lines are Claude Code's,
+    /// not the user's.
     fn text(&self) -> String {
         match &self.kind {
-            Kind::Command { target, .. } => target.clone(),
+            Kind::Command { verb, target } => format!("{verb} {target}"),
             Kind::Text { body, .. } => body
                 .lines()
                 .filter(|l| !is_paste_mark(l))
                 .collect::<Vec<_>>()
                 .join("\n"),
-            Kind::Review { body, threads, .. } => format!("{body}\n{threads}"),
+            Kind::Review {
+                path,
+                body,
+                threads,
+                ..
+            } => format!("{}\n{body}\n{threads}", file_name(path)),
         }
     }
 
@@ -588,9 +601,11 @@ impl Record {
 
 /// The records of a session's events, as the History shows them, with the chat's prompts and
 /// responses: no wait, feedback or browser event, no command that the user ran, and no review or
-/// reply that didn't reach the shell. A highlight or close from an older Laura has no `path`: the pane's last open names it.
+/// reply that didn't reach the shell. As the History, one ready record, at the first ready, with
+/// the latest title. A highlight or close from an older Laura has no `path`: the pane's last open names it.
 fn records(events: &[Value]) -> Vec<Record> {
     let mut opened: HashMap<u64, String> = HashMap::new();
+    let mut ready = false;
     let mut out = vec![];
     for e in events {
         let kind = e["type"].as_str().unwrap_or("");
@@ -614,10 +629,14 @@ fn records(events: &[Value]) -> Vec<Record> {
             "say" => text(Text::Say),
             "reply" => text(Text::Reply),
             "review" => review(e),
-            "ready" => Kind::Command {
-                verb: "ready".into(),
-                target: e["title"].as_str().unwrap_or("").to_string(),
-            },
+            "ready" if ready => continue,
+            "ready" => {
+                ready = true;
+                Kind::Command {
+                    verb: "ready".into(),
+                    target: latest_ready(events, "title").unwrap_or("").to_string(),
+                }
+            }
             "open" | "close" | "focus" | "highlight" | "diff" | "comment" => {
                 let path = e["path"].as_str().or_else(|| {
                     e["pane"]

@@ -822,18 +822,20 @@ fn sessions_list_every_folder_newest_first() -> Result<()> {
     let (a, b) = (root(&s, "a")?, root(&s, "b")?);
     let ready = |ts: u64, title: &str, root: &str| json!({"type": "ready", "ts": ts, "pid": 1, "title": title, "root": root});
     let say = |ts: u64| json!({"type": "say", "ts": ts, "body": "Done."});
-    journal(&s, "one", &[ready(1_000, "Old task", &a), say(2_000)])?;
+    // A wait is no record: it moves neither the session's time nor its place.
+    let wait = json!({"type": "wait", "ts": 20_000, "said": false});
+    journal(
+        &s,
+        "one",
+        &[ready(1_000, "Old task", &a), say(2_000), wait.clone()],
+    )?;
     journal(&s, "two", &[ready(3_000, "New task", &b), say(9_000)])?;
     journal(
         &s,
         "three",
         &[json!({"type": "say", "ts": 5_000, "body": "Hi."})],
     )?;
-    journal(
-        &s,
-        "waits",
-        &[json!({"type": "wait", "ts": 10_000, "said": false})],
-    )?;
+    journal(&s, "waits", &[wait])?;
 
     let list = sessions(&s, "")?;
     let ids: Vec<&str> = list.iter().filter_map(|v| v["id"].as_str()).collect();
@@ -849,6 +851,7 @@ fn sessions_list_every_folder_newest_first() -> Result<()> {
     assert_eq!(list[1]["root"], Value::Null);
     assert_eq!(list[1]["label"], Value::Null);
     assert_eq!(list[2]["root"], "~/a");
+    assert_eq!(list[2]["end"], 2_000);
     Ok(())
 }
 
@@ -872,7 +875,13 @@ fn the_search_finds_a_session_by_a_records_text() -> Result<()> {
     journal(
         &s,
         "paste",
-        &[ready, json!({"type": "prompt", "ts": 4, "body": paste})],
+        &[
+            ready,
+            json!({"type": "prompt", "ts": 4, "body": paste}),
+            json!({"type": "highlight", "ts": 5, "pane": 1, "start": 2, "end": 2, "path": "/w/main.rs"}),
+            json!({"type": "review", "ts": 6, "pane": 2, "path": "/w/plan.md", "comments": 0,
+                   "body": "Ok.", "block": "[laura review · pane #2 · /w/plan.md]\n\nOk.\n"}),
+        ],
     )?;
 
     let found = sessions(&s, "?q=zebra%20TOKEN")?;
@@ -882,6 +891,12 @@ fn the_search_finds_a_session_by_a_records_text() -> Result<()> {
     assert_eq!(sessions(&s, "?q=giraffe")?, Vec::<Value>::new());
     // The snippet shows the paste, not Claude Code's marks around it.
     assert_eq!(sessions(&s, "?q=okapi")?[0]["snippet"], "the okapi log");
+    // A command's verb and a review's file, as the page shows them.
+    for q in ["highlight", "plan.md"] {
+        let found = sessions(&s, &format!("?q={q}"))?;
+        let ids: Vec<&str> = found.iter().filter_map(|v| v["id"].as_str()).collect();
+        assert_eq!(ids, ["paste"], "{q}: {found:?}");
+    }
     // The label and the folder find a session too, with no snippet.
     assert_eq!(sessions(&s, "?q=task")?.len(), 3);
     // The folder as the page shows it, not as the journal holds it.
@@ -915,11 +930,14 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
             json!({"type": "review", "ts": 7, "pane": 1, "path": notes, "comments": 1,
                    "body": "Ship it.", "block": block}),
             json!({"type": "response", "ts": 8, "body": "Fixed."}),
+            // As the History: one ready record, with the latest title.
+            json!({"type": "ready", "ts": 9, "pid": 1, "title": "Notes v2", "root": a}),
+            json!({"type": "ready", "ts": 10, "pid": 1, "root": a}),
         ],
     )?;
 
     let v = session(&s, "kinds")?;
-    assert_eq!(v["label"], "Notes");
+    assert_eq!(v["label"], "Notes v2");
     assert_eq!(v["root"], "~/a");
     let r = v["records"].as_array().expect("records");
     let kinds: Vec<(&str, &str)> = r
@@ -945,7 +963,7 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
     );
     assert_eq!(
         (&r[0]["verb"], &r[0]["target"]),
-        (&json!("ready"), &json!("Notes"))
+        (&json!("ready"), &json!("Notes v2"))
     );
     let prompt = r[1]["html"].as_str().expect("html");
     assert!(prompt.contains("&lt;script&gt;"), "{prompt}");
