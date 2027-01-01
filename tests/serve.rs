@@ -911,9 +911,10 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
     let s = Server::start()?;
     let a = root(&s, "a")?;
     let notes = format!("{a}/notes.md");
-    let paste = "Look <script>x()</script>:\n\n<pasted_content id=\"d8b7\">\n# not a heading\n*raw*\n</pasted_content id=\"d8b7\">\n";
+    let paste = "Look <script>x()</script>:\n\n<pasted_content id=\"d8b7\">\n# not a heading\n*raw*\n</pasted_content id=\"d8b7\">\n<div id=\"x\">kept</div>\n";
+    let body = "Ship it.\n\n<details>x</details>";
     let block = format!(
-        "[laura review · pane #1 · {notes}]\n\nShip it.\n\nL3  ## Plan\n      > [user] Say why.\n"
+        "[laura review · pane #1 · {notes}]\n\n{body}\n\nL3  ## Plan\n      > [user] Say why.\n"
     );
     journal(
         &s,
@@ -928,7 +929,7 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
             // The user's own close shows no record, as in the History.
             json!({"type": "close", "ts": 6, "pane": 1, "all": false, "by": "user"}),
             json!({"type": "review", "ts": 7, "pane": 1, "path": notes, "comments": 1,
-                   "body": "Ship it.", "block": block}),
+                   "body": body, "block": block}),
             json!({"type": "response", "ts": 8, "body": "Fixed."}),
             // As the History: one ready record, with the latest title.
             json!({"type": "ready", "ts": 9, "pid": 1, "title": "Notes v2", "root": a}),
@@ -974,6 +975,11 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
         "{prompt}"
     );
     assert!(!prompt.contains("pasted_content"), "{prompt}");
+    // The user typed the HTML block as text.
+    assert!(
+        prompt.contains("&lt;div id=&quot;x&quot;&gt;kept&lt;/div&gt;"),
+        "{prompt}"
+    );
     assert_eq!(
         (&r[2]["verb"], &r[2]["target"]),
         (&json!("open"), &json!("notes.md"))
@@ -999,6 +1005,11 @@ fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
         "{review}"
     );
     assert!(!review.contains("[laura review"), "{review}");
+    assert!(
+        review.contains("&lt;details&gt;x&lt;/details&gt;"),
+        "{review}"
+    );
+    assert!(!review.contains("<details>"), "{review}");
     Ok(())
 }
 

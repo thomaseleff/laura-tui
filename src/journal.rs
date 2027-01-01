@@ -16,7 +16,7 @@ use crate::browser;
 use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
 use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::{PTY_PANE, PaneId};
-use crate::render::{escape, markdown_html};
+use crate::render::{escape, markdown_html, user_markdown_html};
 
 /// Where every session's journal lives.
 pub fn sessions_dir() -> PathBuf {
@@ -584,7 +584,7 @@ impl Record {
                 body,
                 threads,
             } => {
-                let mut html = markdown_html(body);
+                let mut html = user_markdown_html(body);
                 if !threads.is_empty() {
                     html.push_str("<pre class=\"threads\">");
                     escape(&mut html, threads);
@@ -683,7 +683,7 @@ fn review(e: &Value) -> Kind {
 
 /// The user's text as HTML, with each paste as an escaped quote: Claude Code writes a paste
 /// between a `<pasted_content id="…">` line and a `</pasted_content id="…">` line, and the paste
-/// is text as the user copied it, not markdown. `markdown_html` alone drops the lines as raw HTML.
+/// is text as the user copied it, not markdown. `user_markdown_html` alone shows the lines as text.
 fn paste_html(body: &str) -> String {
     let mut html = String::new();
     let mut md = String::new();
@@ -696,7 +696,7 @@ fn paste_html(body: &str) -> String {
     for line in body.lines() {
         match &mut paste {
             None if is_paste_mark(line) => {
-                html.push_str(&markdown_html(&md));
+                html.push_str(&user_markdown_html(&md));
                 md.clear();
                 paste = Some(String::new());
             }
@@ -718,7 +718,7 @@ fn paste_html(body: &str) -> String {
     if let Some(p) = paste {
         quote(&mut html, &p);
     }
-    html.push_str(&markdown_html(&md));
+    html.push_str(&user_markdown_html(&md));
     html
 }
 

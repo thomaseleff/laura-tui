@@ -815,13 +815,30 @@ fn code_html(
 /// Markdown text that isn't a file, such as the agent's say, as the web app's HTML. Raw HTML
 /// blocks drop out, as on the start canvas; a render that failed shows the text as is.
 pub(crate) fn markdown_html(md: &str) -> String {
+    blocks_html(md, |_| None)
+}
+
+/// The user's markdown, as `markdown_html`, with a raw HTML block as escaped text: the user typed
+/// the block as text.
+pub(crate) fn user_markdown_html(md: &str) -> String {
+    blocks_html(md, |b| {
+        let mut pre = "<pre>".to_string();
+        escape(&mut pre, b.md.trim_end_matches('\n'));
+        Some(pre + "</pre>")
+    })
+}
+
+/// `md` as HTML, with `raw`'s HTML for a raw HTML block, or no HTML when `raw` gives `None`.
+fn blocks_html(md: &str, raw: impl Fn(&Block) -> Option<String>) -> String {
     let html: String = render_markdown(md)
         .blocks
         .iter()
         .flatten()
-        .filter(|b| !b.is_html())
         // A relative image's route: a say has no file, so the image stays a broken link.
-        .map(|b| b.html().replace('\0', ""))
+        .filter_map(|b| match b.is_html() {
+            true => raw(b),
+            false => Some(b.html().replace('\0', "")),
+        })
         .collect();
     if html.is_empty() && !md.trim().is_empty() {
         let mut p = "<p>".to_string();
