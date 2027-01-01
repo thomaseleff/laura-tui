@@ -22,8 +22,9 @@ Read and summarize the feedback and inline reviews in the journals. Laura writes
 `laura journal` prints one event per line, oldest first, across every session: `{type,ts,session,agent,...}`. `ts` is a Unix time in milliseconds.
 
 - `feedback` events carry `{sentiment,body,pane}`, with `sentiment` either `+` or `-`.
-- `review` events carry `{path,comments,body}`, plus `error` when Laura couldn't write the inline review into the chat.
+- `review` events carry `{path,comments,body,block}`: `body` is the review body, and `block` is the whole inline review with each comment. An older journal has no `block`. `error` is set when Laura couldn't write the inline review into the chat.
 - `reply` events carry `{body}`: your partner's answer to a say, from the Reply field under the say. `error` is set when Laura couldn't write the reply into the chat.
+- `prompt` events carry `{body}`: your partner's prompt in the chat. `response` events carry `{body}`: the agent's answer at the end of its turn. Read them for the context of a feedback or an inline review in the same session.
 - `ready` events carry `{title,root}`: the session label, and the folder Laura started in. A journal from an older Laura has no `root`.
 
 `FIELD=VALUE` matches a top-level field. Repeat a field to match any of its values; different fields must all match. `-n <N>` keeps the newest N matches (default 50). When `laura journal` leaves out matches, it warns `showing N of M events; pass -n for more` on stderr. Raise `-n` to see more.

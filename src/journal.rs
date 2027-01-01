@@ -9,7 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::platform::{data_dir, runtime_dir, strip_verbatim};
+use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::PaneId;
 
 /// Where every session's journal lives.
@@ -118,12 +118,14 @@ pub(crate) enum Event {
         body: Option<String>,
         pane: Option<PaneId>,
     },
-    /// A submitted inline review; `error` when it didn't reach the shell.
+    /// A submitted inline review: `body` is the review body, `block` the whole block that Laura
+    /// wrote into the chat; `error` when it didn't reach the shell.
     Review {
         pane: PaneId,
         path: String,
         comments: usize,
         body: String,
+        block: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
@@ -132,6 +134,14 @@ pub(crate) enum Event {
         body: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
+    },
+    /// The user's prompt in the agent's chat, but not a block that Laura wrote (`own_record`).
+    Prompt {
+        body: String,
+    },
+    /// The agent's response at the end of its turn.
+    Response {
+        body: String,
     },
     /// Laura's browser didn't start.
     Browser {
@@ -152,6 +162,19 @@ impl Event {
             _ => None,
         }
     }
+}
+
+/// A prompt that Laura journals as its own event, or none: an inline review's or a reply's block,
+/// which Laura wrote into the chat, or Claude Code's notice that a background task ended.
+pub(crate) fn own_record(prompt: &str) -> bool {
+    const OWN: [&str; 4] = [
+        "[laura review ·",
+        "[laura reply ·",
+        "[laura reply]",
+        "<task-notification>",
+    ];
+    let prompt = prompt.trim_start();
+    OWN.iter().any(|o| prompt.starts_with(o))
 }
 
 fn is_false(b: &bool) -> bool {
@@ -208,12 +231,13 @@ impl Journal {
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-        {
+        // The journal holds the chat's text: only the user can read it.
+        if let Ok(mut f) = private_file().create(true).append(true).open(&self.path) {
             use std::io::Write;
+            // An older Laura created the file readable by others. A failed chmod leaves the mode
+            // as it was, and the event still goes in.
+            #[cfg(unix)]
+            let _ = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600));
             let _ = f.write_all(line.as_bytes());
         }
     }

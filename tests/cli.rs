@@ -417,6 +417,51 @@ fn a_tab_socket_connection_writes_its_accept_at_debug() -> Result<()> {
 }
 
 #[test]
+fn a_hook_leaves_its_event_and_session_at_debug_and_not_its_text() -> Result<()> {
+    let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
+    let logs = home.path().join("logs");
+    let hook = serde_json::json!({
+        "hook_event_name": "UserPromptSubmit",
+        "session_id": "log-hook",
+        "prompt": "a secret plan",
+    });
+    std::fs::write(home.path().join("hook.json"), hook.to_string())?;
+    let laura = env!("CARGO_BIN_EXE_laura");
+    let script = format!("{laura} ready --session log-hook && {laura} hook < hook.json");
+    let child = laura_web(
+        home.path(),
+        &[
+            ("LAURA_LOG", "debug".as_ref()),
+            ("LAURA_LOG_DIR", logs.as_os_str()),
+        ],
+        Some(&script),
+    )?;
+    let journal = home.path().join(".laura/sessions/log-hook.ndjson");
+    let start = Instant::now();
+    while !std::fs::read_to_string(&journal).is_ok_and(|s| s.contains(r#""type":"prompt""#)) {
+        assert!(
+            start.elapsed() < common::DEADLINE,
+            "no prompt in {journal:?}"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let log = std::fs::read_to_string(logs.join(format!("laura-{}.log", child.0.id())))?;
+    let line = log
+        .lines()
+        .find(|l| l.contains(" hook "))
+        .unwrap_or_default();
+    assert!(
+        line.contains("UserPromptSubmit") && line.contains("log-hook"),
+        "the hook's line names its event and session: {log}"
+    );
+    assert!(
+        !log.contains("a secret plan"),
+        "the log holds no prompt: {log}"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_reset_on_a_kept_connection_leaves_a_debug_event() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let logs = home.path().join("logs");

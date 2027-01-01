@@ -473,9 +473,10 @@ impl Tab {
                 session,
                 reason,
                 call,
+                text,
                 ..
             } => {
-                self.hook(&event, session.as_deref(), reason.as_deref(), call);
+                self.hook(&event, session.as_deref(), reason.as_deref(), call, text);
                 Response::Ok
             }
             Message::Update { .. } => Response::Ok, // reserved; not yet emitted
@@ -841,6 +842,12 @@ impl Tab {
             None,
         );
         self.journal = Some(journal);
+        // The new chat's first prompt came before its `ready`.
+        if let Some((held, prompt)) = self.held.take()
+            && session_path(&session) == held
+        {
+            self.prompt(prompt);
+        }
         self.chat = super::Chat::Live;
         if title.is_some() {
             self.title = title;

@@ -1,5 +1,5 @@
 //! `ready --session` names a journal; a later `open` tees an event into that session's NDJSON,
-//! and each command on the pane names the pane's file.
+//! and each command on the pane names the pane's file. Only the user can read the journal.
 //! Drives the real seam (binary → socket → `Tab::drain`) with `HOME` pointed at a tempdir.
 
 mod common;
@@ -83,6 +83,20 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
     let mut tab = Tab::spawn(cmd, 24, 80)?;
 
+    let ndjson = dir
+        .path()
+        .join(".laura")
+        .join("sessions")
+        .join("audit-test.ndjson");
+    // A journal that an older Laura created, readable by others.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(ndjson.parent().unwrap())?;
+        std::fs::write(&ndjson, "")?;
+        std::fs::set_permissions(&ndjson, std::fs::Permissions::from_mode(0o644))?;
+    }
+
     drive_tab(&mut tab, &["ready", "--session", "audit-test"]);
     drive_tab(&mut tab, &["open", path]);
     drive_tab(&mut tab, &["highlight", "1", "--pane", "1"]);
@@ -93,12 +107,14 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
     drive_tab(&mut tab, &["open", path]);
     drive_tab(&mut tab, &["comment", "2", "why?", "--pane", "2"]);
 
-    let ndjson = dir
-        .path()
-        .join(".laura")
-        .join("sessions")
-        .join("audit-test.ndjson");
     let body = std::fs::read_to_string(&ndjson)?;
+    // The journal holds the chat's text: only the user can read it.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&ndjson)?.permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "the journal's mode is {mode:o}");
+    }
     assert!(
         body.contains(r#""type":"ready""#),
         "ready event missing: {body}"

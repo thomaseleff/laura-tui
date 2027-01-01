@@ -520,6 +520,8 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 <dd>The hook's <code>reason</code>: for <code>SessionEnd</code>, why the session ended, such as <code>clear</code>.</dd>
 <dt><code>call</code> · integer | null · <em>default: <code>null</code></em></dt>
 <dd>A hash of the tool call (the hook's <code>tool_name</code> and <code>tool_input</code>) or of the question (its <code>mcp_server_name</code> and <code>elicitation_id</code>) that the hook is about. <code>laura hook</code> sends <code>null</code> for a hook about no tool or question.</dd>
+<dt><code>text</code> · string | null · <em>default: <code>null</code></em></dt>
+<dd>For <code>UserPromptSubmit</code>, the user's prompt (the hook's <code>prompt</code>). For <code>Stop</code>, the agent's response (its <code>last_assistant_message</code>). <code>laura hook</code> sends <code>null</code> for another hook.</dd>
 </dl>
 
 </td>
@@ -546,7 +548,15 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 </tr>
 </table>
 
-Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn. Laura journals no event for a `hook`.
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
+
+Laura journals the agent's chat from the hooks of the agent's session:
+
+- Each `UserPromptSubmit` adds a [`prompt` event](cli.md#journal) with its `text`. Laura adds no `prompt` for a block that Laura wrote into the chat, an inline review or a reply, because Laura journals each of them as its own event. Laura also adds no `prompt` for Claude Code's `<task-notification>`.
+- Each `Stop` with a `text` adds a `response` event.
+- A new chat's first prompt comes before the agent's `ready`. Laura keeps the latest prompt from another session, and journals it after the `ready` event when a `ready` names that session. Each `ready` drops the prompt that Laura keeps.
+
+Laura journals no other event for a `hook`.
 
 | `event` | The agent's turn |
 |---|---|

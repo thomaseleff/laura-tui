@@ -253,7 +253,7 @@ An earlier Laura saved the theme in `~/.laura/editor-theme`. Laura moves the ans
 
 ## Journal
 
-When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits).
+When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits). From the `laura` plugin's hooks, Laura adds a `prompt` event for each prompt of the user's in the agent's chat, and a `response` event for each response of the agent's (see [`hook`](protocol.md#hook)). On macOS and Linux, only the user can read the journal files.
 
 Read the journals back with `laura journal`, which merges every session and prints one event per line, unchanged:
 
@@ -282,14 +282,16 @@ Each event's fields:
 | `diff` | `pane`, `path`, `on` |
 | `comment` | `pane`, `path`, `line` or `selector`, `body` (the comment's text) |
 | `say` | `body` |
+| `prompt` | `body` (the user's prompt in the agent's chat) |
+| `response` | `body` (the agent's response at the end of its turn) |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
 | `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the drawer](navigation.md#the-drawer)) |
-| `review` | `pane`, `path`, `comments` (thread count), `body`, `error` |
+| `review` | `pane`, `path`, `comments` (thread count), `body` (the review body), `block` (the whole inline review that Laura wrote into the chat, with each comment), `error` |
 | `reply` | `body` (the text that the user sent from the Reply field under a say), `error` |
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
 | `browser` | `error` (why Laura's browser didn't start), `output` (the last 10 lines of Chrome's output) |
 
-Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` is missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
+Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` and `review`'s `block` are missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
 
 ## Logs
 
@@ -300,7 +302,7 @@ Laura writes a log only when you ask for one. The log helps you find out why a w
 
 Each Laura process writes its own file, `laura-<pid>.log`: the workspace, the Laura server, and each `laura` command. Laura writes the log only to the file, never to the terminal, so the TUI and the output of each command stay the same. Laura's browser writes its own log, `chrome-<pid>-<n>.log`, in the same folder, where `<pid>` is the pid of the Laura process that started the browser. The browser's log holds the browser's own warnings and errors, and no line of a page's console.
 
-`laura hook` is the exception. Claude Code runs `laura hook` at each tool use, so `laura hook` writes its file only when the filter names `laura::hook`, for example `LAURA_LOG=debug,laura::hook=debug`. With a filter that names only `laura::hook`, such as `LAURA_LOG=laura::hook=debug`, Laura writes only the hook's own lines. Add a level, as in the first example, and the hook's file also holds Laura's version line, the hook's request to the workspace and the workspace's reply. The workspace's log stays the same. Without `laura::hook` in the filter, the workspace's log still lists each hook that the workspace receives: at `debug`, the workspace writes each connection to its socket, and a hook's connection writes a `request` line with the kind `hook`.
+`laura hook` is the exception. Claude Code runs `laura hook` at each tool use, so `laura hook` writes its file only when the filter names `laura::hook`, for example `LAURA_LOG=debug,laura::hook=debug`. With a filter that names only `laura::hook`, such as `LAURA_LOG=laura::hook=debug`, Laura writes only the hook's own lines. Add a level, as in the first example, and the hook's file also holds Laura's version line, the hook's request to the workspace and the workspace's reply. The workspace's log stays the same. Without `laura::hook` in the filter, the workspace's log still lists each hook that the workspace receives: at `debug`, the workspace writes each connection to its socket, and a hook's connection writes a `request` line with the kind `hook`, and the workspace writes a `hook` line with the hook's event and session, never the text of a prompt or a response.
 
 Laura writes only its own events, never the events of the libraries that Laura uses.
 

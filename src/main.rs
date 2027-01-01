@@ -534,8 +534,8 @@ fn hook() {
     }
 }
 
-/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on
-/// stdin. The call hashes the tool's name and input, or the question's server and id:
+/// The hook's `hook_event_name`, `session_id`, `source`, `reason`, call and text, from its JSON
+/// on stdin. The call hashes the tool's name and input, or the question's server and id:
 /// `PermissionRequest` has no `tool_use_id`, and each hook runs the same `laura`, so the hash of
 /// one call matches.
 fn hook_message() -> Result<Message> {
@@ -550,8 +550,16 @@ fn hook_message() -> Result<Message> {
         tool_input: Option<serde_json::Value>,
         mcp_server_name: Option<String>,
         elicitation_id: Option<serde_json::Value>,
+        prompt: Option<String>,
+        last_assistant_message: Option<String>,
     }
     let hook: Hook = serde_json::from_reader(std::io::stdin())?;
+    // `StopFailure` also has a `last_assistant_message`: the API error's text, not a response.
+    let text = match hook.hook_event_name.as_str() {
+        "UserPromptSubmit" => hook.prompt,
+        "Stop" => hook.last_assistant_message,
+        _ => None,
+    };
     let call = (hook.tool_name.is_some() || hook.mcp_server_name.is_some()).then(|| {
         let mut h = DefaultHasher::new();
         hook.tool_name.hash(&mut h);
@@ -566,6 +574,7 @@ fn hook_message() -> Result<Message> {
         source: hook.source,
         reason: hook.reason,
         call,
+        text,
     })
 }
 

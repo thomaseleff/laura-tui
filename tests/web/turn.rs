@@ -10,31 +10,6 @@ use laura::tab::held_notice;
 
 use super::*;
 
-/// `laura hook` with `event` from `session`; it prints nothing and exits 0.
-#[track_caller]
-fn hook(rig: &mut Rig, event: &str, session: &str) {
-    hook_on(rig, event, session, json!({}));
-}
-
-/// `laura hook` with `event` from `session`, about the call in `fields` (`bash`, `question`).
-#[track_caller]
-fn hook_on(rig: &mut Rig, event: &str, session: &str, fields: Value) {
-    let out = hook_out(rig, event, session, fields);
-    assert!(out.is_empty(), "laura hook printed {out:?}");
-}
-
-/// `laura hook` with `event` from `session` and the hook's other `fields`; it exits 0. Its stdout.
-#[track_caller]
-fn hook_out(rig: &mut Rig, event: &str, session: &str, fields: Value) -> String {
-    let mut json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
-    json.as_object_mut()
-        .expect("a JSON object")
-        .extend(fields.as_object().expect("a JSON object").clone());
-    let out = rig.hook(&json.to_string());
-    assert!(out.status.success(), "laura hook {event} failed");
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
 /// The `SessionStart` hook of the chat `session`, which Claude Code starts on `source`.
 #[track_caller]
 fn session_start(rig: &mut Rig, session: &str, source: &str) -> String {
