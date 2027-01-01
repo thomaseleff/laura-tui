@@ -226,6 +226,12 @@ impl Journal {
         line.push('\n');
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
+            // An older Laura created the folder readable by others. A private folder hides each
+            // journal in it, also a journal that Laura never writes again. A failed chmod leaves
+            // the mode as it was, and the event still goes in.
+            #[cfg(unix)]
+            let _ =
+                std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
         }
         // The journal holds the chat's text: only the user can read it.
         if let Ok(mut f) = private_file().create(true).append(true).open(&self.path) {

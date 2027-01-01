@@ -88,11 +88,15 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
         .join(".laura")
         .join("sessions")
         .join("audit-test.ndjson");
-    // A journal that an older Laura created, readable by others.
+    // A folder and a journal that an older Laura created, readable by others.
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(ndjson.parent().unwrap())?;
+        std::fs::set_permissions(
+            ndjson.parent().unwrap(),
+            std::fs::Permissions::from_mode(0o755),
+        )?;
         std::fs::write(&ndjson, "")?;
         std::fs::set_permissions(&ndjson, std::fs::Permissions::from_mode(0o644))?;
     }
@@ -114,6 +118,11 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(&ndjson)?.permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "the journal's mode is {mode:o}");
+        let mode = std::fs::metadata(ndjson.parent().unwrap())?
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(mode, 0o700, "the journal folder's mode is {mode:o}");
     }
     assert!(
         body.contains(r#""type":"ready""#),
