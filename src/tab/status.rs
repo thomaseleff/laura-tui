@@ -12,16 +12,18 @@ pub enum Status {
     /// No turn, or Laura can't tell the turn (`Turn::Unknown`).
     Idle,
     Working,
-    /// The bell's wait holds, or a permission prompt or a question waits for the user's answer.
+    /// The bell's wait holds, a permission prompt or a question waits for the user's answer, or
+    /// the agent's turn ended with no response.
     Waiting,
 }
 
 impl Status {
-    /// A prompt waits until the user answers it, not when the user moves to the shell.
-    pub(super) fn new(waiting: bool, turn: Turn) -> Self {
-        if waiting || turn.asking() {
+    /// A prompt, or an ended turn, waits until the user answers it, not when the user moves to
+    /// the shell.
+    pub(super) fn new(waiting: bool, turn: &Turn) -> Self {
+        if waiting || turn.asking() || *turn == Turn::Ended {
             Status::Waiting
-        } else if turn == Turn::Working {
+        } else if matches!(turn, Turn::Working { .. }) {
             Status::Working
         } else {
             Status::Idle

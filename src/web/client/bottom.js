@@ -161,12 +161,13 @@ const fold = on => {
 // the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
 // to one line. While the shell waits with no say since the user last sent a message, `Waiting for
 // you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and
-// `Working…` follows the name, also beside a say; while it asks, `Waiting for you` too, and a say's
-// card hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
-// itself with the amber `Waiting for you` and `Go to the shell` while the turn asks, or while the
-// shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends the turn
-// (#295). Beside the start canvas, the docked shell holds the focus, so the button has nothing to
-// show.
+// the tool at work (`tool`), else `Working…`, follows the name, also beside a say; while it asks,
+// or after a turn that ended with no response, `Waiting for you` too. While it asks, a say's card
+// hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
+// itself with the amber `Waiting for you` and `Go to the shell` while the turn asks or ended, or
+// while the shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends
+// the turn (#295). Beside the start canvas, the docked shell holds the focus, so the button has
+// nothing to show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s || (!s.drawer && !!layout?.canvas);
@@ -178,6 +179,7 @@ export function paintShellButton() {
   if (!layout || b.hidden) return;
   const docked = !s.drawer, atShell = docked && layout.focus === 0;
   const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
+  const waits = ask || (layout.turn === "ended" && !seen);
   const say = latestSay();
   if (say && say.at !== sayAt) {
     sayAt = say.at;
@@ -189,8 +191,8 @@ export function paintShellButton() {
     said.dataset.html = html ?? "";
   }
   said.hidden = !html;
-  const waitSay = !!html && (ask || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (ask && !html);
-  const t = `${ask || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
+  const waitSay = !!html && (waits || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (waits && !html);
+  const t = `${waits || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
   const working = layout.turn === "working", wk = working && !seen && !wait;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
@@ -204,10 +206,13 @@ export function paintShellButton() {
   b.classList.toggle("wait", wait);
   b.querySelector(".say").hidden = !wait;
   b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !waitSay;
-  b.querySelector(".wk").hidden = !wk;
+  const tool = wk ? layout.tool : null, tl = b.querySelector(".tl");
+  b.querySelector(".wk").hidden = !wk || !!tool;
+  tl.hidden = !tool;
+  tl.textContent = tool ?? "";
   b.querySelector("b").textContent = s.name;
   b.dataset.tip = t;
-  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? `${wk ? "Working · " : ""}${said.textContent}` : wk ? "Working" : "";
+  const state = wait ? "Waiting for you" : waitSay ? `Waiting for you · ${said.textContent}` : html ? `${wk ? `${tool ?? "Working"} · ` : ""}${said.textContent}` : wk ? tool ?? "Working" : "";
   b.setAttribute("aria-label", state ? `${t} · ${state}` : t);
 }
 

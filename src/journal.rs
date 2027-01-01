@@ -1,5 +1,6 @@
-//! Persisted composition journal: one append-only NDJSON file per session, teeing every host
-//! event so a session is auditable after it ends. `read_events` reads them back for `laura journal`.
+//! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, says,
+//! replies and inline reviews, and the chat's prompts and responses, so the user can read a session
+//! after it ends. `read_events` reads them back for `laura journal`.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
 
@@ -9,7 +10,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use crate::platform::{data_dir, runtime_dir, strip_verbatim};
+use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
+use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::PaneId;
 
 /// Where every session's journal lives.
@@ -118,12 +120,14 @@ pub(crate) enum Event {
         body: Option<String>,
         pane: Option<PaneId>,
     },
-    /// A submitted inline review; `error` when it didn't reach the shell.
+    /// A submitted inline review: `body` is the review body, `block` the whole block that Laura
+    /// wrote into the chat; `error` when it didn't reach the shell.
     Review {
         pane: PaneId,
         path: String,
         comments: usize,
         body: String,
+        block: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
@@ -133,11 +137,41 @@ pub(crate) enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
+    /// The user's prompt in the agent's chat, but not a block that Laura wrote (`own_record`).
+    Prompt {
+        body: String,
+    },
+    /// The agent's response at the end of its turn.
+    Response {
+        body: String,
+    },
     /// Laura's browser didn't start.
     Browser {
         error: String,
         output: String,
     },
+}
+
+impl Event {
+    /// The pane that a command's event names.
+    pub(crate) fn pane(&self) -> Option<PaneId> {
+        match self {
+            Event::Close { pane, .. } => *pane,
+            Event::Focus { pane }
+            | Event::Highlight { pane, .. }
+            | Event::Diff { pane, .. }
+            | Event::Comment { pane, .. } => Some(*pane),
+            _ => None,
+        }
+    }
+}
+
+/// A prompt that Laura journals as its own event, or none: an inline review's or a reply's block,
+/// which Laura wrote into the chat, or Claude Code's notice that a background task ended.
+pub(crate) fn own_record(prompt: &str) -> bool {
+    const OWN: [&str; 3] = [REVIEW_HEAD, REPLY_HEAD, "<task-notification>"];
+    let prompt = prompt.trim_start();
+    OWN.iter().any(|o| prompt.starts_with(o))
 }
 
 fn is_false(b: &bool) -> bool {
@@ -171,13 +205,17 @@ impl Journal {
         self.agent.clone()
     }
 
-    /// Append one event, stamping `ts` (unix ms), `session`, and `agent`. Best-effort:
-    /// a write error is dropped — journaling must never crash the run loop.
-    pub(crate) fn log(&self, event: &Event) {
+    /// Append one event, stamping `ts` (unix ms), `session`, `agent`, and `path`: the file or URL
+    /// of the pane that the event names, where the event has none of its own. Best-effort: a write
+    /// error is dropped — journaling must never crash the run loop.
+    pub(crate) fn log(&self, event: &Event, path: Option<&str>) {
         let Ok(Value::Object(mut obj)) = serde_json::to_value(event) else {
             return;
         };
         stamp(&mut obj, "ts", Value::from(now_ms()));
+        if let Some(p) = path {
+            stamp(&mut obj, "path", Value::from(p));
+        }
         stamp(&mut obj, "version", Value::from(build_version()));
         stamp(&mut obj, "session", Value::from(self.session.clone()));
         if let Some(a) = &self.agent {
@@ -189,13 +227,20 @@ impl Journal {
         line.push('\n');
         if let Some(dir) = self.path.parent() {
             let _ = std::fs::create_dir_all(dir);
+            // An older Laura created the folder readable by others. A private folder hides each
+            // journal in it, also a journal that Laura never writes again. A failed chmod leaves
+            // the mode as it was, and the event still goes in.
+            #[cfg(unix)]
+            let _ =
+                std::fs::set_permissions(dir, std::os::unix::fs::PermissionsExt::from_mode(0o700));
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.path)
-        {
+        // The journal holds the chat's text: only the user can read it.
+        if let Ok(mut f) = private_file().create(true).append(true).open(&self.path) {
             use std::io::Write;
+            // An older Laura created the file readable by others. A failed chmod leaves the mode
+            // as it was, and the event still goes in.
+            #[cfg(unix)]
+            let _ = f.set_permissions(std::os::unix::fs::PermissionsExt::from_mode(0o600));
             let _ = f.write_all(line.as_bytes());
         }
     }

@@ -1,7 +1,10 @@
 {
-  "description": "Report the agent's turn to the Laura workspace, for the shell button and the hold on a paste while a permission prompt waits, and start the new chat's session after a context clear. Laura never answers a prompt.",
+  "description": "Report the agent's turn, and each prompt and response, to the Laura workspace, for the shell button with the tool at work, the journal, which only the user can read, and the hold on a paste while a permission prompt waits, and start the new chat's session after a context clear. Laura never answers a prompt.",
   "hooks": {
     "PermissionRequest": [
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
+    ],
+    "PreToolUse": [
       { "matcher": "*", "hooks": [{ "type": "command", "command": "laura hook || true" }] }
     ],
     "PostToolUse": [
@@ -14,6 +17,8 @@
     "ElicitationResult": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
+    "Interrupt": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "SessionEnd": [{ "hooks": [{ "type": "command", "command": "laura hook || true" }] }],
     "SessionStart": [
       { "matcher": "clear", "hooks": [{ "type": "command", "command": "laura hook || true" }] }

@@ -106,8 +106,8 @@ pub(super) struct History {
 }
 
 impl History {
-    /// Add one journaled event. `path_of` gives the path of the pane that the event names.
-    pub(super) fn push(&mut self, event: &Event, path_of: impl FnOnce(PaneId) -> Option<String>) {
+    /// Add one journaled event. `path`: the file or URL of the pane that the event names.
+    pub(super) fn push(&mut self, event: &Event, path: Option<String>) {
         let entry = match event {
             Event::Say { body } => {
                 self.says += 1;
@@ -139,7 +139,7 @@ impl History {
             {
                 Entry::Command {
                     event: event.clone(),
-                    path: pane_of(event).and_then(path_of),
+                    path,
                 }
             }
             _ => return,
@@ -246,7 +246,7 @@ impl Tab {
         }
         let pane = self
             .showing(&path, PTY_PANE)
-            .or_else(|| pane_of(&event).filter(|&p| self.same_site(&path, p)))
+            .or_else(|| event.pane().filter(|&p| self.same_site(&path, p)))
             .ok_or_else(|| Error::Text(NOT_OPEN.replace("{name}", &file_name(&path))))?;
         let lines_or_diff = matches!(
             event,
@@ -363,18 +363,6 @@ fn done(r: Response) -> Result<(), Error> {
     }
 }
 
-/// The pane that a command's event names.
-fn pane_of(event: &Event) -> Option<PaneId> {
-    match event {
-        Event::Close { pane, .. } => *pane,
-        Event::Focus { pane }
-        | Event::Highlight { pane, .. }
-        | Event::Diff { pane, .. }
-        | Event::Comment { pane, .. } => Some(*pane),
-        _ => None,
-    }
-}
-
 /// The command's name, as the agent types it.
 fn verb(event: &Event) -> &'static str {
     match event {
@@ -390,7 +378,7 @@ fn verb(event: &Event) -> &'static str {
 
 /// What the command acted on: the file's name, with its lines, its element, or the state it set.
 fn target(event: &Event, path: Option<&str>) -> String {
-    let name = match (path, pane_of(event)) {
+    let name = match (path, event.pane()) {
         (Some(p), _) => file_name(p),
         (None, Some(n)) => format!("pane #{n}"),
         (None, None) => String::new(),

@@ -36,7 +36,7 @@ Laura shows the shell in a drawer, with the [History](navigation.md#the-history-
 
 ## Know when the agent waits
 
-When the agent waits for you, for example at a permission prompt, Laura marks the workspace as waiting:
+When the agent waits for you, for example at a permission prompt or after you interrupt its turn, Laura marks the workspace as waiting:
 
 - The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.

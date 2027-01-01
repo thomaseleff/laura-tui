@@ -28,6 +28,7 @@ use tungstenite::Message;
 
 use rig::*;
 
+mod chat;
 mod file_panes;
 mod glance;
 mod history;
@@ -165,6 +166,31 @@ fn events(session: &str, kind: &str) -> Vec<Value> {
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .filter(|e| e["type"] == kind)
         .collect()
+}
+
+/// `laura hook` with `event` from `session`; it prints nothing and exits 0.
+#[track_caller]
+fn hook(rig: &mut Rig, event: &str, session: &str) {
+    hook_on(rig, event, session, json!({}));
+}
+
+/// `laura hook` with `event` from `session`, about the call in `fields` (`bash`, `question`).
+#[track_caller]
+fn hook_on(rig: &mut Rig, event: &str, session: &str, fields: Value) {
+    let out = hook_out(rig, event, session, fields);
+    assert!(out.is_empty(), "laura hook printed {out:?}");
+}
+
+/// `laura hook` with `event` from `session` and the hook's other `fields`; it exits 0. Its stdout.
+#[track_caller]
+fn hook_out(rig: &mut Rig, event: &str, session: &str, fields: Value) -> String {
+    let mut json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
+    json.as_object_mut()
+        .expect("a JSON object")
+        .extend(fields.as_object().expect("a JSON object").clone());
+    let out = rig.hook(&json.to_string());
+    assert!(out.status.success(), "laura hook {event} failed");
+    String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
 /// The first `layout` frame that `want` accepts.

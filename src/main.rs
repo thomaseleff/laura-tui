@@ -534,8 +534,8 @@ fn hook() {
     }
 }
 
-/// The hook's `hook_event_name`, `session_id`, `source`, `reason` and call, from its JSON on
-/// stdin. The call hashes the tool's name and input, or the question's server and id:
+/// The hook's `hook_event_name`, `session_id`, `source`, `reason`, call and text, from its JSON
+/// on stdin. The call hashes the tool's name and input, or the question's server and id:
 /// `PermissionRequest` has no `tool_use_id`, and each hook runs the same `laura`, so the hash of
 /// one call matches.
 fn hook_message() -> Result<Message> {
@@ -550,8 +550,20 @@ fn hook_message() -> Result<Message> {
         tool_input: Option<serde_json::Value>,
         mcp_server_name: Option<String>,
         elicitation_id: Option<serde_json::Value>,
+        prompt: Option<String>,
+        last_assistant_message: Option<String>,
     }
     let hook: Hook = serde_json::from_reader(std::io::stdin())?;
+    // `StopFailure` also has a `last_assistant_message`: the API error's text, not a response.
+    let text = match hook.hook_event_name.as_str() {
+        "UserPromptSubmit" => hook.prompt,
+        "Stop" => hook.last_assistant_message,
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => hook
+            .tool_name
+            .as_deref()
+            .map(|n| tool_label(n, hook.tool_input.as_ref())),
+        _ => None,
+    };
     let call = (hook.tool_name.is_some() || hook.mcp_server_name.is_some()).then(|| {
         let mut h = DefaultHasher::new();
         hook.tool_name.hash(&mut h);
@@ -566,7 +578,53 @@ fn hook_message() -> Result<Message> {
         source: hook.source,
         reason: hook.reason,
         call,
+        text,
     })
+}
+
+/// The shell button's label of a tool call: the tool's `name` without an MCP server's
+/// `mcp__<server>__` prefix, then the first line of the first of its `input`'s `command`,
+/// `file_path`, `notebook_path`, `url`, `query`, `pattern`, `skill` and `description`, else of
+/// its first string. A path gives its file name, since the shell button cuts an absolute path
+/// before the name. Cut at 80 characters, so a large input stays off the socket.
+fn tool_label(name: &str, input: Option<&serde_json::Value>) -> String {
+    const MAX: usize = 80;
+    const KEYS: [&str; 8] = [
+        "command",
+        "file_path",
+        "notebook_path",
+        "url",
+        "query",
+        "pattern",
+        "skill",
+        "description",
+    ];
+    let name = name
+        .strip_prefix("mcp__")
+        .and_then(|n| n.split_once("__"))
+        .map_or(name, |(_, tool)| tool);
+    let input = input.and_then(serde_json::Value::as_object);
+    let arg = input
+        .and_then(|i| {
+            KEYS.iter()
+                .find_map(|k| {
+                    let v = i.get(*k)?.as_str()?;
+                    Some(match *k {
+                        "file_path" | "notebook_path" => std::path::Path::new(v)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .unwrap_or(v),
+                        _ => v,
+                    })
+                })
+                .or_else(|| i.values().find_map(serde_json::Value::as_str))
+        })
+        .and_then(|a| a.lines().map(str::trim).find(|l| !l.is_empty()));
+    let label = arg.map_or_else(|| name.to_string(), |a| format!("{name} {a}"));
+    if label.chars().count() <= MAX {
+        return label;
+    }
+    label.chars().take(MAX - 1).chain(['…']).collect()
 }
 
 /// Send one request to the current workspace's socket ($LAURA_TAB) and print its response. Never touches ratatui.

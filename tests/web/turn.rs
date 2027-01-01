@@ -4,36 +4,12 @@
 //! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
 //! agent's exit forget the turn; an `Enter` at a prompt keeps the say, and a new session ends it; a
 //! hook from another session changes nothing; a context clear starts the new chat's session, but not
-//! after the agent's chat exits.
+//! after the agent's chat exits; the tool at work names itself; and a turn that ends with no
+//! response waits for the user.
 
 use laura::tab::held_notice;
 
 use super::*;
-
-/// `laura hook` with `event` from `session`; it prints nothing and exits 0.
-#[track_caller]
-fn hook(rig: &mut Rig, event: &str, session: &str) {
-    hook_on(rig, event, session, json!({}));
-}
-
-/// `laura hook` with `event` from `session`, about the call in `fields` (`bash`, `question`).
-#[track_caller]
-fn hook_on(rig: &mut Rig, event: &str, session: &str, fields: Value) {
-    let out = hook_out(rig, event, session, fields);
-    assert!(out.is_empty(), "laura hook printed {out:?}");
-}
-
-/// `laura hook` with `event` from `session` and the hook's other `fields`; it exits 0. Its stdout.
-#[track_caller]
-fn hook_out(rig: &mut Rig, event: &str, session: &str, fields: Value) -> String {
-    let mut json = json!({"hook_event_name": event, "session_id": session, "cwd": "/"});
-    json.as_object_mut()
-        .expect("a JSON object")
-        .extend(fields.as_object().expect("a JSON object").clone());
-    let out = rig.hook(&json.to_string());
-    assert!(out.status.success(), "laura hook {event} failed");
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
 
 /// The `SessionStart` hook of the chat `session`, which Claude Code starts on `source`.
 #[track_caller]
@@ -247,9 +223,9 @@ fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
 
     hook(&mut rig, "PermissionRequest", &name);
     layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
-    // `Esc` declines the prompt, and no hook comes after it.
+    // `Esc` declines the prompt and ends the turn, and no hook comes after it.
     type_in(&mut ws, 0, b"\x1b")?;
-    layout_when(&mut rig, &mut ws, "idle", |l| l["turn"] == "idle");
+    layout_when(&mut rig, &mut ws, "ended", |l| l["turn"] == "ended");
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura review · pane #1 · ");
@@ -275,6 +251,11 @@ fn the_status_follows_the_wait_and_the_turn() -> Result<()> {
     // `Enter` answers the prompt; Laura can't tell the turn until the next hook.
     type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "answered", |l| l["status"] == "idle");
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
+    // A turn that ends with no response waits for the user's next prompt.
+    hook(&mut rig, "Interrupt", &name);
+    layout_when(&mut rig, &mut ws, "ended", |l| l["status"] == "waiting");
     hook(&mut rig, "UserPromptSubmit", &name);
     layout_when(&mut rig, &mut ws, "working", |l| l["status"] == "working");
     hook(&mut rig, "Stop", &name);
@@ -513,5 +494,96 @@ fn an_exit_keeps_the_hooks_from_a_clear_in_another_chat() -> Result<()> {
         out.starts_with("This chat runs in a Laura workspace."),
         "{out}"
     );
+    Ok(())
+}
+
+#[test]
+fn the_tool_at_work_names_itself() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-tool")?;
+    hook_on(
+        &mut rig,
+        "PreToolUse",
+        &name,
+        bash("cargo nextest run\n--no-fail-fast"),
+    );
+    let l = layout_when(&mut rig, &mut ws, "the tool", |l| l["turn"] == "working");
+    assert_eq!(l["tool"], "Bash cargo nextest run", "{l}");
+    // A parallel call's end keeps the latest tool.
+    hook_on(&mut rig, "PostToolUse", &name, bash("ls"));
+    let mcp = json!({"tool_name": "mcp__chrome-devtools__click", "tool_input": {"uid": "1_2"}});
+    hook_on(&mut rig, "PreToolUse", &name, mcp);
+    layout_when(&mut rig, &mut ws, "the MCP tool", |l| {
+        l["tool"] == "click 1_2"
+    });
+    // A file's tool names the file, not its absolute path, which the shell button cuts.
+    for (call, label) in [
+        (
+            json!({"tool_name": "Read", "tool_input": {"file_path": "/home/u/laura/src/tab/mod.rs"}}),
+            "Read mod.rs",
+        ),
+        (
+            json!({"tool_name": "NotebookEdit", "tool_input": {"cell_id": "c1", "notebook_path": "/x/a.ipynb"}}),
+            "NotebookEdit a.ipynb",
+        ),
+        (
+            json!({"tool_name": "Skill", "tool_input": {"args": "453", "skill": "ld-trail"}}),
+            "Skill ld-trail",
+        ),
+    ] {
+        hook_on(&mut rig, "PreToolUse", &name, call);
+        layout_when(&mut rig, &mut ws, label, |l| l["tool"] == label);
+    }
+    let long = format!("echo {}", "x".repeat(100));
+    hook_on(&mut rig, "PreToolUse", &name, bash(&long));
+    let l = layout_when(&mut rig, &mut ws, "the long tool", |l| {
+        l["tool"]
+            .as_str()
+            .is_some_and(|t| t.starts_with("Bash echo"))
+    });
+    let tool = l["tool"].as_str().unwrap_or_default();
+    assert!(tool.chars().count() == 80 && tool.ends_with('…'), "{tool}");
+
+    // A permission prompt, then a parallel call that starts: the prompt still waits and holds.
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
+    let l = layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    assert_eq!(l["tool"], Value::Null, "{l}");
+    hook_on(&mut rig, "PreToolUse", &name, bash("ls"));
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["text"], held_notice("claude"), "{acted}");
+    // The asked call's end names the tool again.
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
+    layout_when(&mut rig, &mut ws, "the asked tool", |l| {
+        l["tool"] == "Bash cargo test"
+    });
+    // Also after an `Enter` at the prompt, which Laura can't tell from a "No".
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo build"));
+    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
+    type_in(&mut ws, 0, b"\r")?;
+    layout_when(&mut rig, &mut ws, "answered", |l| l["turn"] == "unknown");
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo build"));
+    layout_when(&mut rig, &mut ws, "the answered tool", |l| {
+        l["tool"] == "Bash cargo build"
+    });
+    Ok(())
+}
+
+#[test]
+fn a_turn_that_ends_with_no_response_waits_for_the_user() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-ended")?;
+    for end in ["Interrupt", "StopFailure"] {
+        hook(&mut rig, "UserPromptSubmit", &name);
+        layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+        hook(&mut rig, end, &name);
+        let l = layout_when(&mut rig, &mut ws, end, |l| l["turn"] == "ended");
+        assert_eq!(l["status"], "waiting", "{end}: {l}");
+    }
+    // `Esc` during a turn ends it, also when no `Interrupt` comes.
+    hook(&mut rig, "UserPromptSubmit", &name);
+    layout_when(&mut rig, &mut ws, "working", |l| l["turn"] == "working");
+    type_in(&mut ws, 0, b"\x1b")?;
+    layout_when(&mut rig, &mut ws, "Esc", |l| l["turn"] == "ended");
+    // An ended turn holds no paste.
+    let acted = submit(&mut rig, &mut ws);
+    assert_eq!(acted["ok"], true, "{acted}");
     Ok(())
 }

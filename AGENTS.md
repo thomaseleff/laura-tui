@@ -185,7 +185,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **start canvas** | The page the web app shows beside the shell while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
 | **shell button** | The button in the middle of the web app's bottom line that opens and closes the drawer, and shows the agent's latest say while the drawer is closed. | chip, pill |
 | **History** | The list in the web app's drawer of what the agent did through Laura in its session: one row for each `laura` command, each say, each submitted inline review and each reply to a say. A click on a row shows its command again. | chat, timeline, feed, log |
-| **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply and each submitted inline review. `laura journal` prints the journal. | log, transcript |
+| **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |
 | **file pane** | A pane rendering a file (`open`, `diff`). | panel, doc pane |
 | **tail pane** | A file pane opened by `laura tail`. | log pane |
@@ -225,7 +225,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |
 | **hint line** | A bottom line in the workspace listing the keystrokes for the current context. | footer |
 | **status bar** | The list on the right of the web app's bottom line of what needs the user's attention. | footer |
-| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review, or whose agent shows a permission prompt or a question in the shell. | blocked, idle, pending |
+| **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review, or whose agent shows a permission prompt or a question in the shell, or whose agent's turn ended with no response. | blocked, idle, pending |
 | **unseen marker** | A dot before a pane's name in the web app when the pane changed while the user worked in another pane. | notice, badge, unread dot |
 | **keystroke** | A key or key combination the user presses (`c`, `Ctrl+L`, `]d`). | key |
 | **overflow** (n., v.) | Content taller than its pane, which the user scrolls to read in full. | clipped, below the fold, doesn't fit |

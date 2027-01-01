@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::browser::{self, Browser, Page};
 use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, is_runtime_temp, session_path};
+use crate::journal::{Event, Journal, is_runtime_temp, own_record, session_path};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
 use crate::panel::{self, Panel, bracketed_paste};
 use crate::platform::runtime_dir;
@@ -480,7 +480,7 @@ pub struct Tab {
     pub pending_focus: Option<PaneId>,
     /// Tab hosts an agent (declared via `laura ready`); gates review injection.
     pub agent: bool,
-    /// Per-session journal, created on `ready` (names + audits composition events).
+    /// The session's journal, created on `ready`.
     pub journal: Option<Journal>,
     /// The session label from the latest `laura ready --title`.
     pub title: Option<String>,
@@ -490,6 +490,9 @@ pub struct Tab {
     turn: turn::Turn,
     /// Whether the journal's chat runs, for a context clear's hook.
     chat: Chat,
+    /// The latest prompt from a session that isn't the journal's, with that session's journal
+    /// path: a new chat's first prompt comes before its `ready`, which journals it.
+    held: Option<(PathBuf, String)>,
     /// What passed through Laura in the current session (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
@@ -576,6 +579,7 @@ impl Tab {
             wait: wait::Wait::default(),
             turn: turn::Turn::default(),
             chat: Chat::default(),
+            held: None,
             history: history::History::default(),
             shell_size: None,
             docked: false,
@@ -639,12 +643,14 @@ impl Tab {
     /// The one place that journals an event, so each command, say and review that the History
     /// lists gets its row here.
     pub(super) fn log_event(&mut self, event: Event) {
+        let path = event
+            .pane()
+            .and_then(|pane| self.panels.get(&pane))
+            .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
-            j.log(&event);
+            j.log(&event, path.as_deref());
         }
-        let panels = &self.panels;
-        self.history
-            .push(&event, |pane| panels.get(&pane).map(|p| p.path.clone()));
+        self.history.push(&event, path);
     }
 
     /// The agent's latest `say` in this session, with a count that names it over the tab's life.
@@ -710,34 +716,54 @@ impl Tab {
         }
     }
 
-    /// `laura hook`: the hook `event` moves the agent's turn on, only from the journal's session,
-    /// so a `claude -p` that runs in the shell leaves the turn as it is.
+    /// `laura hook`: the hook `event` moves the agent's turn on, and journals the prompt or the
+    /// response `text`, only from the journal's session, so a `claude -p` that runs in the shell
+    /// leaves the turn and the journal as they are. Another session's prompt waits for its `ready`.
     pub(super) fn hook(
         &mut self,
         event: &str,
         session: Option<&str>,
         reason: Option<&str>,
         call: Option<u64>,
+        text: Option<String>,
     ) {
-        let ours = session.is_some_and(|s| {
-            let path = session_path(s);
-            self.journal.as_ref().is_some_and(|j| j.path() == path)
-        });
-        if ours {
-            // An exit, not a clear: a clear in another chat mustn't start a session, but a
-            // resume of this one takes the hooks again.
-            self.chat = if event == "SessionEnd" && reason != Some("clear") {
-                Chat::Exited
-            } else {
-                Chat::Live
-            };
-            self.turn.hook(event, call);
+        tracing::debug!(event, session, "hook");
+        let Some(path) = session.map(session_path) else {
+            return;
+        };
+        if self.journal.as_ref().is_none_or(|j| j.path() != path) {
+            if let ("UserPromptSubmit", Some(t)) = (event, text) {
+                self.held = Some((path, t));
+            }
+            return;
+        }
+        // An exit, not a clear: a clear in another chat mustn't start a session, but a resume of
+        // this one takes the hooks again.
+        self.chat = if event == "SessionEnd" && reason != Some("clear") {
+            Chat::Exited
+        } else {
+            Chat::Live
+        };
+        self.turn.hook(event, call, text.as_deref());
+        match (event, text) {
+            ("UserPromptSubmit", Some(t)) => self.prompt(t),
+            ("Stop", Some(t)) if !t.trim().is_empty() => {
+                self.log_event(Event::Response { body: t })
+            }
+            _ => {}
+        }
+    }
+
+    /// The user's prompt `body` in the journal's chat, unless Laura wrote it (`own_record`).
+    pub(super) fn prompt(&mut self, body: String) {
+        if !body.trim().is_empty() && !own_record(&body) {
+            self.log_event(Event::Prompt { body });
         }
     }
 
     /// The agent's turn (`turn.rs`), for the web app's shell button.
-    pub(crate) fn turn(&self) -> turn::Turn {
-        self.turn
+    pub(crate) fn turn(&self) -> &turn::Turn {
+        &self.turn
     }
 
     /// A send may keep the focus on the panes only while a hook tells the turn: without hooks,
@@ -765,12 +791,17 @@ impl Tab {
             .expect("review_gate found the pane");
         // Read the count first: a sent review clears the threads.
         let (path, comments) = (p.path.clone(), p.thread_count());
-        let res = p.submit_review(pane, body, |r| paste_into_shell(pty, r));
+        let mut block = String::new();
+        let res = p.submit_review(pane, body, |r| {
+            block = r.into();
+            paste_into_shell(pty, r)
+        });
         self.log_event(Event::Review {
             pane,
             path,
             comments,
             body: body.into(),
+            block,
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         // The cause is in the journal; the notice stays fixed.
@@ -805,12 +836,17 @@ impl Tab {
         p.set_cursor_line(line);
         p.author_note(text);
         let path = p.path.clone();
-        let res = p.submit_thread(pane, |r| paste_into_shell(pty, r));
+        let mut block = String::new();
+        let res = p.submit_thread(pane, |r| {
+            block = r.into();
+            paste_into_shell(pty, r)
+        });
         self.log_event(Event::Review {
             pane,
             path,
             comments: 1,
             body: String::new(),
+            block,
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         res.map_err(|_| Error::ThreadFailed)?;
@@ -837,8 +873,8 @@ impl Tab {
             .map(panel::say_quote)
             .filter(|q| !q.is_empty());
         let block = match quote {
-            Some(q) => format!("[laura reply · re: \"{q}\"]\n{text}"),
-            None => format!("[laura reply]\n{text}"),
+            Some(q) => format!("{} · re: \"{q}\"]\n{text}", panel::REPLY_HEAD),
+            None => format!("{}]\n{text}", panel::REPLY_HEAD),
         };
         let res = paste_into_shell(&self.pty, &block);
         self.log_event(Event::Reply {
@@ -1144,7 +1180,7 @@ impl Tab {
 
     /// Whether the agent waits, works or idles (`status.rs`), for each list of workspaces.
     pub fn status(&self) -> Status {
-        Status::new(self.wait.waiting(), self.turn)
+        Status::new(self.wait.waiting(), &self.turn)
     }
 
     /// The bell count that names the current wait, for the web app's `seen`.
