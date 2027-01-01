@@ -876,6 +876,8 @@ fn the_search_finds_a_session_by_a_records_text() -> Result<()> {
     assert_eq!(sessions(&s, "?q=giraffe")?, Vec::<Value>::new());
     // The label and the folder find a session too, with no snippet.
     assert_eq!(sessions(&s, "?q=task")?.len(), 2);
+    // The folder as the page shows it, not as the journal holds it.
+    assert_eq!(sessions(&s, "?q=%7E%2Fa")?.len(), 2);
     Ok(())
 }
 

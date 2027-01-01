@@ -410,9 +410,7 @@ fn list_sessions(stream: &mut TcpStream, req: &Req) -> Result<()> {
         .param("q")
         .and_then(http::pct_decode)
         .unwrap_or_default();
-    let mut list = journal::sessions(&q);
-    list.iter_mut().for_each(shown);
-    json_reply(stream, &Value::Array(list))
+    json_reply(stream, &Value::Array(journal::sessions(&q)))
 }
 
 /// The session whose id is in the query, with its records.
@@ -422,18 +420,8 @@ fn show_session(stream: &mut TcpStream, req: &Req) -> Result<()> {
         .and_then(http::pct_decode)
         .unwrap_or_default();
     match journal::session(&id) {
-        Some(mut s) => {
-            shown(&mut s);
-            json_reply(stream, &s)
-        }
+        Some(s) => json_reply(stream, &s),
         None => text(stream, "404 Not Found", ""),
-    }
-}
-
-/// A session's folder as the page shows it, as `listed` shows a workspace's.
-fn shown(s: &mut Value) {
-    if let Some(root) = s["root"].as_str() {
-        s["root"] = shown_root(Path::new(root)).into();
     }
 }
 

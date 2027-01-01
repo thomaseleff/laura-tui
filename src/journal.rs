@@ -465,14 +465,16 @@ pub(crate) fn session(id: &str) -> Option<Value> {
     Some(s)
 }
 
-/// What a session's list row and page heading show.
+/// What a session's list row and page heading show, with the folder as the page shows it.
 fn head(id: &str, events: &[Value], records: usize) -> Value {
     let ready = events.iter().rev().find(|e| e["type"] == "ready");
     let last = |key: &str| events.iter().rev().find_map(|e| e[key].as_str());
     json!({
         "id": id,
         "label": ready.and_then(|e| e["title"].as_str()),
-        "root": ready.and_then(|e| e["root"].as_str()),
+        "root": ready
+            .and_then(|e| e["root"].as_str())
+            .map(|r| crate::platform::shown_root(Path::new(r))),
         "agent": last("agent"),
         "start": events.iter().map(ts).min().unwrap_or(0),
         "end": events.iter().map(ts).max().unwrap_or(0),
