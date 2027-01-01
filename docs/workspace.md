@@ -41,7 +41,7 @@ When the agent waits for you, for example at a permission prompt or after you in
 - The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
-- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed. See [Open a running workspace](#open-a-running-workspace).
+- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed or while the page shows Sessions. See [Open a running workspace](#open-a-running-workspace).
 
 The wait ends when you:
 
@@ -220,7 +220,7 @@ On the Laura server's page, the workspace fills the page beside the rail, and it
 
 A session label that is too long for the side nav ends in "…". Hold the pointer over the row to see the whole session label.
 
-While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
+While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, or while the page shows [Sessions](#read-past-sessions), the rail's **Workspaces** tab shows an amber dot.
 
 In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends, or while Laura can't tell the agent's turn, for example after you answer a permission prompt, until the tool call ends.
 

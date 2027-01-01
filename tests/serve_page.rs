@@ -589,7 +589,8 @@ fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
 }
 
 /// #355: while the side nav is condensed, the rail's Workspaces tab shows a workspace's wait, with
-/// no reload; the pinned side nav shows the wait on the workspace's row.
+/// no reload; the pinned side nav shows the wait on the workspace's row, and the rail shows it
+/// again while Sessions shows (#454).
 #[cfg(unix)] // the shell rings the bell only on unix
 #[test]
 fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
@@ -619,6 +620,10 @@ fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
                 && r.title === r.querySelector('.t').textContent + ' · Waiting for you'; }})()"
     );
     c.wait("the wait on the side nav's row", &row, || {});
+    // Sessions hides the pinned side nav, so the rail shows the wait (#454).
+    c.eval("document.getElementById('sstab').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.wait("the dot while Sessions shows", dot, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

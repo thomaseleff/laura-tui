@@ -48,6 +48,7 @@ function paintView() {
   document.body.classList.toggle("sessions", sview);
   $("sstab").classList.toggle("on", sview);
   $("wstab").classList.toggle("on", !sview);
+  paintRail();
 }
 
 async function load() {
@@ -245,8 +246,9 @@ function paintChrome() {
   paintNav();
 }
 
-// The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed.
-const railWait = () => sideNav !== "pinned" && list.some(r => r.status === "waiting");
+// The Workspaces tab's dot: a workspace waits, and the side nav that would show it is condensed,
+// or Sessions hides it.
+const railWait = () => (sview || sideNav !== "pinned") && list.some(r => r.status === "waiting");
 
 function paintRail() {
   const p = $("pin"), pinned = sideNav === "pinned";
