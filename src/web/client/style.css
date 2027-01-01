@@ -1133,11 +1133,31 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
   background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
 }
 .sv .sq input:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-#sfolder {
-  width: 100%; box-sizing: border-box; margin: 0 0 10px; font: 13px var(--sans); padding: 6px 8px; color: var(--fg);
-  background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
+/* The folder filter: a button that takes the accent color while a folder is chosen, and its popover. */
+.nh .sfbtn {
+  margin-left: auto; align-self: center; width: 28px; height: 28px; display: grid; place-items: center; border: 0;
+  border-radius: 7px; background: none; color: var(--mute); cursor: pointer;
 }
-#sfolder:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+.nh .sfbtn:hover { background: #eef0f4; color: var(--fg); }
+.nh .sfbtn.on { color: var(--acc); }
+.nh .sfbtn .ic { width: 16px; height: 16px; }
+#sfpop {
+  margin: 0; inset: auto; width: 300px; box-sizing: border-box; padding: 8px; color: var(--fg);
+  background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
+}
+#sfpop .sq { margin-bottom: 6px; }
+#sfolders { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+#sfolders li {
+  display: grid; grid-template: "t n k" auto "p n k" auto / minmax(0, 1fr) auto 14px; column-gap: 8px; align-items: center;
+  padding: 5px 8px; border-radius: 6px; cursor: pointer; user-select: none;
+}
+#sfolders li:is(:hover, .sel) { background: var(--acc-soft); }
+#sfolders li.none { cursor: default; background: none; color: var(--mute); }
+#sfolders .t { grid-area: t; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sfolders .p { grid-area: p; font: 11.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sfolders .n { grid-area: n; font-size: 12px; color: var(--mute); }
+#sfolders li::after { grid-area: k; content: ""; color: var(--acc); }
+#sfolders li[aria-selected=true]::after { content: "✓" / ""; }
 .srow {
   width: 100%; display: block; padding: 6px 8px 6px 16px; border: 0; border-radius: 8px; background: none;
   color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;

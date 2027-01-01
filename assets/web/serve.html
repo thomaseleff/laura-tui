@@ -17,11 +17,14 @@
 </nav>
 <aside id="navp" aria-label="Workspaces" hidden></aside>
 <aside id="snav" aria-label="Sessions" hidden>
-  <div class="nh">Sessions <span class="mute" id="scount"></span></div>
+  <div class="nh">Sessions <span class="mute" id="scount"></span><button class="sfbtn" id="sfbtn" popovertarget="sfpop" title="Filter by folder" aria-label="Filter by folder"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 1.5v-7z"/></svg></button></div>
   <div class="sq"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="sq" placeholder="Search sessions" aria-label="Search sessions" spellcheck="false" autocomplete="off"></div>
-  <select id="sfolder" aria-label="Folder"></select>
   <div id="slist"></div>
 </aside>
+<div id="sfpop" popover>
+  <div class="sq"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="sfq" placeholder="Search folders" aria-label="Search folders" role="combobox" aria-controls="sfolders" aria-expanded="true" spellcheck="false" autocomplete="off"></div>
+  <ul id="sfolders" role="listbox" aria-label="Folders"></ul>
+</div>
 <main id="sessions" hidden></main>
 <main id="signed" hidden>
   <h1>Workspaces</h1>

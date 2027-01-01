@@ -330,7 +330,7 @@ $("rail").onkeydown = $("navp").onkeydown = e => {
 addEventListener("focusin", e => e.target.closest?.("#rail, #navp") || unfloat());
 addEventListener("blur", unfloat);
 
-// Sessions: the side nav's search, folder filters and sessions by folder, and the chosen session's
+// Sessions: the side nav's search, folder filter and sessions by folder, and the chosen session's
 // records, each run of one actor's records under one avatar.
 // shortcut: the shown session doesn't refresh while its agent works; a click on its row reads it again.
 function showSessions() {
@@ -368,18 +368,16 @@ const day = at => new Date(at).toLocaleString([], { month: "short", day: "numeri
 const hm = at => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 function paintSessions() {
-  // Newest folder first, as `slist` comes; a session with no folder shows only in All folders.
-  const folders = [...Map.groupBy(slist.filter(s => s.root), s => s.root)];
-  if (!folders.some(([f]) => f === sfolder)) sfolder = null;
+  // The chosen folder stays when a search or a new list holds none of its sessions.
   const rows = slist.filter(s => sfolder === null || s.root === sfolder);
   if (!rows.some(s => s.id === scur)) scur = rows[0]?.id ?? null;
   const q = $("sq").value.trim();
   $("scount").textContent = q ? `${rows.length} found` : String(rows.length);
-  $("sfolder").replaceChildren(
-    new Option(`All folders (${slist.length})`, ""),
-    ...folders.map(([f, ss]) => new Option(`${f} (${ss.length})`, f)),
-  );
-  $("sfolder").value = sfolder ?? "";
+  paintFolders();
+  const filter = sfolder === null ? "Filter by folder" : `Filter by folder: ${sfolder}`;
+  $("sfbtn").classList.toggle("on", sfolder !== null);
+  $("sfbtn").title = filter;
+  $("sfbtn").setAttribute("aria-label", filter);
   const groups = [...Map.groupBy(rows, s => s.root ?? "")].map(([root, ss]) => {
     const g = el("div", "ng"), ul = el("ul", "nl");
     ul.append(...ss.map(s => {
@@ -398,6 +396,51 @@ function paintSessions() {
   const none = el("div", "gh", q ? "No session matches." : "No sessions yet.");
   keepFocus($("slist"), groups.length ? groups : [none]);
   if (scur !== sshown?.id) openSession(scur);
+}
+
+// The folder filter's list: All folders, then each folder, newest session first, with the chosen
+// folder also at 0. A session with no folder shows only in All folders. The search keeps the
+// folders whose path holds its text, in ASCII case as the sessions' search.
+function paintFolders() {
+  const folders = [...Map.groupBy(slist.filter(s => s.root), s => s.root)];
+  if (sfolder !== null && !folders.some(([f]) => f === sfolder)) folders.push([sfolder, []]);
+  const ascii = t => t.replace(/[A-Z]/g, c => c.toLowerCase());
+  const q = ascii($("sfq").value.trim());
+  const option = (root, name, parent, n) => {
+    const li = el("li");
+    li.setAttribute("role", "option");
+    li.dataset.root = root;
+    if (root === (sfolder ?? "")) li.setAttribute("aria-selected", "true");
+    li.append(el("span", "t", name));
+    if (parent) li.append(el("span", "p", parent));
+    li.append(el("span", "n", String(n)));
+    return li;
+  };
+  const opts = folders.filter(([f]) => ascii(f).includes(q)).map(([f, ss]) => {
+    const name = f.split(/[\\/]/).filter(Boolean).at(-1) ?? f;
+    return option(f, name, f.slice(0, f.lastIndexOf(name)).replace(/[\\/]$/, ""), ss.length);
+  });
+  if (!q) opts.unshift(option("", "All folders", "", slist.length));
+  opts.forEach((li, i) => (li.id = `sfo${i}`));
+  $("sfq").removeAttribute("aria-activedescendant");
+  $("sfolders").replaceChildren(...(opts.length ? opts : [el("li", "none", "No folder matches.")]));
+}
+
+// The option that `Enter` chooses, marked as `$("dirs")` marks a row.
+function markFolder(li) {
+  if (!li) return;
+  $("sfolders").querySelector(".sel")?.classList.remove("sel");
+  li.classList.add("sel");
+  li.scrollIntoView({ block: "nearest" });
+  $("sfq").setAttribute("aria-activedescendant", li.id);
+}
+
+function chooseFolder(li) {
+  if (!li) return;
+  sfolder = li.dataset.root || null;
+  $("sfpop").hidePopover();
+  paintSessions();
+  $("sfbtn").focus();
 }
 
 // Read session `id` and show it; a reply for a session that is no longer chosen comes late.
@@ -473,7 +516,26 @@ function card(r) {
 }
 
 $("sq").oninput = searchSessions;
-$("sfolder").onchange = e => ((sfolder = e.target.value || null), paintSessions());
+// The popover opens under the filter button, at its right edge, with an empty search.
+$("sfpop").ontoggle = e => {
+  if (e.newState !== "open") return;
+  $("sfq").value = "";
+  paintFolders();
+  const r = $("sfbtn").getBoundingClientRect(), pop = $("sfpop");
+  pop.style.top = `${r.bottom + 4}px`;
+  pop.style.left = `${Math.max(8, r.right - pop.offsetWidth)}px`;
+  $("sfq").focus();
+};
+$("sfq").oninput = paintFolders;
+$("sfq").onkeydown = e => {
+  const opts = [...$("sfolders").querySelectorAll("li[data-root]")], i = opts.findIndex(li => li.classList.contains("sel"));
+  if (e.key === "Enter") chooseFolder(opts[i] ?? opts[0]);
+  else if (e.key === "ArrowDown") markFolder(opts[Math.min(i + 1, opts.length - 1)]);
+  else if (e.key === "ArrowUp") markFolder(opts[Math.max(i - 1, 0)]);
+  else return;
+  e.preventDefault();
+};
+$("sfolders").onclick = e => chooseFolder(e.target.closest("li[data-root]"));
 // The Laura server serves no files: a link opens a web page in a new tab, and another link does nothing.
 $("sessions").onclick = e => {
   const a = e.target.closest("a");

@@ -223,7 +223,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **Sessions** | The view of the Laura server's page that the magnifying glass on the rail shows: the sessions that the journals hold, in every folder, and one session's records. | history, archive, log |
 | **record** | One card of a session on **Sessions**: a `laura` command, a say, a prompt, a response, a reply or a submitted inline review, from the journal. | entry, item, event (in prose) |
 | **avatar** | The round mark on **Sessions** at the start of each run of records by one actor: **Y** for the user, the agent's first letter for the agent. | pin, icon, badge |
-| **folder filter** | The list under the search field of **Sessions**, which keeps only the sessions of one folder, or **All folders**. | chip, pill, tag |
+| **folder filter** | The filter button beside **Sessions** in the side nav and its list of folders, which keeps only the sessions of one folder, or **All folders**. | chip, pill, tag, dropdown |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
 | **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |

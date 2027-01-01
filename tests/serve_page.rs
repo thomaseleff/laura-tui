@@ -1169,8 +1169,9 @@ fn click_on(c: &client_rig::Client, selector: &str) -> Result<()> {
 }
 
 /// #454: the magnifying glass on the rail shows the past sessions by folder, newest first, and the
-/// newest session's records under one avatar for each run. A folder filter and the search keep
-/// only the sessions that match; **Workspaces** shows the list of the workspaces again.
+/// newest session's records under one avatar for each run. The folder filter and the search keep
+/// only the sessions that match, and the chosen folder stays across a search; **Workspaces** shows
+/// the list of the workspaces again.
 #[test]
 fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     let Some((chrome, _one)) = browser_rig::chrome() else {
@@ -1214,35 +1215,45 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
             && document.querySelectorAll('#sessions .srec').length === 3; })()";
     c.wait("the newest session", shown, || {});
 
-    let options =
-        "[...document.querySelectorAll('#sfolder option')].map(o => o.textContent).join()";
-    assert_eq!(
-        c.eval(options),
-        Ok(json!("All folders (2),~/beta (1),~/alpha (1)"))
-    );
-    // The browser draws a select's open list outside the page, where a click of CDP's can't reach,
-    // so the test picks the folder as that list does.
-    let choose = |folder: &str| {
-        c.eval(&format!(
-            "(s => {{ s.value = {folder:?}; s.dispatchEvent(new Event('change')); }})(document.getElementById('sfolder'))"
-        ))
-        .map_err(anyhow::Error::msg)
-    };
-    choose("~/alpha")?;
-    let alpha = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'old' \
+    click_on(&c, "#slist .srow[data-key='old']")?;
+    let marked = "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'old' \
         && document.querySelector('#sessions h1')?.textContent === 'Old task'";
-    c.wait("the folder's session", alpha, || {});
-    choose("")?;
-    click_on(&c, "#slist .srow[data-key='new']")?;
-    let marked = "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'new' \
-        && document.querySelector('#sessions h1')?.textContent === 'New task'";
     c.wait("the mark on the chosen row alone", marked, || {});
 
+    // The filter button opens the folders: name, parent and count, newest first.
+    click_on(&c, "#sfbtn")?;
+    let open = "document.getElementById('sfpop').matches(':popover-open') \
+        && document.activeElement?.id === 'sfq'";
+    c.wait("the folder popover", open, || {});
+    let options = "[...document.querySelectorAll('#sfolders li')] \
+        .map(li => [...li.children].map(e => e.textContent).join(' ')).join()";
+    assert_eq!(
+        c.eval(options),
+        Ok(json!("All folders 2,beta ~ 1,alpha ~ 1"))
+    );
+    let chosen = "[...document.querySelectorAll('#sfolders [aria-selected]')].map(li => li.textContent).join()";
+    assert_eq!(c.eval(chosen), Ok(json!("All folders2")));
+    c.type_text("alp");
+    c.press(client_rig::ENTER);
+    let alpha = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'old' \
+        && !document.getElementById('sfpop').matches(':popover-open') \
+        && document.getElementById('sfbtn').classList.contains('on')";
+    c.wait("the folder's session", alpha, || {});
+
+    // A search with no hit in the chosen folder keeps the folder.
     click_on(&c, "#sq")?;
     c.type_text("zebra");
+    let none = "document.querySelector('#slist .gh')?.textContent === 'No session matches.' \
+        && document.getElementById('sfbtn').classList.contains('on')";
+    c.wait("no session in the folder", none, || {});
+
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    click_on(&c, "#sfolders li[data-root='']")?;
     let found = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'new' \
         && document.querySelector('#slist .srow .s')?.textContent === 'Find the zebra.' \
-        && document.getElementById('scount').textContent === '1 found'";
+        && document.getElementById('scount').textContent === '1 found' \
+        && !document.getElementById('sfbtn').classList.contains('on')";
     c.wait("the session that holds the word", found, || {});
 
     click_on(&c, "#wstab")?;
