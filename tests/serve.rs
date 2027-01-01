@@ -867,17 +867,25 @@ fn the_search_finds_a_session_by_a_records_text() -> Result<()> {
             response(2, "The parser drops the Zebra token now."),
         ],
     )?;
-    journal(&s, "miss", &[ready, response(3, "Nothing to see.")])?;
+    journal(&s, "miss", &[ready.clone(), response(3, "Nothing to see.")])?;
+    let paste = "<pasted_content id=\"d8b7\">\nthe okapi log\n</pasted_content id=\"d8b7\">";
+    journal(
+        &s,
+        "paste",
+        &[ready, json!({"type": "prompt", "ts": 4, "body": paste})],
+    )?;
 
     let found = sessions(&s, "?q=zebra%20TOKEN")?;
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(found[0]["id"], "hit");
     assert_eq!(found[0]["snippet"], "The parser drops the Zebra token now.");
     assert_eq!(sessions(&s, "?q=giraffe")?, Vec::<Value>::new());
+    // The snippet shows the paste, not Claude Code's marks around it.
+    assert_eq!(sessions(&s, "?q=okapi")?[0]["snippet"], "the okapi log");
     // The label and the folder find a session too, with no snippet.
-    assert_eq!(sessions(&s, "?q=task")?.len(), 2);
+    assert_eq!(sessions(&s, "?q=task")?.len(), 3);
     // The folder as the page shows it, not as the journal holds it.
-    assert_eq!(sessions(&s, "?q=%7E%2Fa")?.len(), 2);
+    assert_eq!(sessions(&s, "?q=%7E%2Fa")?.len(), 3);
     Ok(())
 }
 
@@ -993,6 +1001,8 @@ fn a_journal_from_before_453_shows_says_replies_and_reviews() -> Result<()> {
             json!({"type": "reply", "ts": 6, "body": "Lost.", "error": "no shell"}),
             json!({"type": "review", "ts": 7, "pane": 2, "path": "/w/main.rs", "comments": 2,
                    "body": "Rename it."}),
+            // Between #274 and #276, Laura wrote the chat's message box as `message`.
+            json!({"type": "message", "ts": 8, "body": "Thanks."}),
         ],
     )?;
     let v = session(&s, "old")?;
@@ -1000,7 +1010,9 @@ fn a_journal_from_before_453_shows_says_replies_and_reviews() -> Result<()> {
     let kinds: Vec<&str> = r.iter().filter_map(|r| r["kind"].as_str()).collect();
     assert_eq!(
         kinds,
-        ["command", "command", "command", "say", "reply", "review"]
+        [
+            "command", "command", "command", "say", "reply", "review", "prompt"
+        ]
     );
     assert_eq!(r[2]["target"], "main.rs:L7");
     assert_eq!(r[4]["html"], "<p>Why?</p>\n");
@@ -1009,6 +1021,10 @@ fn a_journal_from_before_453_shows_says_replies_and_reviews() -> Result<()> {
         (&json!("main.rs"), &json!(2))
     );
     assert_eq!(r[5]["html"], "<p>Rename it.</p>\n");
+    assert_eq!(
+        (&r[6]["by"], &r[6]["html"]),
+        (&json!("user"), &json!("<p>Thanks.</p>\n"))
+    );
     Ok(())
 }
 

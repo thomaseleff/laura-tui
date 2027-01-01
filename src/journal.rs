@@ -493,7 +493,7 @@ enum Kind {
     /// A `laura` command: its name and what it acted on.
     Command { verb: String, target: String },
     /// A prompt, response, say or reply, as markdown.
-    Text { kind: &'static str, body: String },
+    Text { text: Text, body: String },
     /// `threads`: the review's block after its head line and its review body.
     Review {
         path: String,
@@ -503,24 +503,67 @@ enum Kind {
     },
 }
 
+#[derive(Clone, Copy)]
+enum Text {
+    Prompt,
+    Response,
+    Say,
+    Reply,
+}
+
+impl Text {
+    fn name(self) -> &'static str {
+        match self {
+            Text::Prompt => "prompt",
+            Text::Response => "response",
+            Text::Say => "say",
+            Text::Reply => "reply",
+        }
+    }
+}
+
+impl Kind {
+    /// Whose record it is: the user writes a prompt, an inline review and a reply.
+    fn by(&self) -> &'static str {
+        match self {
+            Kind::Text {
+                text: Text::Prompt | Text::Reply,
+                ..
+            }
+            | Kind::Review { .. } => "user",
+            Kind::Command { .. } | Kind::Text { .. } => "agent",
+        }
+    }
+}
+
 impl Record {
-    /// The text that a search finds.
+    /// The text that a search finds: a paste's mark lines are Claude Code's, not the user's.
     fn text(&self) -> String {
         match &self.kind {
             Kind::Command { target, .. } => target.clone(),
-            Kind::Text { body, .. } => body.clone(),
+            Kind::Text { body, .. } => body
+                .lines()
+                .filter(|l| !is_paste_mark(l))
+                .collect::<Vec<_>>()
+                .join("\n"),
             Kind::Review { body, threads, .. } => format!("{body}\n{threads}"),
         }
     }
 
     fn json(&self) -> Value {
-        let at = self.at;
+        let (at, by) = (self.at, self.kind.by());
         match &self.kind {
             Kind::Command { verb, target } => json!({
-                "at": at, "by": "agent", "kind": "command", "verb": verb, "target": target,
+                "at": at, "by": by, "kind": "command", "verb": verb, "target": target,
             }),
-            Kind::Text { kind, body } => {
-                json!({"at": at, "by": by(kind), "kind": kind, "html": text_html(kind, body)})
+            Kind::Text { text, body } => {
+                // The user's text keeps each paste as it is.
+                let html = if by == "user" {
+                    paste_html(body)
+                } else {
+                    markdown_html(body)
+                };
+                json!({"at": at, "by": by, "kind": text.name(), "html": html})
             }
             Kind::Review {
                 path,
@@ -535,19 +578,11 @@ impl Record {
                     html.push_str("</pre>");
                 }
                 json!({
-                    "at": at, "by": "user", "kind": "review", "path": file_name(path),
+                    "at": at, "by": by, "kind": "review", "path": file_name(path),
                     "comments": comments, "html": html,
                 })
             }
         }
-    }
-}
-
-/// Whose record a kind is: the user writes a prompt, an inline review and a reply.
-fn by(kind: &str) -> &'static str {
-    match kind {
-        "prompt" | "review" | "reply" => "user",
-        _ => "agent",
     }
 }
 
@@ -567,16 +602,17 @@ fn records(events: &[Value]) -> Vec<Record> {
         if e["by"] == "user" {
             continue;
         }
-        let text = |k: &'static str| Kind::Text {
-            kind: k,
+        let text = |text| Kind::Text {
+            text,
             body: e["body"].as_str().unwrap_or("").to_string(),
         };
         let kind = match kind {
             "review" | "reply" if e.get("error").is_some() => continue,
-            "prompt" => text("prompt"),
-            "response" => text("response"),
-            "say" => text("say"),
-            "reply" => text("reply"),
+            // Laura wrote the chat's message box as `message` before #276.
+            "message" | "prompt" => text(Text::Prompt),
+            "response" => text(Text::Response),
+            "say" => text(Text::Say),
+            "reply" => text(Text::Reply),
             "review" => review(e),
             "ready" => Kind::Command {
                 verb: "ready".into(),
@@ -626,15 +662,6 @@ fn review(e: &Value) -> Kind {
     }
 }
 
-/// Laura's HTML of a record's markdown. The user's text keeps each paste as it is (`paste_html`).
-fn text_html(kind: &str, body: &str) -> String {
-    if by(kind) == "user" {
-        paste_html(body)
-    } else {
-        markdown_html(body)
-    }
-}
-
 /// The user's text as HTML, with each paste as an escaped quote: Claude Code writes a paste
 /// between a `<pasted_content id="…">` line and a `</pasted_content id="…">` line, and the paste
 /// is text as the user copied it, not markdown. `markdown_html` alone drops the lines as raw HTML.
@@ -649,7 +676,7 @@ fn paste_html(body: &str) -> String {
     };
     for line in body.lines() {
         match &mut paste {
-            None if line.starts_with("<pasted_content") => {
+            None if is_paste_mark(line) => {
                 html.push_str(&markdown_html(&md));
                 md.clear();
                 paste = Some(String::new());
@@ -658,7 +685,7 @@ fn paste_html(body: &str) -> String {
                 md.push_str(line);
                 md.push('\n');
             }
-            Some(p) if line.starts_with("</pasted_content") => {
+            Some(p) if is_paste_mark(line) => {
                 quote(&mut html, p);
                 paste = None;
             }
@@ -674,6 +701,13 @@ fn paste_html(body: &str) -> String {
     }
     html.push_str(&markdown_html(&md));
     html
+}
+
+/// A line that Claude Code writes before or after a paste.
+fn is_paste_mark(line: &str) -> bool {
+    line.strip_prefix("</")
+        .or_else(|| line.strip_prefix('<'))
+        .is_some_and(|l| l.starts_with("pasted_content"))
 }
 
 /// About 70 characters of `text` around its first hit of the lowercase `q`, or `None`.

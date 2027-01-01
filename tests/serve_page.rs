@@ -1204,7 +1204,7 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     let c = page_with(&s, &chrome, 0);
 
     click_on(&c, "#sstab")?;
-    let shown = "(() => { const rows = [...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key);
+    let shown = "(() => { const rows = [...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key);
         const gs = [...document.querySelectorAll('#slist .gh')].map(g => g.textContent);
         return document.getElementById('snav').checkVisibility() && document.getElementById('signed').hidden
             && rows.join() === 'new,old' && gs.join() === '~/beta,~/alpha'
@@ -1214,7 +1214,8 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
             && document.querySelectorAll('#sessions .srec').length === 3; })()";
     c.wait("the newest session", shown, || {});
 
-    let options = "[...document.querySelectorAll('#sfolder option')].map(o => o.textContent).join()";
+    let options =
+        "[...document.querySelectorAll('#sfolder option')].map(o => o.textContent).join()";
     assert_eq!(
         c.eval(options),
         Ok(json!("All folders (2),~/beta (1),~/alpha (1)"))
@@ -1228,15 +1229,19 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         .map_err(anyhow::Error::msg)
     };
     choose("~/alpha")?;
-    let alpha = "[...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key).join() === 'old' \
+    let alpha = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'old' \
         && document.querySelector('#sessions h1')?.textContent === 'Old task'";
     c.wait("the folder's session", alpha, || {});
     choose("")?;
+    click_on(&c, "#slist .srow[data-key='new']")?;
+    let marked = "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'new' \
+        && document.querySelector('#sessions h1')?.textContent === 'New task'";
+    c.wait("the mark on the chosen row alone", marked, || {});
 
     click_on(&c, "#sq")?;
     c.type_text("zebra");
-    let found = "[...document.querySelectorAll('#slist .sr')].map(b => b.dataset.key).join() === 'new' \
-        && document.querySelector('#slist .sr .s')?.textContent === 'Find the zebra.' \
+    let found = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'new' \
+        && document.querySelector('#slist .srow .s')?.textContent === 'Find the zebra.' \
         && document.getElementById('scount').textContent === '1 found'";
     c.wait("the session that holds the word", found, || {});
 

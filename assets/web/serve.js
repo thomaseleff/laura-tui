@@ -383,7 +383,7 @@ function paintSessions() {
   const groups = [...Map.groupBy(rows, s => s.root ?? "")].map(([root, ss]) => {
     const g = el("div", "ng"), ul = el("ul", "nl");
     ul.append(...ss.map(s => {
-      const li = el("li"), b = el("button", s.id === scur ? "sr cur" : "sr");
+      const li = el("li"), b = el("button", s.id === scur ? "srow cur" : "srow");
       b.dataset.key = s.id;
       if (s.id === scur) b.setAttribute("aria-current", "true");
       b.append(el("span", "t", sessionLabel(s)), el("span", "m", day(s.end)));
@@ -403,7 +403,11 @@ function paintSessions() {
 // Read session `id` and show it; a reply for a session that is no longer chosen comes late.
 async function openSession(id) {
   scur = id;
-  $("slist").querySelectorAll(".sr").forEach(b => b.classList.toggle("cur", b.dataset.key === id));
+  $("slist").querySelectorAll(".srow").forEach(b => {
+    const cur = b.dataset.key === id;
+    b.classList.toggle("cur", cur);
+    cur ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current");
+  });
   if (id === null) {
     sshown = null;
     return $("sessions").replaceChildren();
@@ -425,7 +429,7 @@ async function openSession(id) {
 function paintSession(s) {
   const mins = Math.max(1, Math.round((s.end - s.start) / 60000));
   const length = mins > 90 ? `${Math.round(mins / 6) / 10} h` : `${mins} min`;
-  const meta = [s.root ?? "No folder", s.agent, day(s.start), length, `${s.records.length} records`];
+  const meta = [s.root ?? "No folder", s.agent, day(s.start), length, `${s.records.length} ${s.records.length === 1 ? "record" : "records"}`];
   const page = [el("h1", "", sessionLabel(s)), el("div", "smeta", meta.filter(Boolean).join(" · "))];
   let run = null;
   for (const r of s.records) {

@@ -1118,7 +1118,7 @@ body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
 .sv-gate ol { padding-left: 18px; }
 .sv-gate code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 /* Sessions (`serve.js`): its own side nav beside the rail, pinned or not, and the chosen session's
-   records. The look is the mockup's (plans/drawer-spotlight/overlay.mjs). */
+   records, in the design of #454. */
 body.sv.sessions { --appx: calc(var(--railw) + var(--navw)); }
 body.sv.sessions #navp:not([hidden]) { display: none; }
 #snav {
@@ -1138,15 +1138,15 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
   background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
 }
 #sfolder:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-.sr {
+.srow {
   width: 100%; display: block; padding: 6px 8px 6px 16px; border: 0; border-radius: 8px; background: none;
   color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;
 }
-.sr:hover { background: #eef0f4; }
-.sr.cur { background: var(--acc-soft); }
-.sr .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sr :is(.m, .s) { display: block; font-size: 12px; line-height: 17px; color: var(--mute); }
-.sr .s { margin-top: 2px; color: var(--fg); opacity: .85; overflow-wrap: anywhere; }
+.srow:hover { background: #eef0f4; }
+.srow.cur { background: var(--acc-soft); }
+.srow .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow :is(.m, .s) { display: block; font-size: 12px; line-height: 17px; color: var(--mute); }
+.srow .s { margin-top: 2px; color: var(--fg); opacity: .85; overflow-wrap: anywhere; }
 .sv main#sessions { max-width: 900px; padding: 14px 28px 40px; }
 #sessions h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
 .smeta { color: var(--mute); font-size: 13px; margin-bottom: 20px; }
