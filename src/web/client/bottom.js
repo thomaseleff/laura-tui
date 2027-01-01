@@ -166,8 +166,8 @@ const fold = on => {
 // hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
 // itself with the amber `Waiting for you` and `Go to the shell` while the turn asks or ended, or
 // while the shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends
-// the turn (#295). Beside the start canvas, the docked shell holds the focus, so the button has nothing to
-// show.
+// the turn (#295). Beside the start canvas, the docked shell holds the focus, so the button has
+// nothing to show.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
   b.hidden = !s || (!s.drawer && !!layout?.canvas);
