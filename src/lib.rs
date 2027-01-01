@@ -4,7 +4,8 @@
 //! - [`pty`] — process/terminal: a PTY-hosted shell/agent and its parsed vt100 screen.
 //! - [`layout`] — geometry/split-tree: a tab's recursive pane arrangement, its rects, and the lines the user drags.
 //! - [`panel`] — a file's review state: content, cursor, threads, live reload; with `render`, `gitdiff`, `cursor`, `scroll` and `files`.
-//! - [`journal`] — persisted per-session NDJSON log of composition events.
+//! - [`journal`] — the record of each session in an NDJSON file: the agent's `laura` commands,
+//!   says, replies and inline reviews, and the chat's prompts and responses.
 //! - [`browser`] — a browser pane's page in Laura's own headless Chrome or Edge.
 //! - [`cdp_proxy`] — `LAURA_BROWSER_URL`: the agent's browser tools reach Laura's browser through Laura.
 //! - [`editor`] — an editor pane's Neovim (experimental) and the startup gate.

@@ -1,5 +1,6 @@
-//! Persisted composition journal: one append-only NDJSON file per session, teeing every host
-//! event so a session is auditable after it ends. `read_events` reads them back for `laura journal`.
+//! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, says,
+//! replies and inline reviews, and the chat's prompts and responses, so the user can read a session
+//! after it ends. `read_events` reads them back for `laura journal`.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
 

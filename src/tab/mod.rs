@@ -480,7 +480,7 @@ pub struct Tab {
     pub pending_focus: Option<PaneId>,
     /// Tab hosts an agent (declared via `laura ready`); gates review injection.
     pub agent: bool,
-    /// Per-session journal, created on `ready` (names + audits composition events).
+    /// The session's journal, created on `ready`.
     pub journal: Option<Journal>,
     /// The session label from the latest `laura ready --title`.
     pub title: Option<String>,
