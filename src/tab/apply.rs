@@ -832,11 +832,14 @@ impl Tab {
             .map(crate::platform::strip_verbatim)
             // `json!` panics on a path that isn't UTF-8.
             .map(|r| r.to_string_lossy().into_owned());
-        journal.log(&Event::Ready {
-            pid: std::process::id(),
-            title: title.clone(),
-            root,
-        });
+        journal.log(
+            &Event::Ready {
+                pid: std::process::id(),
+                title: title.clone(),
+                root,
+            },
+            None,
+        );
         self.journal = Some(journal);
         self.chat = super::Chat::Live;
         if title.is_some() {

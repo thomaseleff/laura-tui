@@ -1,4 +1,5 @@
-//! `ready --session` names a journal; a later `open` tees an event into that session's NDJSON.
+//! `ready --session` names a journal; a later `open` tees an event into that session's NDJSON,
+//! and each command on the pane names the pane's file.
 //! Drives the real seam (binary → socket → `Tab::drain`) with `HOME` pointed at a tempdir.
 
 mod common;
@@ -16,27 +17,29 @@ fn drive_tab(tab: &mut Tab, args: &[&str]) {
     let a: Vec<String> = args.iter().map(|s| s.to_string()).collect();
     let (tx, rx) = mpsc::channel();
     let h = thread::spawn(move || {
-        let ok = Command::cargo_bin("laura")
+        let out = Command::cargo_bin("laura")
             .unwrap()
             .args(&a)
             .env("LAURA_TAB", &name)
             .output()
-            .unwrap()
-            .status
-            .success();
-        tx.send(ok).unwrap();
+            .unwrap();
+        tx.send((
+            out.status.success(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        ))
+        .unwrap();
     });
     let start = Instant::now();
-    let ok = loop {
+    let (ok, err) = loop {
         tab.drain(Rect::new(0, 0, 120, 40));
-        if let Ok(ok) = rx.try_recv() {
-            break ok;
+        if let Ok(res) = rx.try_recv() {
+            break res;
         }
         assert!(start.elapsed() < common::DEADLINE, "client timed out");
         thread::sleep(Duration::from_millis(5));
     };
     h.join().unwrap();
-    assert!(ok, "laura {args:?} exited non-zero");
+    assert!(ok, "laura {args:?} exited non-zero: {err}");
 }
 
 #[test]
@@ -52,14 +55,43 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
     let folder = tempfile::tempdir()?;
     std::env::set_current_dir(folder.path())?;
 
-    let file = tempfile::NamedTempFile::new()?;
-    let path = file.path().to_str().unwrap();
+    // Changed since its commit to a git repo, which `diff` needs.
+    let file = folder.path().join("f.txt");
+    std::fs::write(&file, "one\ntwo\n")?;
+    for args in [
+        &["init", "-q"][..],
+        &["add", "f.txt"],
+        &[
+            "-c",
+            "user.email=t@t",
+            "-c",
+            "user.name=t",
+            "-c",
+            "commit.gpgsign=false",
+        ],
+    ] {
+        let mut git = std::process::Command::new("git");
+        git.args(args).current_dir(folder.path());
+        if args[0] == "-c" {
+            git.args(["commit", "-q", "-m", "init"]);
+        }
+        assert!(git.status()?.success(), "git {args:?}");
+    }
+    std::fs::write(&file, "one\nthree\n")?;
+    let path = file.to_str().unwrap();
 
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
     let mut tab = Tab::spawn(cmd, 24, 80)?;
 
     drive_tab(&mut tab, &["ready", "--session", "audit-test"]);
     drive_tab(&mut tab, &["open", path]);
+    drive_tab(&mut tab, &["highlight", "1", "--pane", "1"]);
+    drive_tab(&mut tab, &["diff", "--pane", "1"]);
+    drive_tab(&mut tab, &["focus", "1"]);
+    drive_tab(&mut tab, &["close", "1"]);
+    // After the close: the agent's comment starts a thread, which holds the pane open.
+    drive_tab(&mut tab, &["open", path]);
+    drive_tab(&mut tab, &["comment", "2", "why?", "--pane", "2"]);
 
     let ndjson = dir
         .path()
@@ -85,6 +117,19 @@ fn ready_names_a_session_and_open_is_journaled() -> Result<()> {
         body.contains(r#""session":"audit-test""#),
         "session id not stamped: {body}"
     );
+    // Each command on a pane names the pane's file, as `open` does.
+    let events: Vec<serde_json::Value> = body
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()?;
+    for kind in ["open", "highlight", "comment", "diff", "focus", "close"] {
+        let e = events.iter().find(|e| e["type"] == kind);
+        assert_eq!(
+            e.and_then(|e| e["path"].as_str()),
+            Some(path),
+            "{kind} names the file: {body}"
+        );
+    }
     // Every event carries a build version; commit hash may be appended (X.Y.Z+abc1234)
     // off a checkout, so assert the CARGO_PKG_VERSION prefix rather than the full string.
     assert!(

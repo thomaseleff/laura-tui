@@ -276,11 +276,11 @@ Each event's fields:
 |---|---|
 | `ready` | `pid` (Laura's process id), `title`, `root` (the folder Laura started in) |
 | `open` | `pane`, `path`, `replaced`, `edit` |
-| `close` | `pane`, or `all` |
-| `focus` | `pane` |
-| `highlight` | `pane`, `start`, `end`, or `selector`, or `cleared` |
-| `diff` | `pane`, `on` |
-| `comment` | `pane`, `line` or `selector`, `body` (the comment's text) |
+| `close` | `pane` and `path`, or `all` |
+| `focus` | `pane`, `path` |
+| `highlight` | `pane`, `path`, `start`, `end`, or `selector`, or `cleared` |
+| `diff` | `pane`, `path`, `on` |
+| `comment` | `pane`, `path`, `line` or `selector`, `body` (the comment's text) |
 | `say` | `body` |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
 | `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the drawer](navigation.md#the-drawer)) |
@@ -289,7 +289,7 @@ Each event's fields:
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
 | `browser` | `error` (why Laura's browser didn't start), `output` (the last 10 lines of Chrome's output) |
 
-Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` is missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
+Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` is missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
 
 ## Logs
 

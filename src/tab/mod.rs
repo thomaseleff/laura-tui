@@ -639,13 +639,13 @@ impl Tab {
     /// The one place that journals an event, so each command, say and review that the History
     /// lists gets its row here.
     pub(super) fn log_event(&mut self, event: Event) {
-        if let Some(j) = &self.journal {
-            j.log(&event);
-        }
         let path = event
             .pane()
             .and_then(|pane| self.panels.get(&pane))
             .map(|p| p.path.clone());
+        if let Some(j) = &self.journal {
+            j.log(&event, path.as_deref());
+        }
         self.history.push(&event, path);
     }
 

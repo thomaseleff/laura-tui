@@ -185,13 +185,17 @@ impl Journal {
         self.agent.clone()
     }
 
-    /// Append one event, stamping `ts` (unix ms), `session`, and `agent`. Best-effort:
-    /// a write error is dropped — journaling must never crash the run loop.
-    pub(crate) fn log(&self, event: &Event) {
+    /// Append one event, stamping `ts` (unix ms), `session`, `agent`, and `path`: the file or URL
+    /// of the pane that the event names, where the event has none of its own. Best-effort: a write
+    /// error is dropped — journaling must never crash the run loop.
+    pub(crate) fn log(&self, event: &Event, path: Option<&str>) {
         let Ok(Value::Object(mut obj)) = serde_json::to_value(event) else {
             return;
         };
         stamp(&mut obj, "ts", Value::from(now_ms()));
+        if let Some(p) = path {
+            stamp(&mut obj, "path", Value::from(p));
+        }
         stamp(&mut obj, "version", Value::from(build_version()));
         stamp(&mut obj, "session", Value::from(self.session.clone()));
         if let Some(a) = &self.agent {
