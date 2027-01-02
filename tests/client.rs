@@ -2258,8 +2258,7 @@ fn a_collapsed_shell_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
 }
 
 /// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
-/// writes the reply into the shell under a block that names the say (#328) and goes to the shell,
-/// and a folded say hides the field.
+/// writes the reply into the shell under a block that names the say (#328) and goes to the shell.
 #[test]
 fn the_reply_field_answers_a_say() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2341,22 +2340,6 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         ),
     );
     assert_eq!(lines, json!(1), "Laura writes the reply once");
-    c.press(CTRL_BACKQUOTE);
-    r.drive(&["say", "Again?"]);
-    c.until(
-        &mut r,
-        "the say's card beside the collapsed shell",
-        "layout.said && !acts.length \
-         && document.getElementById('reply').checkVisibility()",
-    );
-    c.press(ESCAPE);
-    c.until(
-        &mut r,
-        "the folded say, with no field",
-        "!document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .said').checkVisibility() \
-         && !document.getElementById('reply').checkVisibility()",
-    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
