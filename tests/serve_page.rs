@@ -1183,6 +1183,9 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     let home = home.strip_prefix(r"\\?\").unwrap_or(&home);
     let dir = s.home.path().join(".laura").join("sessions");
     std::fs::create_dir_all(&dir)?;
+    // A folder name and a review's URL too long for the window's width.
+    let alpha = format!("alpha-{}", "a".repeat(70));
+    let url = format!("http://127.0.0.1:41000/?t={}", "0123456789abcdef".repeat(4));
     let write = |id: &str, events: &[Value]| -> Result<()> {
         let text: String = events.iter().map(|e| format!("{e}\n")).collect();
         Ok(std::fs::write(dir.join(format!("{id}.ndjson")), text)?)
@@ -1190,7 +1193,7 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     write(
         "old",
         &[
-            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": "Old task", "root": format!("{home}/alpha")}),
+            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": "Old task", "root": format!("{home}/{alpha}")}),
             json!({"type": "say", "ts": 2_000, "body": "The giraffe is done."}),
         ],
     )?;
@@ -1200,25 +1203,44 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
             json!({"type": "prompt", "ts": 3_000, "body": "Find the zebra."}),
             json!({"type": "ready", "ts": 4_000, "pid": 1, "title": "New task", "root": format!("{home}/beta")}),
             json!({"type": "response", "ts": 5_000, "body": "Found it.", "agent": "claude"}),
+            json!({"type": "review", "ts": 6_000, "path": url, "comments": 2,
+                "block": format!("[laura review · pane #1 · {url}]\nL1 \"a\"\n> [user] The first thread.\n\nL2 \"b\"\n> [user] The second thread.")}),
         ],
     )?;
     let c = page_with(&s, &chrome, 0);
 
     click_on(&c, "#sstab")?;
-    let shown = "(() => { const rows = [...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key);
+    let shown = format!("(() => {{ const rows = [...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key);
         const gs = [...document.querySelectorAll('#slist .gh')].map(g => g.textContent);
         return document.getElementById('snav').checkVisibility() && document.getElementById('signed').hidden
-            && rows.join() === 'new,old' && gs.join() === '~/beta,~/alpha'
+            && rows.join() === 'new,old' && gs.join() === '~/beta,~/{alpha}'
             && document.querySelector('#sessions h1')?.textContent === 'New task'
-            && document.querySelectorAll('#sessions .sgrp').length === 2
-            && document.querySelectorAll('#sessions .av').length === 2
-            && document.querySelectorAll('#sessions .srec').length === 3; })()";
-    c.wait("the newest session", shown, || {});
+            && document.querySelectorAll('#sessions .sgrp').length === 3
+            && document.querySelectorAll('#sessions .av').length === 3
+            && document.querySelectorAll('#sessions .scard').length === 4; }})()");
+    c.wait("the newest session", &shown, || {});
+    // The review's threads show in full, and the agent's avatar keeps Sessions' size and color:
+    // the web app's `.threads` and `.av` rules share `style.css`.
+    let threads = "(() => { const p = document.querySelector('#sessions pre.sthreads');
+        return p.textContent.includes('> [user] The second thread.') && p.scrollHeight <= p.clientHeight; })()";
+    assert_eq!(c.eval(threads), Ok(json!(true)));
+    let agent = "(() => { const a = document.querySelector('#sessions .sgrp .av.agent');
+        return [getComputedStyle(a).backgroundColor, a.getBoundingClientRect().width]; })()";
+    assert_eq!(c.eval(agent), Ok(json!(["rgb(79, 91, 213)", 24])));
+
+    // In a narrow window, a long URL and a long folder stay inside their card and page.
+    c.resize(760, 900);
+    let inside = "(() => { const card = [...document.querySelectorAll('#sessions .scard')].at(-1);
+        return card.querySelector('.at').getBoundingClientRect().right <= card.getBoundingClientRect().right; })()";
+    assert_eq!(c.eval(inside), Ok(json!(true)), "the review card's time");
 
     click_on(&c, "#slist .srow[data-key='old']")?;
     let marked = "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'old' \
         && document.querySelector('#sessions h1')?.textContent === 'Old task'";
     c.wait("the mark on the chosen row alone", marked, || {});
+    let meta = "(() => { const m = document.querySelector('#sessions .smeta');
+        return m.scrollWidth <= m.clientWidth; })()";
+    assert_eq!(c.eval(meta), Ok(json!(true)), "the session's folder");
 
     // The filter button opens the folders: name, parent and count, newest first.
     click_on(&c, "#sfbtn")?;
@@ -1229,7 +1251,7 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         .map(li => [...li.children].map(e => e.textContent).join(' ')).join()";
     assert_eq!(
         c.eval(options),
-        Ok(json!("All folders 2,beta ~ 1,alpha ~ 1"))
+        Ok(json!(format!("All folders 2,beta ~ 1,{alpha} ~ 1")))
     );
     let chosen = "[...document.querySelectorAll('#sfolders [aria-selected]')].map(li => li.textContent).join()";
     assert_eq!(c.eval(chosen), Ok(json!("All folders2")));

@@ -1169,24 +1169,24 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
 .srow .s { margin-top: 2px; color: var(--fg); opacity: .85; overflow-wrap: anywhere; }
 .sv main#sessions { max-width: 900px; padding: 14px 28px 40px; }
 #sessions h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
-.smeta { color: var(--mute); font-size: 13px; margin-bottom: 20px; }
+.smeta { color: var(--mute); font-size: 13px; margin-bottom: 20px; overflow-wrap: anywhere; }
 /* A run of one actor's records: the avatar, a thin line down to the next avatar, one card per record. */
 .sgrp { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 14px; margin-bottom: 18px; }
 .sgrp .pin { position: relative; display: flex; justify-content: center; padding-top: 8px; }
 .sgrp .pin::after { content: ""; position: absolute; left: 50%; width: 1px; translate: -.5px; top: 20px; bottom: -38px; background: var(--line); }
 .sgrp:last-child .pin::after { bottom: 8px; }
-.sgrp:last-child:has(> div > .srec:only-child) .pin::after { display: none; }
-.av {
+.sgrp:last-child:has(> div > .scard:only-child) .pin::after { display: none; }
+.sgrp .av {
   position: relative; z-index: 1; width: 24px; height: 24px; flex: none; display: grid; place-items: center;
   border-radius: 50%; font: 600 11px var(--sans); color: #fff; background: #3d4250;
 }
-.av.agent { background: var(--acc); }
-.srec { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 14px; margin-bottom: 8px; }
-.srec .hd { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 22px; }
-.srec .hd .s { font-weight: 500; }
-.srec .hd .f { color: var(--mute); font-size: 13px; white-space: nowrap; }
-.srec .hd .grow { flex: 1; }
-.srec .at { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.sgrp .av.agent { background: var(--acc); }
+.scard { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 14px; margin-bottom: 8px; }
+.scard .hd { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 22px; }
+.scard .hd .s { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scard .hd .f { color: var(--mute); font-size: 13px; white-space: nowrap; }
+.scard .hd .grow { flex: 1; }
+.scard .at { font-size: 12px; color: var(--faint); white-space: nowrap; }
 .sc { font: 12.5px var(--mono); color: var(--mute); background: #f0f1f4; padding: 1px 6px; border-radius: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc b { color: var(--fg); font-weight: 600; }
 .sbody { margin-top: 6px; font: 13.5px/1.5 var(--sans); overflow-wrap: anywhere; }
@@ -1194,7 +1194,7 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
 .sbody > * + * { margin-top: .5lh; }
 .sbody :is(h1, h2, h3) { font-size: 1.1em; padding: 0; border: 0; }
 .sbody pre { white-space: pre-wrap; }
-.sbody pre.threads { font: 12px/1.5 var(--mono); background: var(--bg); padding: 8px 10px; border-radius: 6px; }
+.sbody pre.sthreads { font: 12px/1.5 var(--mono); background: var(--bg); padding: 8px 10px; border-radius: 6px; }
 /* In a narrow window, the row's buttons go below the names, and the form's fields take the width. */
 @media (width < 600px) {
   .sv-ws li { flex-wrap: wrap; }

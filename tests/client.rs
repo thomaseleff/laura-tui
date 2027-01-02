@@ -773,6 +773,11 @@ fn the_diff_view_shows_each_thread_below_its_line() -> Result<()> {
         Ok(json!(0)),
         "a diff view card offers no Reply, Edit or Delete"
     );
+    // The Laura server's Sessions rules share `style.css` and keep to their own `.av`.
+    assert_eq!(
+        c.eval("document.querySelector('#p1 .card .av').getBoundingClientRect().width"),
+        Ok(json!(20))
+    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -3907,6 +3912,10 @@ mod os {
         assert_eq!(before["scrolls"], json!(false), "{before}");
         assert_eq!(before["spill"], json!(0), "{before}");
         assert_eq!(before["short"], json!([]), "{before}");
+        // The recent sessions are rows, not the Laura server's Sessions cards.
+        let borders = "(rs => rs.length > 0 && rs.every(e => getComputedStyle(e).borderLeftWidth === '0px')) \
+            ([...document.querySelectorAll('#canvas .sess .srec')])";
+        assert_eq!(c.eval(borders), Ok(json!(true)));
         let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
         assert!(
             num(&before, "drawer") < num(&before, "bottom"),

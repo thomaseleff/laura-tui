@@ -593,7 +593,7 @@ impl Record {
             } => {
                 let mut html = user_markdown_html(body);
                 if !threads.is_empty() {
-                    html.push_str("<pre class=\"threads\">");
+                    html.push_str("<pre class=\"sthreads\">");
                     escape(&mut html, threads);
                     html.push_str("</pre>");
                 }

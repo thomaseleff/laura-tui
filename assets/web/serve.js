@@ -494,7 +494,7 @@ function paintSession(s) {
 
 // One record: what the agent ran or who wrote, the time, and Laura's HTML of its text.
 function card(r) {
-  const c = el("div", "srec"), hd = el("div", "hd");
+  const c = el("div", "scard"), hd = el("div", "hd");
   const verb = (v, rest) => {
     const code = el("code", "sc");
     code.append(el("b", "", v));
