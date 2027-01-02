@@ -316,6 +316,31 @@ fn each_inline_review_names_its_pane() -> Result<()> {
     Ok(())
 }
 
+/// The journal tells the agent's command from the user's: Sessions shows only the agent's (#454).
+#[test]
+fn the_journal_marks_the_users_own_commands() -> Result<()> {
+    let (mut tab, _dir, path) = tab_with("a.rs", &five_lines())?;
+    let ready: serde_json::Value = serde_json::from_str(&drive(&mut tab, &["ready"]))?;
+    let journal = ready["journal"].as_str().ok_or("ready names no journal")?;
+    assert_eq!(drive(&mut tab, &["open", "--no-focus", &path]), "2");
+    tab.act(UserAction::Close { pane: 2 })?;
+    let events: Vec<serde_json::Value> = std::fs::read_to_string(journal)?
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    let open = events
+        .iter()
+        .find(|v| v["type"] == "open")
+        .ok_or("no open event")?;
+    let close = events
+        .iter()
+        .find(|v| v["type"] == "close")
+        .ok_or("no close event")?;
+    assert_eq!(open.get("by"), None, "{open}");
+    assert_eq!(close["by"], "user", "{close}");
+    Ok(())
+}
+
 #[test]
 fn refresh_drops_the_threads_and_reloads() -> Result<()> {
     let (mut tab, _dir, path) = tab_with("a.rs", &five_lines())?;

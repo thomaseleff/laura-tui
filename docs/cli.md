@@ -255,6 +255,8 @@ An earlier Laura saved the theme in `~/.laura/editor-theme`. Laura moves the ans
 
 When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits). From the `laura` plugin's hooks, Laura adds a `prompt` event for each prompt of the user's in the agent's chat, and a `response` event for each response of the agent's (see [`hook`](protocol.md#hook)). On macOS and Linux, only the user can open the journal folder and read the journal files.
 
+The Laura server's page shows the journals as [Sessions](workspace.md#read-past-sessions), one session at a time.
+
 Read the journals back with `laura journal`, which merges every session and prints one event per line, unchanged:
 
 ```bash
@@ -291,7 +293,7 @@ Each event's fields:
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
 | `browser` | `error` (why Laura's browser didn't start), `output` (the last 10 lines of Chrome's output) |
 
-Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` and `review`'s `block` are missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
+Every event also carries `ts`, `version`, `session`, and `agent` when `ready --agent` named one. The `path` of a `close`, `focus`, `highlight`, `diff` or `comment` event is the file or URL that the pane showed, and is missing for the shell and from a journal that an older Laura wrote. An `open`, `close`, `focus`, `highlight`, `diff` or `comment` event has `by: "user"` when the user ran the command in the workspace, such as a close with `x` or a click on a link, and no `by` when the agent ran the command. `edit` and `replaced` appear only when true; `ready`'s `title` is `null` when omitted or blank, `ready`'s `root` and `review`'s `block` are missing from a journal that an older Laura wrote, `feedback`'s `body` is `null` when omitted, and `feedback`'s `pane` is `null` when the shell has focus.
 
 ## Logs
 

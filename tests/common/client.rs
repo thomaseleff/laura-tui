@@ -109,6 +109,13 @@ const PAINTED: &str = "layout !== null && document.getElementById('p0') !== null
 pub const SHELL_LINES: &str = "(() => { const b = terms.get(0).buffer.active;
   return Array.from({length: b.length}, (_, i) => b.getLine(i).translateToString(true)); })()";
 
+/// A function of a selector: for each quote it finds, the px between the quote's last child and
+/// the quote's inner bottom edge. A quote that ends with its text gives 0.
+pub const QUOTE_BANDS: &str = "(sel => [...document.querySelectorAll(sel)].map(q => {
+  const s = getComputedStyle(q), last = q.lastElementChild.getBoundingClientRect().bottom;
+  return Math.round(q.getBoundingClientRect().bottom - last - parseFloat(s.paddingBottom) - parseFloat(s.borderBottomWidth));
+}))";
+
 /// A page of Laura's in a headless Chrome. Drop kills Chrome and deletes its profile.
 pub struct Client {
     browser: Browser,

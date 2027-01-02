@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::browser::{self, Browser, Page};
 use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, is_runtime_temp, own_record, session_path};
+use crate::journal::{Actor, Event, Journal, is_runtime_temp, own_record, session_path};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
 use crate::panel::{self, Panel, bracketed_paste};
 use crate::platform::runtime_dir;
@@ -648,7 +648,13 @@ impl Tab {
             .and_then(|pane| self.panels.get(&pane))
             .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
-            j.log(&event, path.as_deref());
+            // The user's close, link click or replay runs the agent's commands too.
+            let by = if !event.verb().is_empty() && !self.history.is_agent() {
+                Actor::User
+            } else {
+                Actor::Agent
+            };
+            j.log(&event, path.as_deref(), by);
         }
         self.history.push(&event, path);
     }

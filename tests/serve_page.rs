@@ -589,7 +589,8 @@ fn the_rails_plus_starts_a_workspace_beside_the_shown_one() -> Result<()> {
 }
 
 /// #355: while the side nav is condensed, the rail's Workspaces tab shows a workspace's wait, with
-/// no reload; the pinned side nav shows the wait on the workspace's row.
+/// no reload; the pinned side nav shows the wait on the workspace's row, and the rail shows it
+/// again while Sessions shows (#454).
 #[cfg(unix)] // the shell rings the bell only on unix
 #[test]
 fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
@@ -619,6 +620,10 @@ fn the_side_nav_shows_a_wait_without_a_reload() -> Result<()> {
                 && r.title === r.querySelector('.t').textContent + ' · Waiting for you'; }})()"
     );
     c.wait("the wait on the side nav's row", &row, || {});
+    // Sessions hides the pinned side nav, so the rail shows the wait (#454).
+    c.eval("document.getElementById('sstab').click()")
+        .map_err(anyhow::Error::msg)?;
+    c.wait("the dot while Sessions shows", dot, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -1070,21 +1075,27 @@ fn set_hidden(c: &client_rig::Client, hidden: bool) -> Result<()> {
     Ok(())
 }
 
-/// Hold the body of the page's next `/workspaces` reply: `__hold()` releases the body, and
-/// `__held` settles once the page has the body.
-const HOLD: &str = "(() => {
+/// Hold the body of the page's next reply to `path`: `__hold()` releases the body, and `__held`
+/// settles once the page has the body.
+fn hold(path: &str) -> String {
+    format!(
+        "(() => {{
     const fetch = window.fetch;
     window.__hold = null;
-    window.fetch = async (...args) => {
+    window.fetch = async (...args) => {{
         const res = await fetch(...args);
-        if (new URL(res.url).pathname !== '/workspaces') return res;
+        if (new URL(res.url).pathname !== {path:?}) return res;
         window.fetch = fetch;
-        const text = res.text.bind(res);
         const gate = new Promise(r => (window.__hold = r));
-        res.text = () => (window.__held = gate.then(text));
+        for (const k of ['text', 'json']) {{
+            const read = res[k].bind(res);
+            res[k] = () => (window.__held = gate.then(read));
+        }}
         return res;
-    };
-})()";
+    }};
+}})()"
+    )
+}
 
 /// Release the held body, and wait until the page's `load` has used the body.
 const RELEASE: &str = "(async () => {
@@ -1113,7 +1124,7 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
     assert_eq!(c.eval(waits), Ok(json!(false)));
 
     // The user clicks the Laura logo: the page reads the list, before the bell.
-    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    c.eval(&hold("/workspaces")).map_err(anyhow::Error::msg)?;
     c.eval("document.getElementById('home').click()")
         .map_err(anyhow::Error::msg)?;
     c.wait("the held list read", "window.__hold !== null", || {});
@@ -1131,7 +1142,7 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
 
     // The page shows again: its list read comes, and only then its stream.
     set_hidden(&c, true)?;
-    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    c.eval(&hold("/workspaces")).map_err(anyhow::Error::msg)?;
     set_hidden(&c, false)?;
     c.wait("the held list read", "window.__hold !== null", || {});
     assert_eq!(
@@ -1141,6 +1152,173 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
     );
     c.eval(RELEASE).map_err(anyhow::Error::msg)?;
     c.wait("the stream", "events !== null", || {});
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The center of the page's first element that `selector` finds, in CSS px.
+fn center_of(c: &client_rig::Client, selector: &str) -> Result<(f64, f64)> {
+    let js = format!(
+        "(() => {{ const r = document.querySelector({selector:?}).getBoundingClientRect();
+            return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
+    );
+    let v = c.eval(&js).map_err(anyhow::Error::msg)?;
+    Ok((v[0].as_f64().expect("x"), v[1].as_f64().expect("y")))
+}
+
+/// A click in the middle of the page's first element that `selector` finds.
+fn click_on(c: &client_rig::Client, selector: &str) -> Result<()> {
+    let (x, y) = center_of(c, selector)?;
+    c.hover(x, y);
+    c.click(x, y);
+    Ok(())
+}
+
+/// #454: the magnifying glass on the rail shows the past sessions by folder, newest first, and the
+/// newest session's records under one avatar for each run. The folder filter and the search keep
+/// only the sessions that match, and the chosen folder stays across a search; **Workspaces** shows
+/// the list of the workspaces again.
+#[test]
+fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
+    let Some((chrome, _one)) = browser_rig::chrome() else {
+        return Ok(());
+    };
+    let s = Server::start()?;
+    let home = s.home.path().canonicalize()?;
+    let home = home.to_string_lossy();
+    let home = home.strip_prefix(r"\\?\").unwrap_or(&home);
+    let dir = s.home.path().join(".laura").join("sessions");
+    std::fs::create_dir_all(&dir)?;
+    // A folder name, a title and a review's URL too long for the window's width.
+    let alpha = format!("alpha-{}", "a".repeat(70));
+    let old_title = format!("Old task {}", "g".repeat(60));
+    let url = format!("http://127.0.0.1:41000/?t={}", "0123456789abcdef".repeat(4));
+    let write = |id: &str, events: &[Value]| -> Result<()> {
+        let text: String = events.iter().map(|e| format!("{e}\n")).collect();
+        Ok(std::fs::write(dir.join(format!("{id}.ndjson")), text)?)
+    };
+    write(
+        "old",
+        &[
+            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": old_title, "root": format!("{home}/{alpha}/{alpha}")}),
+            json!({"type": "prompt", "ts": 1_500, "body": "See:\n<pasted_content id=\"1\">\nline one\nline two\n</pasted_content id=\"1\">"}),
+            json!({"type": "say", "ts": 2_000, "body": "> The giraffe is done."}),
+        ],
+    )?;
+    write(
+        "new",
+        &[
+            json!({"type": "prompt", "ts": 3_000, "body": "Find the zebra."}),
+            json!({"type": "ready", "ts": 4_000, "pid": 1, "title": "New task", "root": format!("{home}/beta")}),
+            json!({"type": "open", "ts": 4_500, "pane": 1, "path": url}),
+            json!({"type": "response", "ts": 5_000, "body": "Found it.", "agent": "claude"}),
+            json!({"type": "review", "ts": 6_000, "path": url, "comments": 2,
+                "block": format!("[laura review · pane #1 · {url}]\nL1 \"a\"\n> [user] The first thread.\n\nL2 \"b\"\n> [user] The second thread.")}),
+        ],
+    )?;
+    let c = page_with(&s, &chrome, 0);
+
+    click_on(&c, "#sstab")?;
+    let shown = format!("(() => {{ const rows = [...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key);
+        const gs = [...document.querySelectorAll('#slist .gh')].map(g => g.textContent);
+        return document.getElementById('snav').checkVisibility() && document.getElementById('signed').hidden
+            && rows.join() === 'new,old' && gs.join() === '~/beta,~/{alpha}/{alpha}'
+            && document.querySelector('#sessions h1')?.textContent === 'New task'
+            && document.querySelectorAll('#sessions .sgrp').length === 3
+            && document.querySelectorAll('#sessions .av').length === 3
+            && document.querySelectorAll('#sessions .scard').length === 5; }})()");
+    c.wait("the newest session", &shown, || {});
+    // The review's threads show in full, and the agent's avatar keeps Sessions' size and color:
+    // the web app's `.threads` and `.av` rules share `style.css`.
+    let threads = "(() => { const p = document.querySelector('#sessions pre.sthreads');
+        return p.textContent.includes('> [user] The second thread.') && p.scrollHeight <= p.clientHeight; })()";
+    assert_eq!(c.eval(threads), Ok(json!(true)));
+    let agent = "(() => { const a = document.querySelector('#sessions .sgrp .av.agent');
+        return [getComputedStyle(a).backgroundColor, a.getBoundingClientRect().width]; })()";
+    assert_eq!(c.eval(agent), Ok(json!(["rgb(79, 91, 213)", 24])));
+
+    // In a narrow window, no Sessions text is cut or overflows its box: a long URL, title or
+    // folder wraps. Only a box that scrolls (`.md pre`, the popover's list) may be wider inside.
+    const CUT: &str = "[...document.querySelectorAll('#snav *, #sessions *, #sfpop *')]
+        .filter(e => e.scrollWidth > e.clientWidth + 1 && !['auto', 'scroll'].includes(getComputedStyle(e).overflowX))
+        .map(e => e.className || e.tagName)";
+    c.resize(760, 900);
+    assert_eq!(c.eval(CUT), Ok(json!([])), "the newest session");
+
+    click_on(&c, "#slist .srow[data-key='old']")?;
+    let marked = format!(
+        "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'old' \
+        && document.querySelector('#sessions h1')?.textContent === '{old_title}'"
+    );
+    c.wait("the mark on the chosen row alone", &marked, || {});
+    assert_eq!(c.eval(CUT), Ok(json!([])), "a long title and folder");
+    // A paste and a `>` quote end with their text, with no empty band under it.
+    let bands = format!("{}('#sessions blockquote')", client_rig::QUOTE_BANDS);
+    assert_eq!(c.eval(&bands), Ok(json!([0, 0])), "the paste and the quote");
+
+    // The filter button opens the folders: name, parent and count, newest first.
+    click_on(&c, "#sfbtn")?;
+    let open = "document.getElementById('sfpop').matches(':popover-open') \
+        && document.activeElement?.id === 'sfq'";
+    c.wait("the folder popover", open, || {});
+    assert_eq!(c.eval(CUT), Ok(json!([])), "the folder popover");
+    let options = "[...document.querySelectorAll('#sfolders li')] \
+        .map(li => [...li.children].map(e => e.textContent).join(' ')).join()";
+    assert_eq!(
+        c.eval(options),
+        Ok(json!(format!("All folders 2,beta ~ 1,{alpha} ~/{alpha} 1")))
+    );
+    let chosen = "[...document.querySelectorAll('#sfolders [aria-selected]')].map(li => li.textContent).join()";
+    assert_eq!(c.eval(chosen), Ok(json!("All folders2")));
+    c.type_text("alp");
+    c.press(client_rig::ENTER);
+    let alpha = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'old' \
+        && !document.getElementById('sfpop').matches(':popover-open') \
+        && document.getElementById('sfbtn').classList.contains('on')";
+    c.wait("the folder's session", alpha, || {});
+
+    // A search with no hit in the chosen folder keeps the folder.
+    click_on(&c, "#sq")?;
+    c.type_text("zebra");
+    let none = "document.querySelector('#slist .gh')?.textContent === 'No session matches.' \
+        && document.getElementById('sfbtn').classList.contains('on')";
+    c.wait("no session in the folder", none, || {});
+
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    click_on(&c, "#sfolders li[data-root='']")?;
+    let found = "[...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key).join() === 'new' \
+        && document.querySelector('#slist .srow .s')?.textContent === 'Find the zebra.' \
+        && document.getElementById('scount').textContent === '1 found' \
+        && !document.getElementById('sfbtn').classList.contains('on')";
+    c.wait("the session that holds the word", found, || {});
+
+    // A list that comes while the popover is open keeps the folder that `↓` marked.
+    c.eval(&hold("/sessions")).map_err(anyhow::Error::msg)?;
+    click_on(&c, "#sq")?;
+    c.type_text(" ");
+    c.wait("the held search", "window.__hold !== null", || {});
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    const ARROW_DOWN: browser_rig::Keystroke = ("ArrowDown", "ArrowDown", 40, 0, "");
+    c.press(ARROW_DOWN);
+    c.press(ARROW_DOWN);
+    c.eval(RELEASE).map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
+    let beta = "document.getElementById('sfbtn').classList.contains('on') \
+        && document.getElementById('sfbtn').getAttribute('aria-label') === 'Filter by folder: ~/beta'";
+    c.wait("the marked folder", beta, || {});
+
+    // **Workspaces** by keyboard closes the popover with Sessions.
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    c.eval("document.getElementById('wstab').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
+    let list = "!document.getElementById('signed').hidden && document.getElementById('snav').hidden \
+        && document.getElementById('sessions').hidden \
+        && !document.getElementById('sfpop').matches(':popover-open')";
+    c.wait("the list of the workspaces", list, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

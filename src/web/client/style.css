@@ -689,6 +689,8 @@ kbd {
 .md ul, .md ol { padding-left: 1.5em; }
 /* A callout: a tint and a thin border, with no left bar, so the cursor's bar stays the only one. */
 .md blockquote { padding: 8px 12px; background: #448aff12; border: 1px solid #448aff4d; border-radius: 8px; }
+/* The quote's padding holds its last child's margin, which `.md > :last-child` resets only at the top. */
+.md blockquote > :last-child { margin-bottom: 0; }
 .md pre, .md table { overflow-x: auto; }
 .md img { max-width: 100%; }
 .md pre, .md code { font-family: var(--mono); }
@@ -1117,6 +1119,85 @@ body.sv:has(#rail:not([hidden])) { padding-left: var(--appx); }
 .sv-gate h1 { font-size: 18px; }
 .sv-gate ol { padding-left: 18px; }
 .sv-gate code { background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+/* Sessions (`serve.js`): its own side nav beside the rail, pinned or not, and the chosen session's
+   records, in the design of #454. */
+body.sv.sessions { --appx: calc(var(--railw) + var(--navw)); }
+body.sv.sessions #navp:not([hidden]) { display: none; }
+#snav {
+  position: fixed; z-index: 29; top: 0; bottom: 0; left: var(--railw); width: var(--navw); box-sizing: border-box;
+  display: flex; flex-direction: column; padding: 12px 10px; background: #fbfbfc; border-right: 1px solid var(--line); overflow: hidden auto;
+}
+#snav[hidden] { display: none; }
+.sq { position: relative; margin: 0 0 10px; }
+.sq .ic { position: absolute; left: 10px; top: 50%; translate: 0 -50%; width: 14px; height: 14px; color: var(--mute); }
+.sv .sq input {
+  width: 100%; box-sizing: border-box; font: 13px var(--sans); padding: 7px 10px 7px 30px; color: var(--fg);
+  background: var(--pane); border: 1px solid var(--line); border-radius: 8px; outline: none;
+}
+.sv .sq input:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+/* The folder filter: a button that takes the accent color while a folder is chosen, and its popover. */
+.nh .sfbtn {
+  margin-left: auto; align-self: center; width: 28px; height: 28px; display: grid; place-items: center; border: 0;
+  border-radius: 7px; background: none; color: var(--mute); cursor: pointer;
+}
+.nh .sfbtn:hover { background: #eef0f4; color: var(--fg); }
+.nh .sfbtn.on { color: var(--acc); }
+.nh .sfbtn .ic { width: 16px; height: 16px; }
+#sfpop {
+  margin: 0; inset: auto; width: 300px; box-sizing: border-box; padding: 8px; color: var(--fg);
+  background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow);
+}
+#sfpop .sq { margin-bottom: 6px; }
+#sfolders { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; }
+#sfolders li {
+  display: grid; grid-template: "t n k" auto "p n k" auto / minmax(0, 1fr) auto 14px; column-gap: 8px; align-items: center;
+  padding: 5px 8px; border-radius: 6px; cursor: pointer; user-select: none;
+}
+#sfolders li:is(:hover, .sel) { background: var(--acc-soft); }
+#sfolders li.none { cursor: default; background: none; color: var(--mute); }
+#sfolders .t { grid-area: t; overflow-wrap: anywhere; }
+#sfolders .p { grid-area: p; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
+#sfolders .n { grid-area: n; font-size: 12px; color: var(--mute); }
+#sfolders li::after { grid-area: k; content: ""; color: var(--acc); }
+#sfolders li[aria-selected=true]::after { content: "✓" / ""; }
+.srow {
+  width: 100%; display: block; padding: 6px 8px 6px 16px; border: 0; border-radius: 8px; background: none;
+  color: var(--fg); font: inherit; text-align: left; cursor: pointer; min-width: 0;
+}
+.srow:hover { background: #eef0f4; }
+.srow.cur { background: var(--acc-soft); }
+.srow .t { display: block; overflow-wrap: anywhere; }
+.srow :is(.m, .s) { display: block; font-size: 12px; line-height: 17px; color: var(--mute); }
+.srow .s { margin-top: 2px; color: var(--fg); opacity: .85; overflow-wrap: anywhere; }
+.sv main#sessions { max-width: 900px; padding: 14px 28px 40px; }
+#sessions h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; overflow-wrap: anywhere; }
+.smeta { color: var(--mute); font-size: 13px; margin-bottom: 20px; overflow-wrap: anywhere; }
+/* A run of one actor's records: the avatar, a thin line down to the next avatar, one card per record. */
+.sgrp { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 14px; margin-bottom: 18px; }
+.sgrp .pin { position: relative; display: flex; justify-content: center; padding-top: 8px; }
+.sgrp .pin::after { content: ""; position: absolute; left: 50%; width: 1px; translate: -.5px; top: 20px; bottom: -38px; background: var(--line); }
+.sgrp:last-child .pin::after { bottom: 8px; }
+.sgrp:last-child:has(> div > .scard:only-child) .pin::after { display: none; }
+.sgrp .av {
+  position: relative; z-index: 1; width: 24px; height: 24px; flex: none; display: grid; place-items: center;
+  border-radius: 50%; font: 600 11px var(--sans); color: #fff; background: #3d4250;
+}
+.sgrp .av.agent { background: var(--acc); }
+.scard { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 14px; margin-bottom: 8px; }
+/* No Sessions text is cut: a long URL wraps, and the count and the time stay beside its first line. */
+.scard .hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; }
+.scard .hd .s { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
+.scard .hd .f { color: var(--mute); font-size: 13px; white-space: nowrap; }
+.scard .hd .grow { flex: 1; }
+.scard .at { font-size: 12px; color: var(--faint); white-space: nowrap; }
+.sc { font: 12.5px var(--mono); color: var(--mute); background: #f0f1f4; padding: 1px 6px; border-radius: 5px; min-width: 0; overflow-wrap: anywhere; }
+.sc b { color: var(--fg); font-weight: 600; }
+.sbody { margin-top: 6px; font: 13.5px/1.5 var(--sans); overflow-wrap: anywhere; }
+.sbody > * { margin: 0; }
+.sbody > * + * { margin-top: .5lh; }
+.sbody :is(h1, h2, h3) { font-size: 1.1em; padding: 0; border: 0; }
+.sbody pre { white-space: pre-wrap; }
+.sbody pre.sthreads { font: 12px/1.5 var(--mono); background: var(--bg); padding: 8px 10px; border-radius: 6px; }
 /* In a narrow window, the row's buttons go below the names, and the form's fields take the width. */
 @media (width < 600px) {
   .sv-ws li { flex-wrap: wrap; }

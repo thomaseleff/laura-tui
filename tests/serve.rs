@@ -66,6 +66,13 @@ fn the_laura_server_shows_workspaces_only_with_the_key() -> Result<()> {
     assert_eq!(status(&cookie), "HTTP/1.1 401 Unauthorized", "{cookie}");
     let list = s.get("/workspaces")?;
     assert!(list.contains(&workspace_token), "{list}");
+    // The journals, too, need the key.
+    for path in ["/sessions", "/session?id=x"] {
+        let none = http(s.port, "GET", path, "", "")?;
+        assert_eq!(status(&none), "HTTP/1.1 401 Unauthorized", "{none}");
+        let wrong = http(s.port, "GET", path, "X-Laura-Key: nope\r\n", "")?;
+        assert_eq!(status(&wrong), "HTTP/1.1 401 Unauthorized", "{wrong}");
+    }
 
     // Another site's page: no list, and no workspace starts.
     let key = format!("X-Laura-Key: {}\r\n", s.token);
@@ -770,5 +777,298 @@ fn a_view_learns_the_laura_servers_address_when_it_starts() -> Result<()> {
     workspaces_frame(&mut second, "the kept frame", |f| {
         f["server"] == server.as_str()
     })?;
+    Ok(())
+}
+
+/// Write the journal of session `id` in the Laura server's home, one event on each line, each
+/// stamped with the session and the agent, as `Journal::log` stamps it.
+fn journal(s: &Server, id: &str, events: &[Value]) -> Result<()> {
+    let dir = s.home.path().join(".laura").join("sessions");
+    std::fs::create_dir_all(&dir)?;
+    let mut text = String::new();
+    for e in events {
+        let mut e = e.clone();
+        e["session"] = id.into();
+        e["agent"] = "claude".into();
+        text.push_str(&format!("{e}\n"));
+    }
+    Ok(std::fs::write(dir.join(format!("{id}.ndjson")), text)?)
+}
+
+/// The folder `name` below the Laura server's home, as a `ready` event names it.
+fn root(s: &Server, name: &str) -> Result<String> {
+    let dir = s.home.path().canonicalize()?.join(name);
+    let dir = dir.to_string_lossy();
+    Ok(dir.strip_prefix(r"\\?\").unwrap_or(&dir).to_string())
+}
+
+fn sessions(s: &Server, query: &str) -> Result<Vec<Value>> {
+    let resp = s.get(&format!("/sessions{query}"))?;
+    assert_eq!(status(&resp), "HTTP/1.1 200 OK", "{resp}");
+    Ok(serde_json::from_str(body(&resp))?)
+}
+
+fn session(s: &Server, id: &str) -> Result<Value> {
+    let resp = s.get(&format!("/session?id={id}"))?;
+    assert_eq!(status(&resp), "HTTP/1.1 200 OK", "{resp}");
+    Ok(serde_json::from_str(body(&resp))?)
+}
+
+/// #454: the Sessions page lists the sessions of every folder, newest first, with the folder as the
+/// page shows it. A session from before `root` has no folder; a journal with no record is left out.
+#[test]
+fn sessions_list_every_folder_newest_first() -> Result<()> {
+    let s = Server::start()?;
+    let (a, b) = (root(&s, "a")?, root(&s, "b")?);
+    let ready = |ts: u64, title: &str, root: &str| json!({"type": "ready", "ts": ts, "pid": 1, "title": title, "root": root});
+    let say = |ts: u64| json!({"type": "say", "ts": ts, "body": "Done."});
+    // A wait is no record: it moves neither the session's time nor its place.
+    let wait = json!({"type": "wait", "ts": 20_000, "said": false});
+    journal(
+        &s,
+        "one",
+        &[ready(1_000, "Old task", &a), say(2_000), wait.clone()],
+    )?;
+    journal(&s, "two", &[ready(3_000, "New task", &b), say(9_000)])?;
+    journal(
+        &s,
+        "three",
+        &[json!({"type": "say", "ts": 5_000, "body": "Hi."})],
+    )?;
+    journal(&s, "waits", &[wait])?;
+
+    let list = sessions(&s, "")?;
+    let ids: Vec<&str> = list.iter().filter_map(|v| v["id"].as_str()).collect();
+    assert_eq!(ids, ["two", "three", "one"], "{list:?}");
+    assert_eq!(list[0]["label"], "New task");
+    assert_eq!(list[0]["root"], "~/b");
+    assert_eq!(list[0]["agent"], "claude");
+    assert_eq!(
+        (&list[0]["start"], &list[0]["end"]),
+        (&json!(3_000), &json!(9_000))
+    );
+    assert_eq!(list[0]["records"], 2, "the ready and the say");
+    assert_eq!(list[1]["root"], Value::Null);
+    assert_eq!(list[1]["label"], Value::Null);
+    assert_eq!(list[2]["root"], "~/a");
+    assert_eq!(list[2]["end"], 2_000);
+    Ok(())
+}
+
+/// #454: a word of a record's text finds only its session, with the words around the hit.
+#[test]
+fn the_search_finds_a_session_by_a_records_text() -> Result<()> {
+    let s = Server::start()?;
+    let a = root(&s, "a")?;
+    let ready = json!({"type": "ready", "ts": 1, "pid": 1, "title": "Task", "root": a});
+    let response = |ts: u64, body: &str| json!({"type": "response", "ts": ts, "body": body});
+    journal(
+        &s,
+        "hit",
+        &[
+            ready.clone(),
+            response(2, "The parser drops the Zebra token now."),
+        ],
+    )?;
+    journal(&s, "miss", &[ready.clone(), response(3, "Nothing to see.")])?;
+    let paste = "<pasted_content id=\"d8b7\">\nthe okapi log\n</pasted_content id=\"d8b7\">";
+    journal(
+        &s,
+        "paste",
+        &[
+            ready,
+            json!({"type": "prompt", "ts": 4, "body": paste}),
+            json!({"type": "highlight", "ts": 5, "pane": 1, "start": 2, "end": 2, "path": "/w/main.rs"}),
+            json!({"type": "review", "ts": 6, "pane": 2, "path": "/w/plan.md", "comments": 0,
+                   "body": "Ok.", "block": "[laura review · pane #2 · /w/plan.md]\n\nOk.\n"}),
+        ],
+    )?;
+
+    let found = sessions(&s, "?q=zebra%20TOKEN")?;
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["id"], "hit");
+    assert_eq!(found[0]["snippet"], "The parser drops the Zebra token now.");
+    assert_eq!(sessions(&s, "?q=giraffe")?, Vec::<Value>::new());
+    // The snippet shows the paste, not Claude Code's marks around it.
+    assert_eq!(sessions(&s, "?q=okapi")?[0]["snippet"], "the okapi log");
+    // A command's verb and a review's file, as the page shows them.
+    for q in ["highlight", "plan.md"] {
+        let found = sessions(&s, &format!("?q={q}"))?;
+        let ids: Vec<&str> = found.iter().filter_map(|v| v["id"].as_str()).collect();
+        assert_eq!(ids, ["paste"], "{q}: {found:?}");
+    }
+    // The label and the folder find a session too, with no snippet.
+    assert_eq!(sessions(&s, "?q=task")?.len(), 3);
+    // The folder as the page shows it, not as the journal holds it.
+    assert_eq!(sessions(&s, "?q=%7E%2Fa")?.len(), 3);
+    Ok(())
+}
+
+/// #454: a session shows each record in the journal's order: whose it is, its command's name and
+/// file, and Laura's HTML of its text, with a paste as a quote and the user's HTML as text.
+#[test]
+fn a_session_shows_each_kind_of_record_in_order() -> Result<()> {
+    let s = Server::start()?;
+    let a = root(&s, "a")?;
+    let notes = format!("{a}/notes.md");
+    let paste = "Look <script>x()</script>:\n\n<pasted_content id=\"d8b7\">\n# not a heading\n*raw*\n</pasted_content id=\"d8b7\">\n<div id=\"x\">kept</div>\n";
+    let body = "Ship it.\n\n<details>x</details>";
+    let block = format!(
+        "[laura review · pane #1 · {notes}]\n\n{body}\n\nL3  ## Plan\n      > [user] Say why.\n"
+    );
+    journal(
+        &s,
+        "kinds",
+        &[
+            json!({"type": "ready", "ts": 1, "pid": 1, "title": "Notes", "root": a}),
+            json!({"type": "prompt", "ts": 2, "body": paste}),
+            json!({"type": "open", "ts": 3, "pane": 1, "path": notes}),
+            json!({"type": "highlight", "ts": 4, "pane": 1, "start": 3, "end": 5, "path": notes}),
+            json!({"type": "response", "ts": 5, "body": "See **the plan**."}),
+            json!({"type": "wait", "ts": 6, "said": false}),
+            // The user's own close shows no record, as in the History.
+            json!({"type": "close", "ts": 6, "pane": 1, "all": false, "by": "user"}),
+            json!({"type": "review", "ts": 7, "pane": 1, "path": notes, "comments": 1,
+                   "body": body, "block": block}),
+            json!({"type": "response", "ts": 8, "body": "Fixed."}),
+            // As the History: one ready record, with the latest title.
+            json!({"type": "ready", "ts": 9, "pid": 1, "title": "Notes v2", "root": a}),
+            json!({"type": "ready", "ts": 10, "pid": 1, "root": a}),
+        ],
+    )?;
+
+    let v = session(&s, "kinds")?;
+    assert_eq!(v["label"], "Notes v2");
+    assert_eq!(v["root"], "~/a");
+    let r = v["records"].as_array().expect("records");
+    let kinds: Vec<(&str, &str)> = r
+        .iter()
+        .map(|r| {
+            (
+                r["kind"].as_str().unwrap_or(""),
+                r["by"].as_str().unwrap_or(""),
+            )
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            ("command", "agent"),
+            ("prompt", "user"),
+            ("command", "agent"),
+            ("command", "agent"),
+            ("response", "agent"),
+            ("review", "user"),
+            ("response", "agent"),
+        ]
+    );
+    assert_eq!(
+        (&r[0]["verb"], &r[0]["target"]),
+        (&json!("ready"), &json!("Notes v2"))
+    );
+    let prompt = r[1]["html"].as_str().expect("html");
+    assert!(prompt.contains("&lt;script&gt;"), "{prompt}");
+    assert!(!prompt.contains("<script"), "{prompt}");
+    assert!(
+        prompt
+            .contains("<blockquote class=\"paste\"><pre># not a heading\n*raw*</pre></blockquote>"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("pasted_content"), "{prompt}");
+    // The user typed the HTML block as text.
+    assert!(
+        prompt.contains("&lt;div id=&quot;x&quot;&gt;kept&lt;/div&gt;"),
+        "{prompt}"
+    );
+    assert_eq!(
+        (&r[2]["verb"], &r[2]["target"]),
+        (&json!("open"), &json!("notes.md"))
+    );
+    assert_eq!(
+        (&r[3]["verb"], &r[3]["target"]),
+        (&json!("highlight"), &json!("notes.md:L3–5"))
+    );
+    assert!(
+        r[4]["html"]
+            .as_str()
+            .expect("html")
+            .contains("<strong>the plan</strong>")
+    );
+    assert_eq!(
+        (&r[5]["path"], &r[5]["comments"]),
+        (&json!("notes.md"), &json!(1))
+    );
+    let review = r[5]["html"].as_str().expect("html");
+    assert!(review.starts_with("<p>Ship it.</p>"), "{review}");
+    assert!(
+        review.contains("L3  ## Plan\n      &gt; [user] Say why."),
+        "{review}"
+    );
+    assert!(!review.contains("[laura review"), "{review}");
+    assert!(
+        review.contains("&lt;details&gt;x&lt;/details&gt;"),
+        "{review}"
+    );
+    assert!(!review.contains("<details>"), "{review}");
+    Ok(())
+}
+
+/// #454: a journal from before #453 shows its says, replies and reviews. A highlight with no path
+/// names the file of its pane's last open.
+#[test]
+fn a_journal_from_before_453_shows_says_replies_and_reviews() -> Result<()> {
+    let s = Server::start()?;
+    journal(
+        &s,
+        "old",
+        &[
+            json!({"type": "ready", "ts": 1, "pid": 1, "title": null, "root": null}),
+            json!({"type": "open", "ts": 2, "pane": 2, "path": "/w/main.rs"}),
+            json!({"type": "highlight", "ts": 3, "pane": 2, "start": 7, "end": 7}),
+            json!({"type": "say", "ts": 4, "body": "Look at line 7."}),
+            json!({"type": "reply", "ts": 5, "body": "Why?"}),
+            json!({"type": "reply", "ts": 6, "body": "Lost.", "error": "no shell"}),
+            json!({"type": "review", "ts": 7, "pane": 2, "path": "/w/main.rs", "comments": 2,
+                   "body": "Rename it."}),
+            // Between #274 and #276, Laura wrote the chat's message box as `message`.
+            json!({"type": "message", "ts": 8, "body": "Thanks."}),
+        ],
+    )?;
+    let v = session(&s, "old")?;
+    let r = v["records"].as_array().expect("records");
+    let kinds: Vec<&str> = r.iter().filter_map(|r| r["kind"].as_str()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "command", "command", "command", "say", "reply", "review", "prompt"
+        ]
+    );
+    assert_eq!(r[2]["target"], "main.rs:L7");
+    assert_eq!(r[4]["html"], "<p>Why?</p>\n");
+    assert_eq!(
+        (&r[5]["path"], &r[5]["comments"]),
+        (&json!("main.rs"), &json!(2))
+    );
+    assert_eq!(r[5]["html"], "<p>Rename it.</p>\n");
+    assert_eq!(
+        (&r[6]["by"], &r[6]["html"]),
+        (&json!("user"), &json!("<p>Thanks.</p>\n"))
+    );
+    Ok(())
+}
+
+/// #454: an id names a journal in the sessions folder only.
+#[test]
+fn a_session_outside_the_sessions_folder_is_not_found() -> Result<()> {
+    let s = Server::start()?;
+    journal(&s, "x", &[json!({"type": "say", "ts": 1, "body": "Hi."})])?;
+    for id in ["../serve", "..%2Fserve", "nope"] {
+        let resp = s.get(&format!("/session?id={id}"))?;
+        assert_eq!(status(&resp), "HTTP/1.1 404 Not Found", "{id}: {resp}");
+    }
+    assert_eq!(
+        session(&s, "x")?["records"].as_array().map(Vec::len),
+        Some(1)
+    );
     Ok(())
 }

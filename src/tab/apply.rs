@@ -6,7 +6,7 @@ use ratatui::layout::Rect;
 
 use crate::browser::{self, Page};
 use crate::editor::{self, Nvim};
-use crate::journal::{Event, Journal, session_path};
+use crate::journal::{Actor, Event, Journal, session_path};
 use crate::layout::{Layout, all_panes_fit, infer_split};
 use crate::panel::Panel;
 use crate::protocol::{Dir, Message, PTY_PANE, PaneId, Response, Side};
@@ -840,6 +840,7 @@ impl Tab {
                 root,
             },
             None,
+            Actor::Agent,
         );
         self.journal = Some(journal);
         // The new chat's first prompt came before its `ready`.

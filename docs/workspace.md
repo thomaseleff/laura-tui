@@ -41,7 +41,7 @@ When the agent waits for you, for example at a permission prompt or after you in
 - The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
-- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed. See [Open a running workspace](#open-a-running-workspace).
+- The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed or while the page shows Sessions. See [Open a running workspace](#open-a-running-workspace).
 
 The wait ends when you:
 
@@ -206,7 +206,7 @@ A workspace that the Laura server started has no terminal. The workspace runs un
 - **Open** shows the workspace on the Laura server's page.
 - **↗** opens the workspace in a new tab.
 
-The rail at the left of the page holds the Laura logo, the **Workspaces** tab, **+** and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
+The rail at the left of the page holds the Laura logo, the **Workspaces** tab, the magnifying glass for [Sessions](#read-past-sessions), **+** and the pin. The side nav beside the rail lists the running workspaces by folder, in the order that they started. Each row shows the session label, or the folder name in grey before the agent sets a session label.
 
 - Click a row in the side nav to show its workspace on the page.
 - Select the Laura logo to show **Start a workspace** and **Running** again.
@@ -220,11 +220,28 @@ On the Laura server's page, the workspace fills the page beside the rail, and it
 
 A session label that is too long for the side nav ends in "…". Hold the pointer over the row to see the whole session label.
 
-While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, the rail's **Workspaces** tab shows an amber dot.
+While the agent in a workspace [waits for you](#know-when-the-agent-waits), the row's dot is amber in the list and in the side nav, the list's row shows `Waiting for you`, and the side nav row's tooltip adds `Waiting for you`. While the side nav is condensed, or while the page shows [Sessions](#read-past-sessions), the rail's **Workspaces** tab shows an amber dot.
 
 In Claude Code with the `laura` plugin, the side nav row's dot pulses blue while the agent works, and is grey when the agent's turn ends, or while Laura can't tell the agent's turn, for example after you answer a permission prompt, until the tool call ends.
 
 While the page shows, Laura updates the list on the page within 2 seconds of each change, with no reload. A page in a hidden browser tab gets the list again when the tab shows. A workspace that ended leaves the list.
+
+### Read past sessions
+
+Select the magnifying glass on the rail to show **Sessions**: the sessions that Laura recorded in its [journal](cli.md#journal), in every folder. Sessions shows what the agent and you did in each session, also after the workspace ended.
+
+The side nav of Sessions shows beside the page, also while the side nav of the workspaces is condensed. The side nav lists the sessions by folder, the session with the newest record first. Each row shows the session label and the time of the session's last record. A session from an older Laura that recorded no folder shows under **No folder**.
+
+- Type in **Search sessions** to keep only the sessions whose session label, folder or records hold the text. Each row then shows the text around the first match in a record. The search ignores the case of the letters A to Z.
+- Select the filter button beside **Sessions** to choose a folder, and keep only the sessions of that folder. The list shows each folder's name, the folder that holds it and the count of its sessions, the folder with the newest session first. Type in **Search folders** to find a folder, and click the folder to choose it. See [the keystrokes](navigation.md#switch-workspaces).
+- The chosen folder stays while you search, and when you open Sessions again. The filter button shows in the accent color while a folder is chosen. Choose **All folders** to show every session again.
+- Click a row to show its session.
+
+The page shows the session label, then the folder, the agent, the start, the length and the number of records. Below, the page shows each record of the session as a card, with its time: each `laura` command of the agent's, each say, each prompt of yours and each response of the agent's in the chat, each reply of yours to a say, and each inline review that you submitted. Each run of records by one actor shows under one avatar: **Y** for you, and the first letter of the agent's name for the agent. Laura shows a text that you pasted into a prompt as you pasted it, in a quote.
+
+A link to a web page in a record opens the page in a new browser tab. Laura shows the session as it was when you clicked its row: click the row again to see the records that the agent added since.
+
+Select **Workspaces**, the Laura logo or **+** to leave Sessions.
 
 ### Stop the Laura server
 
