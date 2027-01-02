@@ -19,11 +19,11 @@ Run a **live walkthrough** of Laura on a small hello-world tutorial, where you l
 ## Instructions
 
 The following workflow guides you through the demo, follow it from start to finish:
-- Text under **Say** is the exact copy to write in the chat, as your turn's last message — deliver it word-for-word, and do not send any other messages or commentary outside the script.
+- Text under **Response** is the exact copy to write in the chat, as your turn's last message — deliver it word-for-word, and do not send any other messages or commentary outside the script.
   - IF your partner asks you a question or for a further explanation, answer the question or walk them through the explanation in the same style of narration as the script before returning to the next step in the demo.
 - Commands under **Do** are the exact commands to run that accompany that portion of the script.
 - Italicized text is instruction for you.
-- _Your partner is new to Laura, so every feature is new: the **Say** texts carry no **New:** mark._
+- _Your partner is new to Laura, so every feature is new: the **Response** texts carry no **New:** mark._
 
 ### Setup
 
@@ -149,7 +149,7 @@ _Keep `$D` for later beats. Note whether `git` committed the tutorial, whether `
 
 _If port 8000 is in use, or Python isn't installed, step 3 doesn't run: count to 2 (`[1 / 2]`, `[2 / 2]`)._
 
-_Your partner answers each **Say** text in the chat. While the shell is collapsed, your partner reads the first line of your text in the bubble below the panes, and clicks the bubble to open the shell._
+_Your partner answers each **Response** text in the chat. While the shell is collapsed, your partner reads the first line of your text in the bubble below the panes, and clicks the bubble to open the shell._
 
 _Keep the focus on the panes between beats. `Ctrl+Enter` in the review body submits the inline review and keeps the focus on the pane. Don't run `laura close --all` between beats: it moves the focus to the shell, and your partner sees the start canvas. Open the next beat's pane, then close the last pane by its id._
 
@@ -157,7 +157,7 @@ _Keep the focus on the panes between beats. `Ctrl+Enter` in the review body subm
 
 ### Open
 
-**Say:**
+**Response:**
 
 > **Laura** is a runtime for pair-programming with your coding agent. You run your agent and your local apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and running apps in panes, and you can comment on any of them within the workspace.
 >
@@ -177,7 +177,7 @@ DOC=$(laura open "$D/plan.md")
 laura comment 11 "Should the message say Hello World, or Hello, World! with a comma?" --pane "$DOC"
 ```
 
-**Say:**
+**Response:**
 
 > **[1 / 3] Tutorial - Plan with your agent**
 >
@@ -195,7 +195,7 @@ _Apply your partner's answer to L11 of `$D/plan.md`. With the comma, L11 reads:_
 - [ ] Return the message: `Hello, World!`.
 ```
 
-**Say:**
+**Response:**
 
 > I updated the plan and the plan is reloaded in the pane.
 >
@@ -226,7 +226,7 @@ laura close "$DOC"   # in the web app, the focus moves to the diff
 
 _Use the greeting that your partner chose in step 1. If `git` did not commit the tutorial, open the file with `CODE=$(laura open "$D/app.py" --no-focus)` instead, and leave out the sentence "Focus the pane and press **d** …"._
 
-**Say:**
+**Response:**
 
 > **[2 / 3] Tutorial - Review with your agent**
 >
@@ -271,7 +271,7 @@ _Then close the pane of `app.py`. In the web app, the focus moves to the page, o
 laura close "$CODE"
 ```
 
-**Say:**
+**Response:**
 
 > **[3 / 3] Tutorial - View the app live with your agent**
 >
@@ -297,7 +297,7 @@ f.write_text(f.read_text()
 EOF
 ```
 
-**Say:**
+**Response:**
 
 > Done! The page now shows the message content, in big letters. Press **Ctrl+R** in the pane to reload the page, then click **Say hello** to try it out.
 >
@@ -336,7 +336,7 @@ EOF
 ED=$(laura open "$D/greet.py" --edit --ratio 55)   # never takes focus
 ```
 
-**Say:**
+**Response:**
 
 > **Experimental · Edit together**
 >
@@ -351,7 +351,7 @@ _Wait for your partner, then annotate the saved line:_
 laura comment 1 "nice - should the name come from the command line?" --pane "$ED"
 ```
 
-**Say:**
+**Response:**
 
 > I left a comment on L1. In the editor view, Neovim shows my comment as a `✎` sign on L1, and the pane's border shows `[review: 1]`. To read the whole thread, press `]d`.
 >
@@ -369,7 +369,7 @@ _Then **wait** for the `[laura review · …]` block, and `laura close "$ED"`._
 
 _Run this beat only if `laura ready` printed `web_app` as `true`: the TUI has no side nav._
 
-**Say:**
+**Response:**
 
 > **Navigate workspaces**
 >
@@ -381,7 +381,7 @@ _The side nav shows on the Laura server's page. If your partner opened this work
 
 ### Wrap up
 
-_Run this right after the last **Say** text: **Navigate workspaces** in the web app, or the last **Say** text of step 3 (or step 2) in the TUI. Stop the app, close the panes and remove the tutorial:_
+_Run this right after the last **Response** text: **Navigate workspaces** in the web app, or the last **Response** text of step 3 (or step 2) in the TUI. Stop the app, close the panes and remove the tutorial:_
 
 **Do:**
 

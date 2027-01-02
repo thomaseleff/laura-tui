@@ -20,7 +20,7 @@ Use different `laura` motions depending on who drives:
 In either mode, you compose the workspace, run interactions in panes, and run code, tests and builds.
 
 **Chat**
-- **End each turn with your answer in the chat, as the turn's last message; your partner reads its first line in the bubble.** Your partner can collapse the shell and see only that line below the panes. Make the first line say what your partner must read, decide or look at, and point at it with `laura highlight` or `laura open` first.
+- **End each turn with your response in the chat, as the turn's last message; your partner reads its first line in the bubble.** Your partner can collapse the shell and see only that line below the panes. Make the first line say what your partner must read, decide or look at, and point at it with `laura highlight` or `laura open` first.
 
 **Rules**
 - **Run `laura ready --session ${CLAUDE_SESSION_ID} --agent <name>` at the start of every new chat.** `laura ready` enables commenting and inline reviews. Claude Code fills in `${CLAUDE_SESSION_ID}` with this chat's session id, so the journal matches this chat 1:1, and Laura takes the `laura` plugin's hooks from this chat alone. After `/clear` or a plan's "Yes, clear context", Laura starts the new chat's journal and takes its hooks, and the plugin's hook tells the new chat that it runs in Laura. `laura ready` with the new session id keeps them. In another agent CLI, pass your own conversation id. If `laura ready` fails, tell your partner you're not running in a Laura workspace and stop. `laura ready` prints JSON with:
@@ -46,7 +46,7 @@ In either mode, you compose the workspace, run interactions in panes, and run co
 - **On an `unsubmitted inline review` or `frozen` error**, ask your partner to submit (`Shift+S`) or refresh (`Ctrl+R`). **On an `unsaved edits` error**, ask your partner to save (`:w`) or quit Neovim in that pane. Don't retry either.
 - **Annotate only when you need your partner's answer in a thread.** `laura comment` starts an unsubmitted inline review that only your partner can submit (`Shift+S`) or refresh (`Ctrl+R`). Until your partner does, you can't close the pane or replace its file. To explain something, highlight the lines with `laura highlight` and explain in the chat.
 - **Laura holds `laura` commands while your partner is typing a comment or review body.** Don't kill or retry a command that is waiting.
-- **Laura holds your partner's inline review while a permission prompt or a question waits in the shell**, so the text never answers the prompt. Your partner answers the prompt in the shell, then sends again. In Claude Code, the `laura` plugin's hooks tell Laura when a prompt waits.
+- **Laura holds your partner's inline review while a permission prompt or a question waits in the shell**, so the text never answers the question. Your partner answers the question in the shell, then sends again. In Claude Code, the `laura` plugin's hooks tell Laura when a question waits.
 - **Read the docs** at https://thomaseleff.github.io/laura-tui/llms.txt.
 
 ## Reference

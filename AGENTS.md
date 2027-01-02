@@ -177,7 +177,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 
 | Use | Meaning | Never |
 |---|---|---|
-| **pane** | A tile in the tab's split tree. | tile (noun), window |
+| **pane** | A part of the tab's split tree that shows one shell, file or page. | tile, window |
 | **pane header** | The top bar of a pane in the web app, with the pane's name, state and buttons. | title bar, toolbar |
 | **pane selector** | The list above the spotlight in the web app (`Ctrl+P` or the search field), which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
 | **spotlight** | The white bar below the panes in the web app, with the bubble while the shell is collapsed, the search field and one tile per pane type. | dock, toolbar |
@@ -188,11 +188,12 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **tile menu** | The list above a tile of two panes or more, with each pane's name and id. | popup, dropdown |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
 | **collapse** (v.) | An action the user takes to hide the shell at the left of the web app, so the panes fill the workspace (``Ctrl+` ``). | minimize, drawer, dock |
-| **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
+| **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or one line that asks the user to start. | welcome screen, empty state, canvas (alone) |
 | **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |
 | **prompt** | A message that the user sends to the agent in the chat. | message (alone) |
-| **response** | The agent's last message at the end of its turn in the chat, whose first line the bubble shows. | answer, reply |
+| **permission prompt** | A question in the shell in which the agent asks the user to allow a tool or to choose an option. | prompt (alone) |
+| **response** | The agent's last message at the end of its turn in the chat, whose first line the bubble shows. | answer (n.), reply |
 | **say** (n.) | A past session's `laura say`: a message that the agent sent with a command, which Laura no longer takes. | — |
 | **file pane** | A pane rendering a file (`open`, `diff`). | panel, doc pane |
 | **tail pane** | A file pane opened by `laura tail`. | log pane |
@@ -226,7 +227,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
 | **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, the magnifying glass for **Sessions**, **+** and the pin. | icon bar, sidebar |
-| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with the search field and the folder filter. | nav panel, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with **Search sessions** and the folder filter. | nav panel, sidebar |
 | **Sessions** | The view of the Laura server's page that the magnifying glass on the rail shows: the sessions that the journals hold, in every folder, and one session's records. | history, archive, log |
 | **record** | One card of a session on **Sessions**: a `laura` command, a prompt, a response, a submitted inline review, or a past session's say or reply, from the journal. | entry, item, event (in prose) |
 | **avatar** | The round mark on **Sessions** at the start of each run of records by one actor: **Y** for the user, the agent's first letter for the agent. | pin, icon, badge |

@@ -349,7 +349,7 @@ function leaveSessions() {
   paintView();
 }
 
-// The page paints a reply only while its query is the search field's: an older reply comes late.
+// The page paints a reply only while its query is the one in **Search sessions**: an older reply comes late.
 async function searchSessions() {
   const q = $("sq").value.trim();
   let res;

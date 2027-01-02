@@ -515,7 +515,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 </tr>
 </table>
 
-Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [bubble](navigation.md#the-bubble), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [bubble](navigation.md#the-bubble), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a permission prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
 
 An agent CLI without the hooks still gets its `laura` commands and the user's inline reviews in the journal. Its bubble shows the shell's name, and `Waiting for you` after the shell rings the bell or sends a notification.
 
@@ -531,21 +531,21 @@ Laura journals no other event for a `hook`.
 |---|---|
 | `PermissionRequest`, `Elicitation` | asks: a permission prompt or a question waits in the shell |
 | `UserPromptSubmit`, `ElicitationResult` | works |
-| `PostToolUse`, `PostToolUseFailure` | works. After a prompt, the bubble shows the ended call's label (`text`) until the next `PreToolUse` or the turn's end. Another call's end keeps the label. |
+| `PostToolUse`, `PostToolUseFailure` | works. After a permission prompt, the bubble shows the ended call's label (`text`) until the next `PreToolUse` or the turn's end. Another call's end keeps the label. |
 | `PreToolUse` | works, with the tool's label (`text`) in the bubble until the next `PreToolUse` or the turn's end |
-| `Stop` | waits at its prompt. Without a `text`, the bubble reads `Waiting for you`. |
+| `Stop` | waits for the next prompt. Without a `text`, the bubble reads `Waiting for you`. |
 | `Interrupt`, `StopFailure` | ended with no response: the user interrupted the turn, or an API error ended it. The workspace [waits](workspace.md#know-when-the-agent-waits) for the user's next prompt. |
 | `SessionEnd` | Laura can't tell: the agent CLI ended |
 | `SessionStart` with `source` `clear` | Laura can't tell until the next hook: Laura starts the new chat's session |
 
-While a prompt waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the prompt's `call` ends the prompt: the agent can run another tool at the same time, and its `PreToolUse` keeps the prompt. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the prompt.
+While a permission prompt or a question waits, only a `PostToolUse`, `PostToolUseFailure` or `ElicitationResult` with the question's `call` ends the question: the agent can run another tool at the same time, and its `PreToolUse` keeps the question. `UserPromptSubmit`, `Stop`, `SessionEnd` and the user's answer in the shell also end the question.
 
-Laura can't see the prompt: `Enter` between the questions of a menu, or a digit in a prompt's text field, makes the turn unknown while the prompt still shows.
+Laura can't see the question: `Enter` between the questions of a menu, or a digit in a question's text field, makes the turn unknown while the question still shows.
 
-Laura ignores any other `event`. No hook comes after the user answers a prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
+Laura ignores any other `event`. No hook comes after the user answers a permission prompt with `Esc` or "No", so the user's keystrokes in the shell also move the turn:
 
 - `Esc` ends the turn with no response, as `Interrupt` does. Claude Code sends `Interrupt` from v2.1.335.
-- `Enter`, a digit or `Ctrl+C` at a prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
+- `Enter`, a digit or `Ctrl+C` at a permission prompt, and `Ctrl+C` during a turn, make the turn unknown until the next hook.
 
 A `ready` with a new `session` also makes the turn unknown until the next hook.
 
