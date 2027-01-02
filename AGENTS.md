@@ -185,7 +185,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **search field** | The pane selector's input, in the spotlight. | find bar, search box |
 | **pane type** | What a file pane or a browser pane shows, which gives its icon and its tile: doc (`.md`, `.markdown`, `.txt`), code, log (a tail pane or a `.log` file), page (an HTML page) or browser. | kind (in prose) |
 | **tile** | A square in the spotlight for one pane type, which focuses its pane, or shows its tile menu when it holds two panes or more. | icon, chip |
-| **tile menu** | The list above a tile of two panes or more, with each pane's name and id. | popup, dropdown |
+| **tile menu** | The list above the tiles, at the spotlight's right end, for a tile of two panes or more, with each pane's name and id. | popup, dropdown |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
 | **collapse** (v.) | An action the user takes to hide the shell at the left of the web app, so the panes fill the workspace (``Ctrl+` ``). | minimize, drawer, dock |
 | **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or one line that asks the user to start. | welcome screen, empty state, canvas (alone) |

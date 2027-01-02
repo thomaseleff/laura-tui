@@ -92,7 +92,7 @@ The spotlight is the white bar below the panes. It holds the bubble while the sh
 
 ### The bubble
 
-While the shell is collapsed, the bubble shows at the left of the spotlight. The bubble shows the shell's name, such as `claude`, one line about the agent's turn, and ``Ctrl+` ``. Laura cuts a long line with `…`. Click the bubble to open the shell with the focus.
+While the shell is collapsed, the bubble shows at the left of the spotlight. The bubble shows the shell's name, such as `claude`, one line about the agent's turn, and ``Ctrl+` ``. Laura cuts a long line with `…`. In a window narrower than 600 pixels, the spotlight shows no keystrokes, so the bubble and the search field keep their text. Click the bubble to open the shell with the focus.
 
 The bubble shows the first of these lines that applies:
 
@@ -131,7 +131,7 @@ Laura shows one tile for each pane type, in the order of the first pane of each 
 | Browser | A browser pane |
 
 - Point at a tile of one pane to see the pane's name and id. Click the tile to focus the pane.
-- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu, with the name and the id of each pane. Click a row to focus that pane.
+- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu above the tiles, with the name and the id of each pane. Click a row to focus that pane.
 - A short blue line under a tile marks the tile of the focused pane.
 
 The pane header and the pane selector show the same icon as the pane's tile.

@@ -488,7 +488,9 @@ fn center(c: &Client, sel: &str) -> (f64, f64) {
 }
 
 /// #456: the spotlight sits 6px below the grid's last row and above the hint line, which sits at
-/// the body's bottom edge, at each window size, with the shell open and collapsed.
+/// the body's bottom edge, at each window size, with the shell open and collapsed. In a narrow
+/// window, the spotlight, the last tile's tile menu, the pane selector and the help stay inside
+/// the window.
 #[test]
 fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -496,24 +498,92 @@ fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
+    let dir = tempfile::tempdir()?;
+    // Four tiles, with the doc tile of 2 last, so its menu opens at the spotlight's right end.
+    for (name, body) in [
+        ("c.rs", "fn c() {}\n"),
+        ("d.log", "d\n"),
+        ("e.html", "<p>e</p>\n"),
+        ("a.md", "# A\n"),
+        ("b.md", "# B\n"),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, body)?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    c.until(
+        &mut r,
+        "four tiles, the doc tile last",
+        "document.querySelectorAll('#tiles .tile').length === 4 \
+         && document.querySelector('#tiles > :last-child').dataset.type === 'doc'",
+    );
     let placed = "(() => {
         const at = id => document.getElementById(id).getBoundingClientRect();
         const g = at('grid'), s = at('spot'), h = at('status');
+        const collapsed = layout.panes.find(p => p.id === 0).collapsed;
         return Math.abs(s.top - g.bottom - 6) < 0.5 && s.bottom <= h.top
-            && Math.abs(h.bottom - document.body.clientHeight) < 0.5 && !acts.length;
+            && Math.abs(h.bottom - document.body.clientHeight) < 0.5 && !acts.length
+            && s.left >= 0 && s.right <= document.body.clientWidth
+            && (!collapsed || document.querySelector('#bubble .tx').getBoundingClientRect().width > 0);
     })()";
+    let inside = |sel: &str| {
+        format!(
+            "(b => b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= document.body.clientWidth \
+             && b.bottom <= document.body.clientHeight)(document.querySelector({sel:?}).getBoundingClientRect())"
+        )
+    };
     for collapsed in [false, true] {
         if collapsed {
             c.press(CTRL_BACKQUOTE);
             c.until(&mut r, "the collapsed shell", COLLAPSED);
         }
-        for (w, h) in [(900, 600), (1280, 800), (1517, 911)] {
+        for (w, h) in [(900, 600), (1280, 800), (1517, 911), (600, 700), (400, 700)] {
             c.resize(w, h);
+            let at = format!("at {w}x{h}, collapsed: {collapsed}");
+            c.until(&mut r, &format!("the spotlight {at}"), placed);
+            if !collapsed {
+                continue;
+            }
+            let tile = center(&c, "[data-type=doc] .tile");
+            c.click(tile.0, tile.1);
             c.until(
                 &mut r,
-                &format!("the spotlight at {w}x{h}, collapsed: {collapsed}"),
-                placed,
+                &format!("the doc tile's menu {at}"),
+                &format!(
+                    "document.querySelector('.tw.open') && {}",
+                    inside("[data-type=doc] .tmenu")
+                ),
+            );
+            let grid = center(&c, "#grid");
+            c.click(grid.0, grid.1);
+            c.until(
+                &mut r,
+                &format!("the closed menu {at}"),
+                "!document.querySelector('.tw.open') && !acts.length",
+            );
+            c.press(CTRL_P);
+            c.until(
+                &mut r,
+                &format!("the pane selector {at}"),
+                &format!(
+                    "!document.getElementById('popup').hidden && {}",
+                    inside("#popup")
+                ),
+            );
+            c.press(CTRL_H);
+            c.until(
+                &mut r,
+                &format!("the help {at}"),
+                &format!(
+                    "!document.getElementById('help').hidden && {}",
+                    inside("#help")
+                ),
+            );
+            c.press(ESCAPE);
+            c.until(
+                &mut r,
+                &format!("the closed help {at}"),
+                "document.getElementById('veil').hidden && !acts.length",
             );
         }
     }

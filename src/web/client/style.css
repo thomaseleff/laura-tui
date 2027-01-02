@@ -709,17 +709,19 @@ kbd {
 
 /* The spotlight: a white container 6px below the grid's last row, centered, with the search field and
    one tile per pane type. Over the veil, so the field keeps its clicks while the pane selector's list
-   shows. */
+   shows. In a narrow window, the bubble and the field shrink, so the spotlight keeps 6px to each edge. */
 #spot {
   position: absolute; z-index: 41; top: calc(44px + var(--ch) * var(--rows) + 6px); left: 50%; translate: -50%;
-  height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  max-width: calc(100% - 12px); height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 4px 6px;
   background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
-#tiles { display: flex; align-items: center; gap: 6px; }
+#tiles { display: flex; align-items: center; gap: 6px; flex: none; }
+/* A narrow window keeps the bubble's line and the field's input: the keystroke hints go. */
+@media (width < 600px) { #spot kbd { display: none; } }
 #tiles:empty { display: none; }
 /* The search field holds the pane selector's input. */
 .find {
-  display: flex; align-items: center; gap: 8px; width: 210px; height: 30px; flex: none; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px; width: 210px; height: 30px; flex: 0 1 auto; min-width: 100px; box-sizing: border-box;
   padding: 0 8px 0 12px; cursor: text; color: var(--mute); background: #fff; border: 1px solid var(--line); border-radius: 8px;
 }
 .find:hover { border-color: #cfd2da; }
@@ -742,15 +744,17 @@ kbd {
 .tile.browser, .tmi.browser .ic { background: var(--ok-soft); border-color: #b8dfc8; color: var(--ok); }
 /* The focused pane's tile: a short blue line under it. `::before`, as `[data-tip]` takes `::after`. */
 .tile.on::before { content: ""; position: absolute; left: 50%; bottom: -5px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--acc); }
-.tile.tip-up[data-tip]:hover::after { bottom: calc(100% + 10px); }
-/* A tile of two panes or more: its count, and its tile menu above it on hover or after a click. */
-.tw { position: relative; }
+/* A long name wraps: at the 400px window, the leftmost of five tiles ends 243px from the left edge. */
+.tile.tip-up[data-tip]:hover::after { bottom: calc(100% + 10px); width: max-content; max-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A tile of two panes or more: its count, and its tile menu above the tiles, at the spotlight's right
+   end (`#spot` holds the menu), on hover or after a click, so the menu stays inside the window. */
 .tile .n {
   position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
   border-radius: 8px; background: var(--fg); color: #fff; font: 600 10px/16px var(--sans); text-align: center;
 }
 .tmenu {
-  display: none; position: absolute; left: 50%; bottom: calc(100% + 12px); translate: -50%; min-width: 200px; padding: 4px;
+  display: none; position: absolute; right: 6px; bottom: calc(100% + 7px); min-width: 200px; max-width: calc(100vw - 12px);
+  box-sizing: border-box; padding: 4px;
   background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 4px rgb(16 24 40 / .06), 0 12px 32px rgb(16 24 40 / .14);
 }
 /* The pointer's way up from the tile to its menu. */
@@ -763,7 +767,7 @@ kbd {
 .tmi:hover { background: #f2f3f6; }
 .tmi.on { background: var(--acc-soft); }
 .tmi .ic { width: 22px; height: 22px; padding: 3px; box-sizing: border-box; border: 1px solid; border-radius: 6px; flex: none; }
-.tmi .nm { flex: 1; }
+.tmi .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tmi .pid { font: 11px var(--mono); color: var(--mute); }
 
 /* The bottom row, at the body's bottom edge: the hint line on the left, the status bar on the right. */
@@ -775,7 +779,7 @@ kbd {
    cut with "…", then `Ctrl+``. The dot pulses while the agent works, or, with no hooks, while the
    shell prints; it turns amber while the agent waits for the user. */
 #bubble {
-  display: flex; align-items: center; gap: 8px; width: 300px; height: 30px; flex: none; box-sizing: border-box;
+  display: flex; align-items: center; gap: 8px; width: 300px; height: 30px; flex: 0 1 auto; min-width: 0; box-sizing: border-box;
   padding: 0 8px 0 12px; cursor: pointer; font: 13px var(--sans); color: var(--fg); text-align: left;
   background: #fff; border: 1px solid var(--line); border-radius: 8px;
 }
@@ -850,7 +854,7 @@ button.si:hover { color: var(--fg); }
   display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh;
 }
 .veil[hidden], .modal[hidden] { display: none; }
-.modal { width: 560px; max-height: 70vh; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 24px 60px rgb(16 24 40 / .18); }
+.modal { width: 560px; max-width: calc(100% - 12px); box-sizing: border-box; max-height: 70vh; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 24px 60px rgb(16 24 40 / .18); }
 /* The pane selector's list: 8px above the spotlight, centered over the workspace, on a clear veil. */
 .veil:has(> #popup:not([hidden])) { background: transparent; }
 #popup {

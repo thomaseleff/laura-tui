@@ -64,7 +64,7 @@ export function paintSpotlight() {
     const icon = ic(TYPES[type]);
     if (ps.length === 1) {
       const t = esc(`${ps[0].name}  ${ps[0].id}`);
-      return `<button class="tile ${type}${on(ps)} tip-up tip-c" data-id="${ps[0].id}" data-tip="${t}" aria-label="${t}">${icon}</button>`;
+      return `<button class="tile ${type}${on(ps)} tip-up" data-id="${ps[0].id}" data-tip="${t}" aria-label="${t}">${icon}</button>`;
     }
     const rows = ps.map(p => `<button class="tmi ${type}${p.id === layout.focus ? " on" : ""}" role="menuitem" data-id="${p.id}">`
       + `${icon}<span class="nm">${esc(p.name)}</span><span class="pid">${p.id}</span></button>`).join("");
