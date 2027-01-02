@@ -271,7 +271,7 @@ impl Journal {
     /// of the pane that the event names, where the event has none of its own, and `by: "user"` on
     /// a command that the user ran. Best-effort: a write error is dropped — journaling must never
     /// crash the run loop.
-    pub(crate) fn log(&self, event: &Event, path: Option<&str>, user: bool) {
+    pub(crate) fn log(&self, event: &Event, path: Option<&str>, by: Actor) {
         let Ok(Value::Object(mut obj)) = serde_json::to_value(event) else {
             return;
         };
@@ -279,7 +279,7 @@ impl Journal {
         if let Some(p) = path {
             stamp(&mut obj, "path", Value::from(p));
         }
-        if user {
+        if by == Actor::User {
             stamp(&mut obj, "by", Value::from("user"));
         }
         stamp(&mut obj, "version", Value::from(build_version()));
@@ -510,6 +510,14 @@ enum Kind {
     },
 }
 
+/// Who wrote a record or ran a command.
+#[derive(Clone, Copy, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Actor {
+    Agent,
+    User,
+}
+
 #[derive(Clone, Copy)]
 enum Text {
     Prompt,
@@ -531,14 +539,14 @@ impl Text {
 
 impl Kind {
     /// Whose record it is: the user writes a prompt, an inline review and a reply.
-    fn by(&self) -> &'static str {
+    fn by(&self) -> Actor {
         match self {
             Kind::Text {
                 text: Text::Prompt | Text::Reply,
                 ..
             }
-            | Kind::Review { .. } => "user",
-            Kind::Command { .. } | Kind::Text { .. } => "agent",
+            | Kind::Review { .. } => Actor::User,
+            Kind::Command { .. } | Kind::Text { .. } => Actor::Agent,
         }
     }
 }
@@ -571,10 +579,9 @@ impl Record {
             }),
             Kind::Text { text, body } => {
                 // The user's text keeps each paste as it is.
-                let html = if by == "user" {
-                    paste_html(body)
-                } else {
-                    markdown_html(body)
+                let html = match by {
+                    Actor::User => paste_html(body),
+                    Actor::Agent => markdown_html(body),
                 };
                 json!({"at": at, "by": by, "kind": text.name(), "html": html})
             }
@@ -644,7 +651,7 @@ fn records(events: &[Value]) -> Vec<Record> {
                         .and_then(|p| opened.get(&p))
                         .map(String::as_str)
                 });
-                match serde_json::from_value::<Event>(e.clone()) {
+                match Event::deserialize(e) {
                     Ok(ev) => Kind::Command {
                         verb: ev.verb().into(),
                         target: ev.target(path),

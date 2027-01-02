@@ -395,7 +395,7 @@ function paintSessions() {
   });
   const none = el("div", "gh", q ? "No session matches." : "No sessions yet.");
   keepFocus($("slist"), groups.length ? groups : [none]);
-  if (scur !== sshown?.id) openSession(scur);
+  if (scur !== (sshown?.id ?? null)) openSession(scur);
 }
 
 // The folder filter's list: All folders, then each folder, newest session first, with the chosen
