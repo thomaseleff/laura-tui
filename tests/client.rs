@@ -597,7 +597,7 @@ fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
 
 /// #456: two markdown files and a code file show a doc tile with its count 2 and a code tile. A
 /// click on the doc tile shows its tile menu, a menu row focuses its pane, a click on the code tile
-/// focuses its pane, and the focused pane's tile shows its mark.
+/// focuses its pane and closes the open tile menu, and the focused pane's tile shows its mark.
 #[test]
 fn two_markdown_files_and_a_code_file_show_two_tiles() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -638,12 +638,19 @@ fn two_markdown_files_and_a_code_file_show_two_tiles() -> Result<()> {
          && !document.querySelector('#tiles [data-id=\"3\"]').matches('.on') && !document.querySelector('.tw.open')",
     );
     assert_eq!(r.tab.focus, 1, "Laura's focus");
+    c.click(at.0, at.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu again",
+        "!!document.querySelector('.tw.open')",
+    );
     let code = center(&c, "#tiles [data-id='3']");
     c.click(code.0, code.1);
     c.until(
         &mut r,
-        "pane 3 focused from its tile",
-        "layout.focus === 3 && !acts.length && document.querySelector('#tiles [data-id=\"3\"]').matches('.on')",
+        "pane 3 focused from its tile, with the menu closed",
+        "layout.focus === 3 && !acts.length && document.querySelector('#tiles [data-id=\"3\"]').matches('.on') \
+         && !document.querySelector('.tw.open')",
     );
     assert_eq!(r.tab.focus, 3, "Laura's focus");
     assert_eq!(c.errors(), json!([]));
