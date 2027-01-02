@@ -609,7 +609,8 @@ impl Record {
 
 /// The records of a session's events, as Sessions shows them, with the chat's prompts and
 /// responses: no wait, feedback or browser event, no command that the user ran, and no review or
-/// reply that didn't reach the shell. One ready record, at the first ready, with the latest title. A highlight or close from an older Laura has no `path`: the pane's last open names it.
+/// reply that didn't reach the shell. One ready record, at the first ready, with the latest title.
+/// A highlight or close from an older Laura has no `path`: the pane's last open names it.
 fn records(events: &[Value]) -> Vec<Record> {
     let mut opened: HashMap<u64, String> = HashMap::new();
     let mut ready = false;

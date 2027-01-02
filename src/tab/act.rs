@@ -162,7 +162,7 @@ impl Tab {
             // An `Enter` at a hook's prompt answers the prompt, not the say (#383). Before
             // `Turn::key`, which ends the prompt on that `Enter`.
             if sends(bytes) && !self.turn.asking() {
-                self.answered(bells);
+                self.wait.answered(bells);
             } else {
                 self.saw(bells);
             }

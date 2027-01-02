@@ -876,7 +876,7 @@ impl Tab {
         if !self.stays(after) {
             self.go_to_shell();
         }
-        self.answered(bells);
+        self.wait.answered(bells);
         Ok(())
     }
 
@@ -892,7 +892,7 @@ impl Tab {
         if !self.stays(after) {
             self.focus = PTY_PANE;
         }
-        self.answered(bells);
+        self.wait.answered(bells);
     }
 
     /// A say came since the user last sent a message (`Wait::said`): the shell button shows it.
@@ -1033,13 +1033,6 @@ impl Tab {
         (self.focus != PTY_PANE)
             .then_some(self.focus)
             .and_then(|id| self.panels.get(&id))
-    }
-
-    /// The user sent the agent a message (an `Enter` in the shell, an inline review, a reply): the
-    /// wait and the say end. `bells` is the count the answer covers, read before the write reaches
-    /// the shell, so a bell after the answer is a new wait.
-    fn answered(&mut self, bells: u64) {
-        self.wait.answered(bells);
     }
 
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's

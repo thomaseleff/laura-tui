@@ -1079,8 +1079,9 @@ mod os {
             &mut r,
             r#"(async () => {
             const t = terms.get(0);
-            // The shell at the left is narrower than the lines, so the test sets 120 columns. `fitShell`
-            // can resize the shell after the page loads, which moves the wrap: write again until the width holds.
+            // The shell at the left is narrower than the lines, so the test sets 120 columns.
+            // `fitShell` can resize the shell after the page loads, which moves the wrap: write
+            // again until the width holds.
             for (let cols; cols !== t.cols;) {
                 t.resize(120, t.rows);
                 cols = t.cols;

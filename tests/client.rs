@@ -34,8 +34,8 @@ mod markdown_blocks;
 /// The user collapsed the shell (#455).
 const COLLAPSED: &str = "layout.panes.find(p => p.id === 0).collapsed";
 
-/// The user collapses the shell before the page opens, so the panes fill the workspace and the first
-/// line is between panes 1 and 2. The focus goes to pane `to`.
+/// The user collapses the shell before the page opens, so the panes fill the workspace and the
+/// first line is between panes 1 and 2. The focus goes to pane `to`.
 fn collapse(r: &mut Rig, to: u64) {
     r.tab
         .act(UserAction::ToggleShell { to: Some(to) })
@@ -2065,8 +2065,8 @@ fn the_shell_starts_at_the_left_of_the_canvas() -> Result<()> {
 }
 
 /// Beside a pane, with the focus on the collapsed shell, the shell button shows the say, and the
-/// shell keeps the keystrokes: the first keystroke opens the shell. `Esc` never reaches the shell: the
-/// first folds the say's card, the next opens the shell.
+/// shell keeps the keystrokes: the first keystroke opens the shell. `Esc` never reaches the shell:
+/// the first folds the say's card, the next opens the shell.
 #[test]
 fn a_collapsed_shell_shows_the_say_beside_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -3528,8 +3528,8 @@ mod os {
         Ok(())
     }
 
-    /// #258: beside the shell, the glance stacks its cards in line with the shell's card. The README
-    /// card takes half of the height, and the two lists share the rest.
+    /// #258: beside the shell, the glance stacks its cards in line with the shell's card. The
+    /// README card takes half of the height, and the two lists share the rest.
     #[test]
     fn the_glance_stacks_beside_the_shell() -> Result<()> {
         let Some((path, _one)) = chrome() else {
