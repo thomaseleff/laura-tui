@@ -5,7 +5,7 @@ import { $, act, draft, layout, pane, root, ui } from "./state.js";
 import { tooSmall } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
 import { onMarks, onPointed, outlines, paintMarks, paintPage } from "./comment.js";
-import { foldSay, paintHint, reloaded } from "./bottom.js";
+import { paintHint, reloaded } from "./bottom.js";
 import { begin, goThread, keepDraft, paintThreads, units } from "./review.js";
 import { cw } from "./term.js";
 
@@ -296,7 +296,6 @@ addEventListener("message", e => {
   // The comment box follows its element while the user types.
   if (m.laura === "marks") return onMarks(id, m.marks);
   if (m.laura === "at") return onPointed(f, m);
-  if (m.laura === "line" || m.laura === "esc") foldSay();
   if (draft()) return followFocus(true);
   if (m.laura === "line") {
     focusPane(id);

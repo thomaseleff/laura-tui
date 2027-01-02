@@ -5,7 +5,7 @@ import { $, act, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, s
 import { fitShell, report } from "./term.js";
 import { focusPane, followFocus, sizeView, splitKey } from "./panes.js";
 import { answer } from "./browser-pane.js";
-import { foldSay, paintHint, sendReply, toggleShell } from "./bottom.js";
+import { paintHint, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
 import { commentKey, jump, setCommentMode } from "./comment.js";
 import { frameOf } from "./pages.js";
@@ -126,23 +126,11 @@ function urlKey(e, ctrl, k, url) {
 // Ctrl+P, Ctrl+Q and Ctrl+` go on to Laura from a field that keeps the other keystrokes.
 const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquote");
 
-// The Reply field under the say: Enter sends the reply, Ctrl+Enter sends it and stays on the panes,
-// Shift+Enter falls through as a newline, Esc folds the say and gives the keystrokes back. True when
-// the field keeps the keystroke.
-function replyKey(e, ctrl, k) {
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) return take(e), sendReply(ctrl), true;
-  // The blur first: `followFocus` leaves the focus alone while the field has it.
-  if (e.key === "Escape") return take(e), $("reply").blur(), foldSay(), followFocus(true), true;
-  if (ctrl && "rl".includes(k)) return take(e), true;
-  return !toLaura(e, ctrl, k);
-}
-
 // A keystroke that no mode takes: the workspace's keystrokes, then the focused pane's.
 function paneKey(e, ctrl, k) {
   const f = focused();
   const url = document.activeElement?.matches?.(".head .url") && document.activeElement;
   if (url && urlKey(e, ctrl, k, url)) return;
-  if (document.activeElement?.id === "reply" && replyKey(e, ctrl, k)) return;
   if (e.key === "Escape" && (ui.listOpen ?? ui.moreOpen) !== null) {
     take(e);
     ui.listOpen = ui.moreOpen = null;

@@ -94,7 +94,6 @@ impl Tab {
                 text,
                 after,
             } => self.submit_thread(pane, line, text, after)?,
-            A::Reply { text, at, after } => self.reply(&text, at, after)?,
             A::CancelDraft => self.close_draft(),
             A::Refresh { pane } if self.panels.get(&pane).is_some_and(|p| p.browser) => {
                 match self.browsers.get(&pane) {
@@ -153,13 +152,13 @@ impl Tab {
     }
 
     /// Keystrokes or terminal reports for a pane. The user's write to the shell ends the wait, and
-    /// a message (`sends`) also ends the say.
+    /// a message (`sends`) also ends the response (`Wait::answered`).
     fn input(&mut self, pane: PaneId, bytes: &[u8]) -> Result<(), Error> {
         let bells = self.pty.bells();
         self.write_keys(pane, bytes)?;
         if pane == PTY_PANE && !only_hover(bytes) {
             self.open_shell();
-            // An `Enter` at a hook's prompt answers the prompt, not the say (#383). Before
+            // An `Enter` at a hook's prompt answers the prompt, not the response (#383). Before
             // `Turn::key`, which ends the prompt on that `Enter`.
             if sends(bytes) && !self.turn.asking() {
                 self.wait.answered(bells);

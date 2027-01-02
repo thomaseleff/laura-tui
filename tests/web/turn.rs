@@ -1,12 +1,10 @@
-//! The agent's turn from the `laura` plugin's hooks (`laura hook`): Laura holds an inline review, a
-//! thread and a reply while a permission prompt waits, keeps the user's text, and lets it through
-//! after the prompt; the end of the asked tool call or question ends the prompt, and the end of
-//! another doesn't; the user's keystrokes in the shell move the turn on; a new session and the
-//! agent's exit forget the turn; an `Enter` at a prompt keeps the say, and a new session ends it; a
-//! hook from another session changes nothing; a context clear starts the new chat's session, but not
-//! after the agent's chat exits; the tool at work names itself; and a turn that ends with no
-//! response waits for the user.
-
+//! The agent's turn from the `laura` plugin's hooks (`laura hook`): Laura holds an inline review and
+//! a thread while a permission prompt waits, keeps the user's text, and lets it through after the
+//! prompt; the end of the asked tool call or question ends the prompt, and the end of another
+//! doesn't; the user's keystrokes in the shell move the turn on; a new session and the agent's exit
+//! forget the turn; a hook from another session changes nothing; a context clear starts the new
+//! chat's session, but not after the agent's chat exits; the bubble follows the turn, and the tool
+//! at work names itself; and a turn that ends with no response waits for the user.
 use laura::tab::held_notice;
 
 use super::*;
@@ -150,57 +148,6 @@ fn the_answered_question_ends_the_prompt() -> Result<()> {
     Ok(())
 }
 
-/// An `Enter` at a permission prompt answers the prompt, not the say, so the shell button keeps the
-/// say; the next `Enter`, at the agent's prompt, sends a message and ends the say (#383).
-#[test]
-fn an_enter_at_a_prompt_keeps_the_say() -> Result<()> {
-    let (mut rig, mut ws, name, _dir) = commented("turn-enter-say")?;
-    rig.drive(&["say", "Run the tests?"]);
-    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    hook(&mut rig, "PermissionRequest", &name);
-    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
-    type_in(&mut ws, 0, b"\r")?;
-    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
-        l["turn"] == "unknown"
-    });
-    assert_eq!(answered["said"], true, "{answered}");
-    type_in(&mut ws, 0, b"\r")?;
-    layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
-    Ok(())
-}
-
-/// A plan's "Yes, clear context" keeps the say at the prompt, but the new session holds no say, so
-/// the new session ends the say (#383).
-#[test]
-fn a_plan_approval_with_a_clear_ends_the_say() -> Result<()> {
-    let (mut rig, mut ws, name, _dir) = commented("turn-clear-say")?;
-    rig.drive(&["say", "Approve the plan?"]);
-    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    hook(&mut rig, "PermissionRequest", &name);
-    layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
-    type_in(&mut ws, 0, b"\r")?;
-    let answered = layout_when(&mut rig, &mut ws, "the prompt answered", |l| {
-        l["turn"] == "unknown"
-    });
-    assert_eq!(answered["said"], true, "{answered}");
-    hook_on(&mut rig, "SessionEnd", &name, json!({"reason": "clear"}));
-    session_start(&mut rig, &session("turn-clear-say-next"), "clear");
-    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
-    Ok(())
-}
-
-/// A `ready` from another session holds no say (#383).
-#[test]
-fn a_ready_from_another_session_ends_the_say() -> Result<()> {
-    let (mut rig, mut ws, _name, _dir) = commented("turn-ready-say")?;
-    rig.drive(&["say", "Go?"]);
-    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    let next = session("turn-ready-say-next");
-    rig.drive(&["ready", "--session", &next, "--agent", "claude"]);
-    layout_when(&mut rig, &mut ws, "the say ended", |l| l["said"] == false);
-    Ok(())
-}
-
 #[test]
 fn the_users_keystrokes_in_the_shell_move_the_turn_on() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-keys")?;
@@ -299,7 +246,7 @@ fn a_hook_from_another_session_changes_nothing() -> Result<()> {
 }
 
 #[test]
-fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
+fn a_permission_prompt_holds_a_thread() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-thread")?;
     hook(&mut rig, "PermissionRequest", &name);
 
@@ -316,11 +263,6 @@ fn a_permission_prompt_holds_a_thread_and_a_reply() -> Result<()> {
         "the comment box keeps the comment"
     );
     assert_eq!(rig.tab.panels[&1].thread_count(), 1, "no thread on line 4");
-
-    rig.act(&mut ws, json!({"act": "cancel_draft"}));
-    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "yes"}));
-    assert_eq!(acted["text"], held_notice("claude"), "{acted}");
-    assert!(events(&name, "reply").is_empty(), "Laura wrote no reply");
     rig.idle(&mut ws, 5);
     assert!(!shell_has_review(&rig));
     Ok(())
@@ -336,35 +278,28 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     };
     // No hook yet: Laura can't tell what the paste did, so `Ctrl+Enter` goes to the shell as `Enter`.
     layout_when(&mut rig, &mut ws, "no stay", |l| l["stay"] == false);
-    let acted = rig.act(
+    let thread = |line: u64, text: &str| json!({"act": "submit_thread", "pane": 1, "line": line, "text": text});
+    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 3}));
+    rig.act(
         &mut ws,
-        stay(json!({"act": "reply", "text": "unknown-reply"})),
+        json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
     );
+    let acted = rig.act(&mut ws, stay(thread(3, "unknown-thread")));
     assert_eq!(acted["ok"], true, "{acted}");
-    assert_eq!(rig.tab.focus, 0, "the reply moved the focus to the shell");
-    rig.shell_shows("unknown-reply");
+    assert_eq!(rig.tab.focus, 0, "the thread moved the focus to the shell");
+    rig.shell_shows("unknown-thread");
 
     hook(&mut rig, "Stop", &name);
     rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     layout_when(&mut rig, &mut ws, "stay", |l| l["stay"] == true);
-    rig.drive(&["say", "Go?"]);
-    layout_when(&mut rig, &mut ws, "the say", |l| l["said"] == true);
-    let acted = rig.act(&mut ws, stay(json!({"act": "reply", "text": "stay-reply"})));
-    assert_eq!(acted["ok"], true, "{acted}");
-    rig.shell_shows("stay-reply");
-    layout_when(&mut rig, &mut ws, "the pane's focus, the say ended", |l| {
-        l["focus"] == 1 && l["said"] == false
-    });
-
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     rig.act(
         &mut ws,
         json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),
     );
-    let thread = json!({"act": "submit_thread", "pane": 1, "line": 4, "text": "now"});
-    let acted = rig.act(&mut ws, stay(thread));
+    let acted = rig.act(&mut ws, stay(thread(4, "stay-thread")));
     assert_eq!(acted["ok"], true, "{acted}");
-    rig.shell_shows("[laura review · pane #1 · ");
+    rig.shell_shows("stay-thread");
     assert_eq!(rig.tab.focus, 1, "the thread kept the pane's focus");
     assert!(rig.tab.draft().is_none(), "the comment box closed");
 
@@ -501,15 +436,15 @@ fn the_tool_at_work_names_itself() -> Result<()> {
         bash("cargo nextest run\n--no-fail-fast"),
     );
     let l = layout_when(&mut rig, &mut ws, "the tool", |l| l["turn"] == "working");
-    assert_eq!(l["tool"], "Bash cargo nextest run", "{l}");
+    assert_eq!(l["bubble"]["text"], "Bash cargo nextest run", "{l}");
     // A parallel call's end keeps the latest tool.
     hook_on(&mut rig, "PostToolUse", &name, bash("ls"));
     let mcp = json!({"tool_name": "mcp__chrome-devtools__click", "tool_input": {"uid": "1_2"}});
     hook_on(&mut rig, "PreToolUse", &name, mcp);
     layout_when(&mut rig, &mut ws, "the MCP tool", |l| {
-        l["tool"] == "click 1_2"
+        l["bubble"]["text"] == "click 1_2"
     });
-    // A file's tool names the file, not its absolute path, which the shell button cuts.
+    // A file's tool names the file, not its absolute path, which the bubble cuts.
     for (call, label) in [
         (
             json!({"tool_name": "Read", "tool_input": {"file_path": "/home/u/laura/src/tab/mod.rs"}}),
@@ -525,29 +460,29 @@ fn the_tool_at_work_names_itself() -> Result<()> {
         ),
     ] {
         hook_on(&mut rig, "PreToolUse", &name, call);
-        layout_when(&mut rig, &mut ws, label, |l| l["tool"] == label);
+        layout_when(&mut rig, &mut ws, label, |l| l["bubble"]["text"] == label);
     }
     let long = format!("echo {}", "x".repeat(100));
     hook_on(&mut rig, "PreToolUse", &name, bash(&long));
     let l = layout_when(&mut rig, &mut ws, "the long tool", |l| {
-        l["tool"]
+        l["bubble"]["text"]
             .as_str()
             .is_some_and(|t| t.starts_with("Bash echo"))
     });
-    let tool = l["tool"].as_str().unwrap_or_default();
+    let tool = l["bubble"]["text"].as_str().unwrap_or_default();
     assert!(tool.chars().count() == 80 && tool.ends_with('…'), "{tool}");
 
     // A permission prompt, then a parallel call that starts: the prompt still waits and holds.
     hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
     let l = layout_when(&mut rig, &mut ws, "asking", |l| l["turn"] == "asking");
-    assert_eq!(l["tool"], Value::Null, "{l}");
+    assert_eq!(l["bubble"], json!({"state": "waiting"}), "{l}");
     hook_on(&mut rig, "PreToolUse", &name, bash("ls"));
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["text"], held_notice("claude"), "{acted}");
     // The asked call's end names the tool again.
     hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
     layout_when(&mut rig, &mut ws, "the asked tool", |l| {
-        l["tool"] == "Bash cargo test"
+        l["bubble"]["text"] == "Bash cargo test"
     });
     // Also after an `Enter` at the prompt, which Laura can't tell from a "No".
     hook_on(&mut rig, "PermissionRequest", &name, bash("cargo build"));
@@ -556,7 +491,7 @@ fn the_tool_at_work_names_itself() -> Result<()> {
     layout_when(&mut rig, &mut ws, "answered", |l| l["turn"] == "unknown");
     hook_on(&mut rig, "PostToolUse", &name, bash("cargo build"));
     layout_when(&mut rig, &mut ws, "the answered tool", |l| {
-        l["tool"] == "Bash cargo build"
+        l["bubble"]["text"] == "Bash cargo build"
     });
     Ok(())
 }
@@ -579,5 +514,79 @@ fn a_turn_that_ends_with_no_response_waits_for_the_user() -> Result<()> {
     // An ended turn holds no paste.
     let acted = submit(&mut rig, &mut ws);
     assert_eq!(acted["ok"], true, "{acted}");
+    Ok(())
+}
+
+/// The layout frame's `bubble` after `what`, once it equals `want`.
+#[track_caller]
+fn bubble_when(rig: &mut Rig, ws: &mut Ws, what: &str, want: Value) {
+    layout_when(rig, ws, what, |l| l["bubble"] == want);
+}
+
+/// The bubble shows, in this order: "Waiting for you" at a prompt, the tool at work, the first line
+/// of the agent's response, "Waiting for you" at an end with no response or at a bell, and else the
+/// agent's name.
+#[test]
+fn the_bubble_follows_the_turn() -> Result<()> {
+    let (mut rig, mut ws, name, _dir) = commented("turn-bubble")?;
+    let stop = |rig: &mut Rig, text: &str| {
+        hook_on(rig, "Stop", &name, json!({"last_assistant_message": text}));
+    };
+    bubble_when(&mut rig, &mut ws, "the name", json!({"state": "name"}));
+    hook(&mut rig, "UserPromptSubmit", &name);
+    let working = json!({"state": "working", "text": null});
+    bubble_when(&mut rig, &mut ws, "working", working.clone());
+    let tool = json!({"state": "working", "text": "Bash cargo test"});
+    hook_on(&mut rig, "PreToolUse", &name, bash("cargo test"));
+    bubble_when(&mut rig, &mut ws, "the tool", tool.clone());
+    hook_on(&mut rig, "PermissionRequest", &name, bash("cargo test"));
+    let waiting = json!({"state": "waiting"});
+    bubble_when(&mut rig, &mut ws, "the prompt", waiting.clone());
+    hook_on(&mut rig, "PostToolUse", &name, bash("cargo test"));
+    bubble_when(&mut rig, &mut ws, "the tool again", tool);
+
+    // The first line of the text, without the heading's `#`, cut where more text follows.
+    stop(&mut rig, "# Title\n\nMore");
+    let title = json!({"state": "response", "text": "Title…"});
+    bubble_when(&mut rig, &mut ws, "the response", title);
+    hook(&mut rig, "UserPromptSubmit", &name);
+    stop(&mut rig, "\n\nFirst words");
+    let first = json!({"state": "response", "text": "First words"});
+    bubble_when(&mut rig, &mut ws, "the first line", first.clone());
+    #[cfg(unix)]
+    {
+        // The response shows through a bell.
+        rig.tab.pty.write(b"printf '\\007'\r")?;
+        let l = layout_when(&mut rig, &mut ws, "the bell", |l| l["waiting"] == true);
+        assert_eq!(l["bubble"], first, "{l}");
+    }
+
+    hook(&mut rig, "UserPromptSubmit", &name);
+    bubble_when(&mut rig, &mut ws, "the next prompt", working);
+    hook(&mut rig, "Interrupt", &name);
+    bubble_when(&mut rig, &mut ws, "the interrupt", waiting.clone());
+    hook(&mut rig, "UserPromptSubmit", &name);
+    hook(&mut rig, "Stop", &name);
+    bubble_when(&mut rig, &mut ws, "a stop with no text", waiting);
+    Ok(())
+}
+
+/// Without the hooks, the bubble shows the agent's name, and "Waiting for you" from a bell until
+/// the user moves to the shell.
+#[test]
+fn with_no_hooks_the_bubble_shows_the_name_and_a_bell_waits() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    rig.drive(&["ready", "--session", &session("turn-no-hooks")]);
+    bubble_when(&mut rig, &mut ws, "the name", json!({"state": "name"}));
+    #[cfg(unix)]
+    {
+        let (_dir, path) = file("a.rs", &five_lines())?;
+        rig.drive(&["open", &path]);
+        rig.tab.pty.write(b"printf '\\007'\r")?;
+        bubble_when(&mut rig, &mut ws, "the bell", json!({"state": "waiting"}));
+        rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+        bubble_when(&mut rig, &mut ws, "the shell", json!({"state": "name"}));
+    }
     Ok(())
 }

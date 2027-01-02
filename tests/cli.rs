@@ -516,11 +516,11 @@ fn with_no_laura_log_laura_writes_no_log() -> Result<()> {
 }
 
 #[test]
-fn the_log_holds_no_say_text() -> Result<()> {
+fn the_log_holds_no_comment_text() -> Result<()> {
     let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
-    // With no workspace, `say` fails after Laura starts its log.
+    // With no workspace, `comment` fails after Laura starts its log.
     Command::cargo_bin("laura")?
-        .args(["say", "a private say"])
+        .args(["comment", "1", "a private comment"])
         .env_remove("LAURA_TAB")
         .env("LAURA_LOG", "debug")
         .env("LAURA_LOG_DIR", logs.path())
@@ -531,10 +531,10 @@ fn the_log_holds_no_say_text() -> Result<()> {
     let path = files.remove(0).path();
     let log = std::fs::read_to_string(&path)?;
     assert!(
-        log.contains("Laura started") && log.contains("verb=\"say\""),
+        log.contains("Laura started") && log.contains("verb=\"comment\""),
         "{log}"
     );
-    assert!(!log.contains("a private say"), "{log}");
+    assert!(!log.contains("a private comment"), "{log}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -641,11 +641,23 @@ fn laura_log_holds_no_markdown_link() -> Result<()> {
     Ok(())
 }
 
+/// The agent answers in the chat: `laura say` is no longer a command.
+#[test]
+fn laura_say_is_no_command() -> Result<()> {
+    Command::cargo_bin("laura")?
+        .args(["say", "hi"])
+        .env_remove("LAURA_TAB")
+        .assert()
+        .code(2)
+        .stderr(predicates::str::contains("unexpected argument 'say' found"));
+    Ok(())
+}
+
 #[test]
 fn laura_log_1_writes_the_info_events() -> Result<()> {
     let logs = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     Command::cargo_bin("laura")?
-        .args(["say", "x"])
+        .args(["focus", "1"])
         .env_remove("LAURA_TAB")
         .env("LAURA_LOG", "1")
         .env("LAURA_LOG_DIR", logs.path())
@@ -663,7 +675,7 @@ fn a_laura_log_that_names_no_laura_event_shows_an_error() -> Result<()> {
     let home = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR"))?;
     let logs = home.path().join("logs");
     Command::cargo_bin("laura")?
-        .args(["say", "x"])
+        .args(["focus", "1"])
         .env_remove("LAURA_TAB")
         .env("LAURA_LOG", "verbose")
         .env("LAURA_LOG_DIR", &logs)
@@ -687,7 +699,7 @@ fn laura_deletes_its_log_files_after_7_days() -> Result<()> {
         }
     }
     Command::cargo_bin("laura")?
-        .args(["say", "x"])
+        .args(["focus", "1"])
         .env_remove("LAURA_TAB")
         .env("LAURA_LOG", "debug")
         .env("LAURA_LOG_DIR", logs.path())

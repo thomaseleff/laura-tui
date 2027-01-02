@@ -38,7 +38,7 @@ mod frames;
 mod glance;
 mod html;
 use folder::FolderFiles;
-use frames::{Canvas, layout_json, send_browsers, send_history, send_panes};
+use frames::{Canvas, layout_json, send_browsers, send_panes};
 use glance::Glance;
 use html::tag_lines;
 
@@ -87,9 +87,9 @@ pub(crate) const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("client/bottom.js"),
     ),
     (
-        "/history.js",
+        "/spotlight.js",
         "text/javascript",
-        include_bytes!("client/history.js"),
+        include_bytes!("client/spotlight.js"),
     ),
     (
         "/review.js",
@@ -262,8 +262,6 @@ struct View {
     glance: Option<String>,
     /// The last `files` frame, while the pane selector is open.
     files: Option<Arc<str>>,
-    /// The says' count (`Tab::history`) at the last `history` frame, and the says the view holds.
-    history: Option<(u64, usize)>,
     focus: PaneId,
     area: Rect,
     git_shown: bool,
@@ -284,7 +282,6 @@ impl View {
             framed: HashSet::new(),
             glance: None,
             files: None,
-            history: None,
             focus,
             area: Rect::default(),
             git_shown: false,
@@ -687,8 +684,6 @@ impl WebServer {
         // Before `layout`, so the canvas shows with its cards once Laura has read them.
         send_canvas(v, canvas, self.canvas.frame());
         send_files(v, self.folder.pick(tab, &self.root));
-        // Before `layout`, so the shell button that the layout shows has its say.
-        send_history(v, tab);
         let layout = layout_json(tab, &rects, area, &self.bases, canvas);
         if v.layout != layout {
             v.send(Outbound::Text(layout.clone()));

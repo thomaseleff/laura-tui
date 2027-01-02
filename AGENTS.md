@@ -12,7 +12,7 @@ Standard Rust, plus the organization rules below. Public names and signatures fo
 - **Errors:** `anyhow` at binary boundaries. In the library, an error a caller branches on is a variant of its module's `Error` enum (`thiserror`, as `tab::Error`); never compare error text. `Result<_, String>` is only for text Laura shows as is, to the user or the agent. No `.unwrap()`/`.expect()` in code that handles runtime input (PTY bytes, socket messages, files) — reserve them for invariants that can't fail, with the reason in the `.expect()` string.
 - **Logs:** every connection, process and message at a socket or process boundary leaves a `tracing` event (`log.rs`), and no error there is dropped without one: a `let _ =` names in a comment why its error can't matter. Each event goes at the level that [docs/cli.md](docs/cli.md#logs) gives it, and holds no payload or token. Start a thread with `log::spawn`, so its events name it.
 - **Comments/docstrings:** terse; explain *why*, not *what*. Match the surrounding file's density.
-- **Events from two sources:** don't depend on the order in which events from two sources come, such as Chrome's events and a page's report, or a `layout` and a `history` frame. Key the state to an identity, such as a row's `at`. Don't tell events apart with a time window; wait for a reply (#205).
+- **Events from two sources:** don't depend on the order in which events from two sources come, such as Chrome's events and a page's report, or a `layout` and a `rows` frame. Key the state to an identity, such as a pane's id. Don't tell events apart with a time window; wait for a reply (#205).
 
 ### Code organization
 
@@ -177,15 +177,24 @@ The following glossary defines the vocabulary for Laura's components and interac
 
 | Use | Meaning | Never |
 |---|---|---|
-| **pane** | A tile in the tab's split tree. | tile (noun), window |
+| **pane** | A part of the tab's split tree that shows one shell, file or page. | tile, window |
 | **pane header** | The top bar of a pane in the web app, with the pane's name, state and buttons. | title bar, toolbar |
-| **pane selector** | `Ctrl+P` in the web app, which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
+| **pane selector** | The list above the spotlight in the web app (`Ctrl+P` or the search field), which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
+| **spotlight** | The white bar below the panes in the web app, with the bubble while the shell is collapsed, the search field and one tile per pane type. | dock, toolbar |
+| **bubble** | The button at the left of the spotlight while the shell is collapsed, which opens the shell and shows the shell's name and one line of the agent's turn: `Waiting for you`, the tool at work or `Working…`, or the response's first line. | shell button, chip, pill |
+| **search field** | The pane selector's input, in the spotlight. | find bar, search box |
+| **pane type** | What a file pane or a browser pane shows, which gives its icon and its tile: doc (`.md`, `.markdown`, `.txt`), code, log (a tail pane or a `.log` file), page (an HTML page) or browser. | kind (in prose) |
+| **tile** | A square in the spotlight for one pane type, which focuses its pane, or shows its tile menu when it holds two panes or more. | icon, chip |
+| **tile menu** | The list above the tiles, at the spotlight's right end, for a tile of two panes or more, with each pane's name and id. | popup, dropdown |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
 | **collapse** (v.) | An action the user takes to hide the shell at the left of the web app, so the panes fill the workspace (``Ctrl+` ``). | minimize, drawer, dock |
-| **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
-| **shell button** | The button in the middle of the web app's bottom line that goes to the shell, or collapses the shell while the user sees it, and shows the agent's latest say. | chip, pill |
-| **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
+| **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or one line that asks the user to start. | welcome screen, empty state, canvas (alone) |
+| **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |
+| **prompt** | A message that the user sends to the agent in the chat. | message (alone) |
+| **permission prompt** | A question in the shell in which the agent asks the user to allow a tool or to choose an option. | prompt (alone) |
+| **response** | The agent's last message at the end of its turn in the chat, whose first line the bubble shows. | answer (n.), reply |
+| **say** (n.) | A past session's `laura say`: a message that the agent sent with a command, which Laura no longer takes. | — |
 | **file pane** | A pane rendering a file (`open`, `diff`). | panel, doc pane |
 | **tail pane** | A file pane opened by `laura tail`. | log pane |
 | **browser pane** | A pane showing a page from a URL through Laura's browser (`open <url>`). | web pane, browser tab, preview |
@@ -209,25 +218,25 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **frozen** / **freeze** | A file pane whose file changed on disk while it has an unsubmitted inline review. | paused, stale |
 | **pause** / **paused** | A tail pane that the user stopped from reloading (`p`). | freeze, hold |
 | **snapshot** | The content of a pane with an unsubmitted inline review. | reviewed content |
-| **highlight** (n., v.) | Lines marked by `laura highlight`. | spotlight |
+| **highlight** (n., v.) | Lines marked by `laura highlight`. | — |
 | **theme** | Laura's colors and gutter in editor panes, chosen in the startup wizard. | look |
 | **Laura** | A runtime for pair-programming with a coding agent. The agent and the user's local apps run inside Laura, and the user and the agent work together in a workspace, in the web app or the TUI. A workspace is one instance of Laura. | operating system, IDE, terminal (alone), API over the UI |
 | **workspace** | The panes Laura shows, in the web app or the TUI. | — |
 | **session label** | A short name for the task in a workspace, set by the agent with `laura ready --title`. | tab name, title (in prose) |
-| **workspace switcher** | The session label and folder left of the find bar in the web app, which lists the workspaces in a workspace's own browser tab. | dropdown, chips |
+| **workspace switcher** | The session label and folder at the left of the web app's top bar, which lists the workspaces in a workspace's own browser tab. | dropdown, chips |
 | **the Laura icon** | The icon that `laura --shortcut` writes on the desktop, in the Start Menu or in the app menu, which opens the Laura server. | launcher, shortcut (in prose) |
 | **the Laura server** | The page at one fixed address (`laura --serve`) with the rail, the side nav and the workspaces: it lists the running workspaces, starts new ones and shows a workspace beside the rail. | hub, daemon |
 | **rail** | The narrow bar at the left of the Laura server's page, with the Laura logo, the **Workspaces** tab, the magnifying glass for **Sessions**, **+** and the pin. | icon bar, sidebar |
-| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with the search field and the folder filter. | nav panel, sidebar |
+| **side nav** | The list beside the rail of the running workspaces by folder, each with a dot that shows whether its agent waits or works, pinned beside the page or condensed to the rail. On **Sessions**, the list of the past sessions by folder, with **Search sessions** and the folder filter. | nav panel, sidebar |
 | **Sessions** | The view of the Laura server's page that the magnifying glass on the rail shows: the sessions that the journals hold, in every folder, and one session's records. | history, archive, log |
-| **record** | One card of a session on **Sessions**: a `laura` command, a say, a prompt, a response, a reply or a submitted inline review, from the journal. | entry, item, event (in prose) |
+| **record** | One card of a session on **Sessions**: a `laura` command, a prompt, a response, a submitted inline review, or a past session's say or reply, from the journal. | entry, item, event (in prose) |
 | **avatar** | The round mark on **Sessions** at the start of each run of records by one actor: **Y** for the user, the agent's first letter for the agent. | pin, icon, badge |
 | **folder filter** | The filter button beside **Sessions** in the side nav and its list of folders, which keeps only the sessions of one folder, or **All folders**. | chip, pill, tag, dropdown |
 | **web app** | The workspace in a browser tab (`laura`). Name the web app only to tell it from the TUI. | web UI, frontend |
 | **TUI** | The workspace in a terminal (`laura --tui`). | terminal UI, terminal mode |
-| **notice** | A message in the bottom-right corner of a pane, or of the workspace above the hint line. | toast, standing warning |
-| **hint line** | A bottom line in the workspace listing the keystrokes for the current context. | footer |
-| **status bar** | The list on the right of the web app's bottom line of what needs the user's attention. | footer |
+| **notice** | A message in the bottom-right corner of a pane, or of the workspace above the spotlight. | toast, standing warning |
+| **hint line** | A bottom line in the workspace listing the keystrokes for the current context, below the spotlight in the web app. | footer |
+| **status bar** | The list at the right of the hint line in the web app, of what needs the user's attention. | footer |
 | **waiting** | A workspace whose shell rang the terminal bell or sent a notification since the user last moved to the shell, used the shell or submitted an inline review, or whose agent shows a permission prompt or a question in the shell, or whose agent's turn ended with no response. | blocked, idle, pending |
 | **unseen marker** | A dot before a pane's name in the web app when the pane changed while the user worked in another pane. | notice, badge, unread dot |
 | **keystroke** | A key or key combination the user presses (`c`, `Ctrl+L`, `]d`). | key |

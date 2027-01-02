@@ -433,7 +433,7 @@ fn ctrl_backquote_collapses_and_opens_the_shell() -> Result<()> {
     Ok(())
 }
 
-/// #455: the collapse button in the shell's pane header collapses the shell, and the shell button,
+/// #455: the collapse button in the shell's pane header collapses the shell, and the bubble,
 /// `Esc` in a pane and `Ctrl+P 0` open it, each with the focus on the shell, also while the
 /// collapsed shell has the focus.
 #[test]
@@ -455,8 +455,9 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
     };
     let open = &format!("!{COLLAPSED} && layout.focus === 0 && !acts.length");
     collapse(&mut r, "collapsed by the button");
-    c.eval("document.getElementById('sbtn').click()").unwrap();
-    c.until(&mut r, "opened by the shell button", open);
+    let (x, y) = center(&c, "#bubble");
+    c.click(x, y);
+    c.until(&mut r, "opened by the bubble", open);
     collapse(&mut r, "collapsed again");
     c.press(ESCAPE);
     c.until(&mut r, "opened by Esc", open);
@@ -472,6 +473,320 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
     );
     c.focus(&mut r, 0);
     c.until(&mut r, "opened by Ctrl+P 0 from the collapsed shell", open);
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// The element at the search field's center is inside the spotlight: a click there reaches the field.
+const ON_FIELD: &str = "(b => !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#spot'))\
+    (document.querySelector('#spot .find').getBoundingClientRect())";
+
+/// The first element that `sel` finds shows, inside the window.
+fn inside(sel: &str) -> String {
+    format!(
+        "(b => b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= document.body.clientWidth \
+         && b.bottom <= document.body.clientHeight)(document.querySelector({sel:?}).getBoundingClientRect())"
+    )
+}
+
+/// The center of the first element that `sel` finds, as the pointer clicks it.
+#[track_caller]
+fn center(c: &Client, sel: &str) -> (f64, f64) {
+    let js = format!(
+        "(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector({sel:?}).getBoundingClientRect())"
+    );
+    let at = c.eval(&js).unwrap();
+    (at[0].as_f64().unwrap(), at[1].as_f64().unwrap())
+}
+
+/// #456: the spotlight sits 6px below the grid's last row and above the hint line, which sits at
+/// the body's bottom edge, at each window size, with the shell open and collapsed. In a narrow
+/// window, the spotlight, the last tile's tile menu, the pane selector and the help stay inside
+/// the window.
+#[test]
+fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    // Four tiles, with the doc tile of 2 last, so its menu opens at the spotlight's right end.
+    for (name, body) in [
+        ("c.rs", "fn c() {}\n"),
+        ("d.log", "d\n"),
+        ("e.html", "<p>e</p>\n"),
+        ("a.md", "# A\n"),
+        ("b.md", "# B\n"),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, body)?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    c.until(
+        &mut r,
+        "four tiles, the doc tile last",
+        "document.querySelectorAll('#tiles .tile').length === 4 \
+         && document.querySelector('#tiles > :last-child').dataset.type === 'doc'",
+    );
+    let placed = "(() => {
+        const at = id => document.getElementById(id).getBoundingClientRect();
+        const g = at('grid'), s = at('spot'), h = at('status');
+        const collapsed = layout.panes.find(p => p.id === 0).collapsed;
+        return Math.abs(s.top - g.bottom - 6) < 0.5 && s.bottom <= h.top
+            && Math.abs(h.bottom - document.body.clientHeight) < 0.5 && !acts.length
+            && s.left >= 0 && s.right <= document.body.clientWidth
+            && (!collapsed || document.querySelector('#bubble .tx').getBoundingClientRect().width > 0);
+    })()";
+    for collapsed in [false, true] {
+        if collapsed {
+            c.press(CTRL_BACKQUOTE);
+            c.until(&mut r, "the collapsed shell", COLLAPSED);
+        }
+        for (w, h) in [(900, 600), (1280, 800), (1517, 911), (600, 700), (400, 700)] {
+            c.resize(w, h);
+            let at = format!("at {w}x{h}, collapsed: {collapsed}");
+            c.until(&mut r, &format!("the spotlight {at}"), placed);
+            if !collapsed {
+                continue;
+            }
+            let tile = center(&c, "[data-type=doc] .tile");
+            c.click(tile.0, tile.1);
+            c.until(
+                &mut r,
+                &format!("the doc tile's menu {at}"),
+                &format!(
+                    "document.querySelector('.tw.open') && {}",
+                    inside("[data-type=doc] .tmenu")
+                ),
+            );
+            let grid = center(&c, "#grid");
+            c.click(grid.0, grid.1);
+            c.until(
+                &mut r,
+                &format!("the closed menu {at}"),
+                "!document.querySelector('.tw.open') && !acts.length",
+            );
+            c.press(CTRL_P);
+            c.until(
+                &mut r,
+                &format!("the pane selector {at}"),
+                &format!(
+                    "!document.getElementById('popup').hidden && {}",
+                    inside("#popup")
+                ),
+            );
+            c.press(CTRL_H);
+            c.until(
+                &mut r,
+                &format!("the help {at}"),
+                &format!(
+                    "!document.getElementById('help').hidden && {}",
+                    inside("#help")
+                ),
+            );
+            c.press(ESCAPE);
+            c.until(
+                &mut r,
+                &format!("the closed help {at}"),
+                "document.getElementById('veil').hidden && !acts.length",
+            );
+        }
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: in a window 300px tall, the tile menu of 8 markdown files stays inside the window and
+/// scrolls. The pointer goes up from the tile to the menu with the menu open, and a click on a row
+/// focuses its pane.
+#[test]
+fn a_long_tile_menu_scrolls_inside_a_short_window() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    for n in 1..=8 {
+        let p = dir.path().join(format!("{n}.md"));
+        std::fs::write(&p, format!("# {n}\n"))?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    c.resize(900, 300);
+    c.until(
+        &mut r,
+        "a doc tile of 8",
+        "document.querySelector('[data-type=doc] .n')?.textContent === '8'",
+    );
+    assert_ne!(r.tab.focus, 1, "the focus before the click on a row");
+    let tile = center(&c, "[data-type=doc] .tile");
+    c.click(tile.0, tile.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu inside the window, with a scroll bar",
+        &format!(
+            "(m => document.querySelector('.tw.open') && m.scrollHeight > m.clientHeight)\
+             (document.querySelector('[data-type=doc] .tmenu')) && {}",
+            inside("[data-type=doc] .tmenu")
+        ),
+    );
+    c.click(tile.0, tile.1);
+    c.until(
+        &mut r,
+        "the closed menu",
+        "!document.querySelector('.tw.open')",
+    );
+    let top = c
+        .eval("document.getElementById('spot').getBoundingClientRect().top")
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    c.hover(tile.0, top - 3.0);
+    c.until(
+        &mut r,
+        "the menu over the pointer's way up",
+        "getComputedStyle(document.querySelector('[data-type=doc] .tmenu')).display === 'block'",
+    );
+    let row = center(&c, "[data-type=doc] .tmi[data-id='1']");
+    c.hover(row.0, row.1);
+    c.click(row.0, row.1);
+    c.until(
+        &mut r,
+        "pane 1 focused from the menu",
+        "layout.focus === 1 && !acts.length",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: two markdown files and a code file show a doc tile with its count 2 and a code tile. A
+/// click on the doc tile shows its tile menu, a menu row focuses its pane, a click on the code tile
+/// focuses its pane and closes the open tile menu, and the focused pane's tile shows its mark.
+#[test]
+fn two_markdown_files_and_a_code_file_show_two_tiles() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    for (name, body) in [
+        ("a.md", "# A\n"),
+        ("b.md", "# B\n"),
+        ("c.rs", "fn c() {}\n"),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, body)?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    let tiles = "[...document.querySelectorAll('#tiles .tile')].map(t => [t.classList[1], t.querySelector('.n')?.textContent ?? null])";
+    c.until(
+        &mut r,
+        "a doc tile of 2 and a code tile",
+        &format!("JSON.stringify({tiles}) === JSON.stringify([['doc', '2'], ['code', null]])"),
+    );
+    let at = center(&c, "[data-type=doc] .tile");
+    c.click(at.0, at.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu",
+        "getComputedStyle(document.querySelector('[data-type=doc] .tmenu')).display === 'block' \
+         && document.querySelectorAll('[data-type=doc] .tmi').length === 2",
+    );
+    let row = center(&c, "[data-type=doc] .tmi[data-id='1']");
+    c.click(row.0, row.1);
+    c.until(
+        &mut r,
+        "pane 1 focused from the menu",
+        "layout.focus === 1 && !acts.length && document.querySelector('[data-type=doc] .tile').matches('.on') \
+         && !document.querySelector('#tiles [data-id=\"3\"]').matches('.on') && !document.querySelector('.tw.open')",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
+    c.click(at.0, at.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu again",
+        "!!document.querySelector('.tw.open')",
+    );
+    let code = center(&c, "#tiles [data-id='3']");
+    c.click(code.0, code.1);
+    c.until(
+        &mut r,
+        "pane 3 focused from its tile, with the menu closed",
+        "layout.focus === 3 && !acts.length && document.querySelector('#tiles [data-id=\"3\"]').matches('.on') \
+         && !document.querySelector('.tw.open')",
+    );
+    assert_eq!(r.tab.focus, 3, "Laura's focus");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: a click on the search field and `Ctrl+P` put the focus in the field. A query lists the
+/// matching rows above the spotlight, centered over the workspace, with the shell open and
+/// collapsed. `Enter` focuses the pane, and `Esc` closes the list and empties the field.
+#[test]
+fn the_search_field_lists_the_matches_above_the_spotlight() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    assert_eq!(
+        c.eval(
+            "[!document.getElementById('findbtn'), document.querySelector('#top .find') === null]"
+        ),
+        Ok(json!([true, true]))
+    );
+    let listed = "(() => {
+        const at = id => document.getElementById(id).getBoundingClientRect();
+        const p = at('popup'), s = at('spot'), g = at('grid');
+        return !document.getElementById('popup').hidden && document.activeElement?.id === 'pq'
+            && p.bottom <= s.top && Math.abs((p.left + p.right) / 2 - (g.left + g.right) / 2) < 1
+            && document.querySelector('#prows .prow.on')?.dataset.id === '1';
+    })()";
+    for collapsed in [false, true] {
+        if collapsed {
+            c.press(CTRL_BACKQUOTE);
+            c.until(&mut r, "the collapsed shell", COLLAPSED);
+        }
+        let field = center(&c, "#spot .find");
+        c.click(field.0, field.1);
+        c.until(
+            &mut r,
+            "the field's focus from a click",
+            "document.activeElement?.id === 'pq' && !document.getElementById('popup').hidden",
+        );
+        c.type_text("five");
+        c.until(&mut r, "the rows above the spotlight", listed);
+        // The spotlight stays over the list's clear veil, so the field keeps its clicks.
+        assert_eq!(c.eval(ON_FIELD), Ok(json!(true)));
+        c.press(ESCAPE);
+        c.until(
+            &mut r,
+            "the closed list",
+            "document.getElementById('popup').hidden && document.getElementById('pq').value === '' \
+             && document.activeElement?.id !== 'pq' && !acts.length",
+        );
+    }
+    c.press(CTRL_P);
+    c.until(
+        &mut r,
+        "the field's focus from Ctrl+P",
+        "document.activeElement?.id === 'pq' && !document.getElementById('popup').hidden",
+    );
+    c.type_text("five");
+    c.until(&mut r, "the rows from Ctrl+P", listed);
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "pane 1 focused",
+        "document.getElementById('popup').hidden && layout.focus === 1 && !acts.length \
+         && document.getElementById('pq').value === ''",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -496,147 +811,6 @@ fn a_quote_ends_with_its_text() -> Result<()> {
         &format!("!acts.length && !!document.querySelector({sel:?})?.checkVisibility()"),
     );
     assert_eq!(c.eval(&format!("{QUOTE_BANDS}({sel:?})")), Ok(json!([0])));
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #275: a new say opens in full, as a card over the panes, and a click outside the shell button
-/// folds it to one line. A mouse over the shell button opens it after a moment, and keyboard focus
-/// opens it at once. The mouse or the focus leaving keeps it open (#293); `Esc` folds it. A hovered
-/// pane never covers the card.
-#[test]
-fn the_shell_buttons_say_folds_while_the_user_works_in_a_pane() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    const CARD: &str = "document.getElementById('sbtn').classList.contains('long')";
-    // Folded, the say keeps to one line, with each kind of markdown block in it.
-    const FOLDED: &str = "!document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .said').checkVisibility() \
-         && document.querySelector('#sbtn .said').getBoundingClientRect().height < 24";
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let say = format!(
-        "{}\n\n- One item.\n  - A nested one.\n- # A heading in an item.\n\n> > # A heading in a nested quote.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n\
-         ```rust\nfn x() {{}}\nlet y = 1;\n```\n\n> [!NOTE]\n> A callout.\n\n\
-         Line one  \nline two\n\n# Heading\n\n---\n\nEnd.\n",
-        "A long say about the change. ".repeat(6)
-    );
-    r.drive(&["say", &say]);
-    let card = xy(c.until(
-        &mut r,
-        "the card",
-        &format!(
-            "{CARD} && (b => [b.x + b.width / 2, b.y + 8])(document.getElementById('sbtn').getBoundingClientRect())"
-        ),
-    ));
-    let pane = xy(c.until(
-        &mut r,
-        "a point on the pane",
-        "(b => [b.x + 40, b.y + 60])(document.getElementById('p1').getBoundingClientRect())",
-    ));
-    c.hover(pane.0, pane.1);
-    c.until(
-        &mut r,
-        "the card over the hovered pane",
-        &format!(
-            "document.getElementById('p1').matches(':hover') \
-             && !!document.elementFromPoint({}, {})?.closest('#sbtn')",
-            card.0, card.1
-        ),
-    );
-    c.click(pane.0, pane.1);
-    c.until(&mut r, "the folded say", FOLDED);
-    let button = xy(c.until(
-        &mut r,
-        "the shell button",
-        "(b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
-    ));
-    c.hover(button.0, button.1);
-    c.until(&mut r, "the card on a mouse over", CARD);
-    c.hover(pane.0, pane.1);
-    c.until(
-        &mut r,
-        "the card after the mouse leaves",
-        &format!("document.getElementById('p1').matches(':hover') && {CARD}"),
-    );
-    // A click anywhere outside the shell button folds the say, such as on the hint line.
-    let hint = xy(c.until(
-        &mut r,
-        "a point on the hint line",
-        "(b => [b.x + 4, b.y + b.height / 2])(document.getElementById('hint').getBoundingClientRect())",
-    ));
-    c.click(hint.0, hint.1);
-    c.until(&mut r, "the folded say again", FOLDED);
-    c.eval("document.getElementById('sbtn').focus()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(&mut r, "the card on focus", CARD);
-    c.press(TAB);
-    c.until(
-        &mut r,
-        "the card after the focus leaves",
-        &format!("document.activeElement !== document.getElementById('sbtn') && {CARD}"),
-    );
-    c.eval("document.getElementById('sbtn').focus()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(&mut r, "the card on focus again", CARD);
-    c.press(ESCAPE);
-    c.until(
-        &mut r,
-        "the say folded on Esc",
-        &format!("{FOLDED} && layout.focus === 1"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #275: a click in an HTML file pane's page folds the shell button's say. The page's frame sends
-/// its click as a message, which the window's `pointerdown` doesn't see.
-#[test]
-fn a_click_in_an_html_page_folds_the_shell_buttons_say() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let dir = tempfile::tempdir()?;
-    let page = dir.path().join("page.html");
-    std::fs::write(&page, "<p>hi</p>\n")?;
-    assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
-    // The say shows while the user doesn't see the shell.
-    r.drive(&["focus", "1"]);
-    // The page's script posts its marks once the page loads and Laura's state comes.
-    c.until(
-        &mut r,
-        "the page loaded",
-        "document.getElementById('p1')?.marks",
-    );
-    r.drive(&["say", &"A long say about the change. ".repeat(6)]);
-    c.until(
-        &mut r,
-        "the card",
-        "document.getElementById('sbtn').classList.contains('long')",
-    );
-    // A layout from before the page's size (`--cols`) moves the page from under the click, which
-    // then lands on the pane and folds the say through the window's `pointerdown`.
-    let at = c.until(
-        &mut r,
-        "a point on the page, at the page's size",
-        "(p => { const f = document.querySelector('#p1 iframe'), b = f?.getBoundingClientRect(); \
-           return p?.x + p?.w === +document.documentElement.style.getPropertyValue('--cols') \
-             && document.elementFromPoint(b.x + 20, b.y + 20) === f && [b.x + 20, b.y + 20]; \
-         })(layout.panes.find(p => p.id === 1))",
-    );
-    c.hover(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "the folded say",
-        "!document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .said').checkVisibility()",
-    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -777,62 +951,6 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// A click on the shell button while it shows a say goes to the shell, where the user answers.
-#[test]
-fn a_click_on_the_shell_buttons_say_goes_to_the_shell() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    r.drive(&["say", "Run the tests?"]);
-    let at = c.until(
-        &mut r,
-        "the say on the shell button",
-        "layout.said && !acts.length && document.querySelector('#sbtn .said').checkVisibility() \
-         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
-    );
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "the shell",
-        &format!("layout.focus === 0 && !acts.length && !{COLLAPSED}"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A view that opens after the agent's say shows the say in the shell button.
-/// A screen reader reads only a say that comes while the page is open.
-#[test]
-fn a_view_that_opens_after_a_say_shows_it() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    // The say shows while the user doesn't see the shell.
-    r.tab
-        .act(UserAction::ToggleShell { to: None })
-        .expect("the web app's shell collapses");
-    r.drive(&["say", "said before the view"]);
-    let c = Client::open(&mut r, &path);
-    c.until(
-        &mut r,
-        "the say on the shell button, not read out",
-        "document.querySelector('#sbtn .said')?.textContent.includes('said before the view') \
-         && document.getElementById('saylive').textContent === ''",
-    );
-    r.drive(&["say", "said after"]);
-    c.until(
-        &mut r,
-        "the new say read out",
-        "document.getElementById('saylive').textContent.includes('said after')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
 /// `Enter` under the help closes the help.
 #[test]
 fn enter_under_the_help_closes_the_help() -> Result<()> {
@@ -855,19 +973,6 @@ fn enter_under_the_help_closes_the_help() -> Result<()> {
         "!layout.modes.includes('help') && !acts.length",
     );
     assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-#[test]
-fn the_shell_button_focuses_the_shell() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = into_the_shell(&mut r, &c, |_| {
-        c.eval("document.getElementById('sbtn').click()").unwrap();
-    })?;
     Ok(())
 }
 
@@ -1728,6 +1833,8 @@ fn ctrl_h_under_the_pane_selector_shows_the_help() -> Result<()> {
         "the help in place of the pane selector",
         "!document.getElementById('help').hidden && document.getElementById('popup').hidden",
     );
+    // The help sheet's veil covers the spotlight, so the search field takes no click (#456).
+    assert_eq!(c.eval(&format!("!{ON_FIELD}")), Ok(json!(true)));
     let t0 = std::time::Instant::now();
     while r.tab.modes() != [Mode::Help] {
         assert!(t0.elapsed().as_secs() < 10, "Laura holds the help");
@@ -2110,98 +2217,17 @@ fn the_shell_starts_at_the_left_of_the_canvas() -> Result<()> {
     Ok(())
 }
 
-/// Beside a pane, with the focus on the collapsed shell, the shell button shows the say, and the
-/// shell keeps the keystrokes: the first keystroke opens the shell. `Esc` never reaches the shell:
-/// the first folds the say's card, the next opens the shell.
+/// #289: over the canvas, the collapsed shell's bubble shows the response's first line. The shell
+/// keeps the keystrokes: the first letter opens the shell and reaches it, and `Enter` on the
+/// keyboard-focused bubble opens the shell with its keystrokes.
 #[test]
-fn a_collapsed_shell_shows_the_say_beside_a_pane() -> Result<()> {
+fn a_collapsed_shell_shows_the_bubble_and_opens_on_a_keystroke() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    // The agent's `laura focus 0` keeps the shell collapsed.
-    let hidden_shell = |r: &mut Rig| {
-        c.press(CTRL_BACKQUOTE);
-        c.until(
-            r,
-            "the collapsed shell",
-            &format!("{COLLAPSED} && layout.focus === 1 && !acts.length"),
-        );
-        r.drive(&["focus", "0"]);
-        c.until(
-            r,
-            "the focus on the collapsed shell",
-            &format!("{COLLAPSED} && layout.focus === 0 && !acts.length"),
-        );
-    };
-    hidden_shell(&mut r);
-    r.drive(&["say", "beside-say"]);
-    c.until(
-        &mut r,
-        "the say on the shell button",
-        &format!(
-            "{COLLAPSED} && !acts.length \
-             && document.querySelector('#sbtn .said').checkVisibility() \
-             && document.querySelector('#sbtn .said').textContent.includes('beside-say') \
-             && !!document.activeElement.closest('#p0 .term')"
-        ),
-    );
-    // A real keystroke first: xterm.js drops an inserted text while it waits for the keyup of the
-    // pane selector's `Ctrl+P`, which went to the selector.
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the open shell",
-        &format!("!{COLLAPSED} && !acts.length"),
-    );
-    c.type_text("echo said-key");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the open shell and the echo",
-        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'said-key')"),
-    );
-    hidden_shell(&mut r);
-    r.drive(&["say", &"A long second say about the change. ".repeat(4)]);
-    c.until(
-        &mut r,
-        "the say's card on the shell button",
-        &format!(
-            "{COLLAPSED} && !acts.length \
-             && document.getElementById('sbtn').classList.contains('long') \
-             && document.querySelector('#sbtn .said').textContent.includes('second say') \
-             && !!document.activeElement.closest('#p0 .term')"
-        ),
-    );
-    c.press(ESCAPE);
-    c.until(
-        &mut r,
-        "the folded say on Esc",
-        &format!(
-            "!document.getElementById('sbtn').classList.contains('long') \
-             && {COLLAPSED} && layout.said && !acts.length"
-        ),
-    );
-    c.press(ESCAPE);
-    c.until(
-        &mut r,
-        "the open shell on Esc",
-        &format!("!{COLLAPSED} && layout.said && !acts.length"),
-    );
-    assert_eq!(c.errors(), json!([]), "{}", c.events());
-    Ok(())
-}
-
-/// #289: over the canvas, the collapsed shell's button shows the say. The shell keeps the
-/// keystrokes: the first letter opens the shell and reaches it.
-#[test]
-fn a_collapsed_shell_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
+    let session = format!("client-bubble-key-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
     c.until(
         &mut r,
@@ -2209,15 +2235,17 @@ fn a_collapsed_shell_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
         "!document.getElementById('canvas').hidden",
     );
     c.press(CTRL_BACKQUOTE);
-    r.drive(&["say", "collapsed-say"]);
+    let stop = json!({"hook_event_name": "Stop", "session_id": session,
+        "last_assistant_message": "collapsed-response"});
+    assert!(r.hook(&stop.to_string()).status.success());
     c.until(
         &mut r,
-        "the say on the shell button",
+        "the response in the bubble",
         &format!(
             "{COLLAPSED} && !acts.length \
              && !document.getElementById('p0').checkVisibility({{opacityProperty: true}}) \
-             && document.querySelector('#sbtn .said').textContent.includes('collapsed-say') \
-             && document.getElementById('sbtn').dataset.tip.startsWith('Go to the shell') \
+             && document.querySelector('#bubble .ln').textContent === 'collapsed-response' \
+             && document.getElementById('bubble').dataset.tip.startsWith('Open the shell') \
              && !!document.activeElement.closest('#p0 .term')"
         ),
     );
@@ -2226,270 +2254,89 @@ fn a_collapsed_shell_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
     c.until(
         &mut r,
         "the open shell and the echo",
-        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'collapsed')"),
+        &format!(
+            "!{COLLAPSED} && document.getElementById('bubble').hidden \
+             && {SHELL_LINES}.some(l => l.trim() === 'collapsed')"
+        ),
     );
-    // Enter on the keyboard-focused shell button collapses and opens the shell, and the shell
-    // keeps the keystrokes.
-    c.eval("document.getElementById('sbtn').focus()")
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the bubble",
+        &format!("{COLLAPSED} && !acts.length && !document.getElementById('bubble').hidden"),
+    );
+    c.eval("document.getElementById('bubble').focus()")
         .map_err(anyhow::Error::msg)?;
     c.press(ENTER);
     c.until(
         &mut r,
-        "the collapsed shell from the button",
-        &format!("{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term')"),
-    );
-    c.eval("document.getElementById('sbtn').focus()")
-        .map_err(anyhow::Error::msg)?;
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the open shell from the button",
+        "the open shell from the bubble",
         &format!("!{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term')"),
     );
-    c.type_text("echo button");
+    c.type_text("echo bubble");
     c.press(ENTER);
     c.until(
         &mut r,
-        "the echo from the button",
-        &format!("{SHELL_LINES}.some(l => l.trim() === 'button')"),
+        "the echo from the bubble",
+        &format!("{SHELL_LINES}.some(l => l.trim() === 'bubble')"),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
-/// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
-/// writes the reply into the shell under a block that names the say (#328) and goes to the shell.
+/// #456: the bubble shows only while the shell is collapsed, at the spotlight's left: the agent's
+/// name, one line of the frame's `bubble`, cut with "…", and `Ctrl+``. A click opens the shell
+/// with the focus.
 #[test]
-fn the_reply_field_answers_a_say() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = Rig::cat("cat")?;
-    r.tab.agent = true;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    r.drive(&["say", "Run the tests?"]);
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field on the say's card",
-        "layout.said && layout.focus === 1 && !acts.length \
-         && document.getElementById('reply').checkVisibility() \
-         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus and hint",
-        "document.activeElement?.id === 'reply' \
-         && document.getElementById('hint').textContent.includes('fold the say')",
-    );
-    // `x` closes a focused file pane, but the field keeps it.
-    c.type_text("x yes");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the reply in the shell, with the shell's focus",
-        &format!(
-            "!{COLLAPSED} && layout.focus === 0 && !acts.length \
-             && document.getElementById('reply').value === '' \
-             && {SHELL_LINES}.some(l => l.includes('x yes')) \
-             && {SHELL_LINES}.some(l => l.includes('[laura reply · re: \"Run the tests?\"]'))"
-        ),
-    );
-    assert!(r.tab.panels.contains_key(&1), "the pane stays open");
-    // A second `Enter` before Laura's answer sends nothing: the rig answers no act until `until`.
-    // The shell shows the pasted line once for each reply. The user sees the say while the shell
-    // is collapsed.
-    c.press(CTRL_BACKQUOTE);
-    r.drive(&["say", "Once?"]);
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field beside the collapsed shell",
-        "layout.said && !acts.length \
-         && document.getElementById('reply').checkVisibility() \
-         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus",
-        "document.activeElement?.id === 'reply'",
-    );
-    // On Windows the shell is cmd.exe, which runs each line: `echo` keeps cmd's "is not
-    // recognized" line out of the count, and `echo done` gives the marker line.
-    c.type_text("echo once-reply");
-    c.press(ENTER);
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the reply in the shell, with the shell's focus",
-        &format!(
-            "!{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term') \
-             && {SHELL_LINES}.some(l => l.includes('echo once-reply'))"
-        ),
-    );
-    c.type_text("echo done");
-    c.press(ENTER);
-    let lines = c.until(
-        &mut r,
-        "the shell's next line",
-        &format!(
-            "{SHELL_LINES}.some(l => l.trim().endsWith('echo done')) \
-             && {SHELL_LINES}.filter(l => l.includes('echo once-reply')).length"
-        ),
-    );
-    assert_eq!(lines, json!(1), "Laura writes the reply once");
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #297: `Esc` in the Reply field folds the say and gives the keystrokes back to the focused
-/// pane, here the collapsed shell.
-#[test]
-fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
+fn the_bubble_shows_while_the_shell_is_collapsed() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.until(
-        &mut r,
-        "the canvas",
-        "!document.getElementById('canvas').hidden",
-    );
-    c.press(CTRL_BACKQUOTE);
-    r.drive(&["say", "Reply or not?"]);
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field over the collapsed shell",
-        "layout.said && !acts.length \
-         && document.getElementById('reply').checkVisibility() \
-         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus",
-        "document.activeElement?.id === 'reply'",
-    );
-    c.type_text("never mind");
-    c.press(ESCAPE);
-    c.until(
-        &mut r,
-        "the folded say and the shell's focus",
-        "!document.getElementById('reply').checkVisibility() && !acts.length \
-         && !!document.activeElement.closest('#p0 .term')",
-    );
-    c.type_text("echo back");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the open shell and the echo",
-        &format!(
-            "!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'back') \
-             && !{SHELL_LINES}.some(l => l.includes('never mind'))"
-        ),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #325, #455: the shell button shows a say while the user works in a pane, and a click on it goes
-/// to the shell, then collapses the shell and goes back to the pane. While the user sees the shell,
-/// the say and its Reply field hide.
-#[test]
-fn the_shell_button_goes_to_the_shell_and_collapses_it() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
+    let session = format!("client-bubble-{}", std::process::id());
+    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    r.drive(&["say", "pane-say"]);
-    let at = c.until(
-        &mut r,
-        "the say on the shell button",
-        "document.querySelector('#sbtn .said').checkVisibility() \
-         && document.querySelector('#sbtn .said').textContent.includes('pane-say') \
-         && document.getElementById('sbtn').dataset.tip.startsWith('Go to the shell') \
-         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+    assert_eq!(
+        c.eval("document.getElementById('bubble').checkVisibility()"),
+        Ok(json!(false)),
+        "the bubble while the shell is open"
     );
-    let xy = |v: &Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let (x, y) = xy(&at);
-    c.click(x, y);
-    let at = c.until(
+    c.press(CTRL_BACKQUOTE);
+    let long = "A long response that the bubble cuts at its edge. ".repeat(3);
+    let stop = json!({"hook_event_name": "Stop", "session_id": session,
+        "last_assistant_message": long});
+    assert!(r.hook(&stop.to_string()).status.success());
+    c.until(
         &mut r,
-        "the shell's focus",
-        "layout.focus === 0 && !acts.length \
-         && document.getElementById('sbtn').dataset.tip.startsWith('Collapse the shell') \
-         && !document.querySelector('#sbtn .said').checkVisibility() \
-         && !document.querySelector('#sayc .reply').checkVisibility() \
-         && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
+        "the response's line in the bubble",
+        &format!(
+            "{COLLAPSED} && layout.focus === 1 && !acts.length \
+             && layout.bubble.state === 'response' \
+             && document.querySelector('#bubble .ln').textContent === layout.bubble.text \
+             && document.querySelector('#bubble b').textContent === 'claude' \
+             && document.querySelector('#bubble kbd').textContent === 'Ctrl+`' \
+             && (b => b.left < document.querySelector('#spot .find').getBoundingClientRect().left)(document.getElementById('bubble').getBoundingClientRect())"
+        ),
     );
-    let (x, y) = xy(&at);
+    assert_eq!(
+        c.eval(
+            "(t => t.scrollWidth > t.clientWidth && t.getClientRects().length === 1 \
+               && getComputedStyle(t).textOverflow)(document.querySelector('#bubble .tx'))"
+        ),
+        Ok(json!("ellipsis")),
+        "one line, cut with …"
+    );
+    let (x, y) = center(&c, "#bubble");
     c.click(x, y);
     c.until(
         &mut r,
-        "the file pane beside the collapsed shell",
-        &format!(
-            "layout.focus === 1 && {COLLAPSED} && !acts.length \
-             && document.querySelector('#sbtn .said').checkVisibility() \
-             && document.querySelector('#sbtn .said').textContent.includes('pane-say')"
-        ),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #325: `Ctrl+`` from the Reply field opens the collapsed shell and hides the field, and the shell
-/// takes the keystrokes.
-#[test]
-fn the_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    c.press(CTRL_BACKQUOTE);
-    r.drive(&["say", "dock-reply"]);
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field beside the collapsed shell",
-        &format!(
-            "{COLLAPSED} && layout.said && layout.focus === 1 && !acts.length \
-             && document.getElementById('reply').checkVisibility() \
-             && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
-        ),
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus",
-        "document.activeElement?.id === 'reply'",
-    );
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the shell's focus, with no field",
+        "the open shell with the focus",
         &format!(
             "!{COLLAPSED} && layout.focus === 0 && !acts.length \
-             && !document.getElementById('reply').checkVisibility() \
+             && document.getElementById('bubble').hidden \
              && !!document.activeElement.closest('#p0 .term')"
         ),
-    );
-    // A real keystroke first: xterm.js drops an inserted text while it waits for the keyup of the
-    // pane selector's `Ctrl+P`, which went to the selector.
-    c.press(ENTER);
-    c.type_text("echo at-shell");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the echo in the shell",
-        &format!("{SHELL_LINES}.some(l => l.includes('echo at-shell'))"),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2920,7 +2767,7 @@ fn an_editor_pane_keeps_its_size_after_a_keyboard_step() -> Result<()> {
 }
 
 /// Once a hook tells the agent's turn, `Ctrl+Enter` sends to the agent and keeps the focus on the
-/// pane: from the Reply field, where `Shift+Enter` adds a line, the comment box and the review body.
+/// pane: from the comment box and the review body.
 #[test]
 fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2942,57 +2789,6 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
         )
     };
     hook(&mut r, "Stop");
-    r.drive(&["say", "Run the tests?"]);
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field, with Ctrl+Enter",
-        "layout.stay && layout.said && layout.focus === 1 && !acts.length \
-         && document.querySelector('#sayc .stay').checkVisibility() \
-         && !document.querySelector('#sayc .nostay').checkVisibility() \
-         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus and hint",
-        "document.activeElement?.id === 'reply' \
-         && document.getElementById('hint').textContent.includes('Ctrl+Enterquiet send') \
-         && document.querySelector('#sayc .stay').textContent.startsWith('Ctrl+Enter Quiet send')",
-    );
-    let one = c.until(
-        &mut r,
-        "the field's height",
-        "document.getElementById('reply').offsetHeight",
-    );
-    c.type_text("stay-one");
-    c.press(SHIFT_ENTER);
-    c.type_text("stay-two");
-    c.until(
-        &mut r,
-        "two lines in a taller field",
-        &format!(
-            "document.getElementById('reply').value === 'stay-one\\nstay-two' \
-             && document.getElementById('reply').offsetHeight > {one}"
-        ),
-    );
-    c.press(CTRL_ENTER);
-    c.until(
-        &mut r,
-        "the reply in the shell, with the pane's focus",
-        &format!(
-            "{} && document.activeElement?.id !== 'reply' \
-             && document.getElementById('reply').value === ''",
-            stayed("stay-two")
-        ),
-    );
-    hook(&mut r, "UserPromptSubmit");
-    c.until(
-        &mut r,
-        "Working…",
-        "document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')",
-    );
-
     point_at_line(&mut r, &c, 1);
     c.press(C);
     c.until(
@@ -3051,152 +2847,11 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// #375: the Reply field's text takes the field's full width, also in a narrow window, and the
-/// field's keystrokes sit under the field's border, as in the comment box. A field of wrapped
-/// lines grows with them, with no scrollbar. In a narrow window the two hints stack, each whole, with
-/// no bar; in a wide window they share one line, with a bar between `Ctrl+Enter` and `Enter`.
+/// The `laura` plugin's hooks tell the bubble the agent's turn: `Working…` while the agent works,
+/// the tool's label in its place while a tool runs, `Waiting for you` at a permission prompt and
+/// after the user's `Esc` in the shell, and the response's first line at the turn's end.
 #[test]
-fn the_reply_field_shows_its_keystrokes_under_the_text() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let session = format!("client-narrow-{}", std::process::id());
-    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    let json = json!({"hook_event_name": "Stop", "session_id": session});
-    assert!(r.hook(&json.to_string()).status.success());
-    c.resize(400, 800);
-    r.drive(&["say", "Run the tests?"]);
-    let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    let field = xy(c.until(
-        &mut r,
-        "the Reply field, with Ctrl+Enter, at the page's size",
-        &format!(
-            "layout.stay && layout.said && !acts.length && {AT_COLS} \
-             && document.querySelector('#sayc .stay').checkVisibility() \
-             && document.querySelector('#sayc .stay').textContent === 'Ctrl+Enter Quiet sendEnter Send and show the shell' \
-             && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
-        ),
-    ));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus",
-        "document.activeElement?.id === 'reply'",
-    );
-    let long = "Yes, run the whole suite, then the client tests again under load";
-    c.type_text(long);
-    c.until(
-        &mut r,
-        "the long reply on the field's width, with no scrollbar, and the two hints under its border, one under the other",
-        &format!(
-            "document.getElementById('reply').value === '{long}' \
-             && (() => {{ const f = document.querySelector('#sayc .reply'), s = getComputedStyle(f), \
-                  inner = f.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), \
-                  b = f.getBoundingClientRect(), ta = document.getElementById('reply'), t = ta.getBoundingClientRect(), \
-                  k = f.querySelector('.keys').getBoundingClientRect(), \
-                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
-                  hs = [...f.querySelectorAll('.stay > span')].map(e => e.getBoundingClientRect()); \
-                return t.width >= 0.9 * inner && k.top >= t.bottom \
-                  && parseFloat(getComputedStyle(ta).borderBottomWidth) > 0 && s.borderBottomStyle === 'none' \
-                  && ta.scrollHeight <= ta.clientHeight \
-                  && b.left <= k.left && k.right <= b.right && k.bottom <= b.bottom \
-                  && !f.querySelector('.stay .sep').checkVisibility() && k1.bottom <= k2.top \
-                  && hs.every(h => h.height < 24 && h.right <= k.right); }})()"
-        ),
-    );
-    c.resize(1280, 800);
-    c.until(
-        &mut r,
-        "the two hints on one line, with the bar between them",
-        &format!(
-            "{AT_COLS} && (() => {{ const f = document.querySelector('#sayc .reply'), \
-                  p = f.querySelector('.stay .sep').getBoundingClientRect(), \
-                  [k1, k2] = [...f.querySelectorAll('.stay kbd')].map(e => e.getBoundingClientRect()), \
-                  mid = k => (k.top + k.bottom) / 2; \
-                return f.querySelector('.stay .sep').checkVisibility() \
-                  && k2.top < mid(k1) && mid(k1) < k2.bottom && k1.top < mid(k2) && mid(k2) < k1.bottom \
-                  && k1.right <= p.left && p.right <= k2.left; }})()"
-        ),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A click that folds the say before Laura answers a two-line reply leaves the Reply field one line
-/// tall for the next say, not 0px: a hidden field measures no height.
-#[test]
-fn a_reply_as_the_say_folds_leaves_the_field_one_line_tall() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let session = format!("client-fold-reply-{}", std::process::id());
-    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    let json = json!({"hook_event_name": "Stop", "session_id": session});
-    assert!(r.hook(&json.to_string()).status.success());
-    r.drive(&["say", "Run the tests?"]);
-    let xy = |v: &Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
-    // The Reply field, and a point on the file pane outside the say's card.
-    let at = c.until(
-        &mut r,
-        "the Reply field and the file pane",
-        "layout.stay && layout.said && !acts.length \
-         && document.getElementById('reply').checkVisibility() \
-         && (([f, p]) => { const x = p.x + p.width / 2, y = p.y + p.height / 2; \
-               return !document.elementFromPoint(x, y)?.closest('#sayc') \
-                 && [[f.x + 20, f.y + f.height / 2], [x, y]]; \
-             })(['reply', 'p1'].map(id => document.getElementById(id).getBoundingClientRect()))",
-    );
-    let (field, pane) = (xy(&at[0]), xy(&at[1]));
-    c.click(field.0, field.1);
-    c.until(
-        &mut r,
-        "the field's focus",
-        "document.activeElement?.id === 'reply'",
-    );
-    c.type_text("echo fold-one");
-    c.press(SHIFT_ENTER);
-    c.type_text("echo fold-two");
-    c.until(
-        &mut r,
-        "two lines",
-        "document.getElementById('reply').value === 'echo fold-one\\necho fold-two'",
-    );
-    // No wait between: the click folds the say before Laura answers the reply.
-    c.press(CTRL_ENTER);
-    c.click(pane.0, pane.1);
-    c.until(
-        &mut r,
-        "the reply in the shell, with an empty field",
-        &format!(
-            "!acts.length && document.getElementById('reply').value === '' \
-             && {SHELL_LINES}.some(l => l.includes('fold-two'))"
-        ),
-    );
-    assert!(r.hook(&json.to_string()).status.success());
-    r.drive(&["say", "And the docs?"]);
-    c.until(
-        &mut r,
-        "the next say's field, one line tall",
-        "document.getElementById('reply').checkVisibility() \
-         && document.getElementById('reply').offsetHeight > 0 \
-         && document.getElementById('reply').style.height === ''",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// The `laura` plugin's hooks tell the shell button the agent's turn: `Working…` while the agent
-/// works, the tool's label in its place while a tool runs, and `Waiting for you` after the user's
-/// `Esc` in the shell; and, while a permission prompt waits, the say's card reads `Waiting for you`
-/// and hides its Reply field, so the user answers in the shell.
-#[test]
-fn the_shell_button_shows_the_agents_turn() -> Result<()> {
+fn the_bubble_shows_the_agents_turn() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -3205,30 +2860,28 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the collapsed shell",
+        &format!("{COLLAPSED} && !acts.length"),
+    );
     let hook_with = |r: &mut Rig, event: &str, mut fields: Value| {
         fields["hook_event_name"] = json!(event);
         fields["session_id"] = json!(session);
         assert!(r.hook(&fields.to_string()).status.success());
     };
     let hook = |r: &mut Rig, event: &str| hook_with(r, event, json!({}));
-    const WORKING: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
-         && document.getElementById('sbtn').innerText.replace(/\\s+/g, ' ').includes('claude Working...')";
+    const WORKING: &str = "document.querySelector('#bubble .wk').checkVisibility() \
+         && document.getElementById('bubble').innerText.replace(/\\s+/g, ' ').includes('claude Working...')";
 
     hook(&mut r, "UserPromptSubmit");
     c.until(
         &mut r,
         "Working…",
-        &format!("layout.turn === 'working' && {WORKING}"),
-    );
-    // A say during the turn shows beside `Working…`, which stays in the name's row.
-    r.drive(&["say", "Still on it"]);
-    c.until(
-        &mut r,
-        "Working… beside the say",
         &format!(
-            "{WORKING} && document.querySelector('#sbtn .who .wk').checkVisibility() \
-             && document.getElementById('sbtn').innerText.includes('Still on it') \
-             && document.getElementById('sbtn').getAttribute('aria-label').includes('Working · Still on it')"
+            "layout.turn === 'working' && {WORKING} \
+             && document.getElementById('bubble').getAttribute('aria-label').endsWith(' · Working')"
         ),
     );
 
@@ -3238,46 +2891,50 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
     c.until(
         &mut r,
         "the tool's label",
-        "layout.tool === 'Bash cargo nextest run' \
-         && !document.querySelector('#sbtn .wk').checkVisibility() \
-         && document.querySelector('#sbtn .tl').textContent === 'Bash cargo nextest run' \
-         && document.querySelector('#sbtn .tl').checkVisibility() \
-         && document.getElementById('sbtn').getAttribute('aria-label').includes('Bash cargo nextest run · Still on it')",
-    );
-
-    // `Esc` in the shell ends the turn with no response: no hook comes after it.
-    c.focus(&mut r, 0);
-    c.press(ESCAPE);
-    c.until(&mut r, "the turn's end", "layout.turn === 'ended'");
-    c.focus(&mut r, 1);
-    c.until(
-        &mut r,
-        "the shell button's Waiting for you, without Working…",
-        &format!(
-            "layout.focus === 1 && !acts.length \
-             && document.getElementById('sbtn').checkVisibility() && !({WORKING}) \
-             && !document.querySelector('#sbtn .tl').checkVisibility() \
-             && document.getElementById('sbtn').innerText.includes('Waiting for you')"
-        ),
-    );
-
-    r.drive(&["say", "Run the tests?"]);
-    c.until(
-        &mut r,
-        "the say's card with its Reply field",
-        "document.getElementById('sbtn').classList.contains('long') \
-         && document.getElementById('reply').checkVisibility()",
+        "layout.bubble.text === 'Bash cargo nextest run' \
+         && !document.querySelector('#bubble .wk').checkVisibility() \
+         && document.querySelector('#bubble .ln').textContent === 'Bash cargo nextest run' \
+         && document.getElementById('bubble').getAttribute('aria-label').endsWith(' · Bash cargo nextest run')",
     );
     hook(&mut r, "PermissionRequest");
     c.until(
         &mut r,
-        "the card's Waiting for you, with no Reply field",
-        "layout.turn === 'asking' && document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .wt').checkVisibility() \
-         && document.querySelector('#sbtn .wt').textContent === 'Waiting for you' \
-         && document.querySelector('#sbtn .gt').checkVisibility() \
-         && !document.querySelector('#sayc .reply').checkVisibility()",
+        "Waiting for you at the prompt",
+        "layout.turn === 'asking' && document.getElementById('bubble').dataset.state === 'waiting' \
+         && document.querySelector('#bubble .ln').textContent === 'Waiting for you'",
     );
+
+    // `Esc` in the shell ends the turn with no response: no hook comes after it.
+    hook(&mut r, "UserPromptSubmit");
+    c.until(&mut r, "Working… again", WORKING);
+    c.focus(&mut r, 0);
+    c.press(ESCAPE);
+    c.until(&mut r, "the turn's end", "layout.turn === 'ended'");
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "the bubble's Waiting for you, without Working…",
+        &format!(
+            "{COLLAPSED} && !acts.length \
+             && document.getElementById('bubble').checkVisibility() && !({WORKING}) \
+             && document.querySelector('#bubble .ln').textContent === 'Waiting for you'"
+        ),
+    );
+
+    hook(&mut r, "UserPromptSubmit");
+    hook_with(
+        &mut r,
+        "Stop",
+        json!({"last_assistant_message": "## Done\n\nThe tests pass."}),
+    );
+    c.until(
+        &mut r,
+        "the response's first line",
+        "document.getElementById('bubble').dataset.state === 'response' \
+         && document.querySelector('#bubble .ln').textContent === 'Done…' \
+         && document.getElementById('bubblelive').textContent === 'Done…'",
+    );
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
@@ -3293,18 +2950,19 @@ fn working_waves_through_its_letters() -> Result<()> {
     r.drive(&["ready", "--session", &session, "--agent", "claude"]);
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    c.press(CTRL_BACKQUOTE);
     let hook = |r: &mut Rig, event: &str| {
         let json = json!({"hook_event_name": event, "session_id": session});
         assert!(r.hook(&json.to_string()).status.success());
     };
-    const WAVES: &str = "document.querySelector('#sbtn .wk').checkVisibility() \
-         && [...document.querySelectorAll('#sbtn .wk i')].every(i => i.getAnimations() \
+    const WAVES: &str = "document.querySelector('#bubble .wk').checkVisibility() \
+         && [...document.querySelectorAll('#bubble .wk i')].every(i => i.getAnimations() \
               .some(a => a.animationName === 'wkwave' && a.playState === 'running'))";
 
     hook(&mut r, "UserPromptSubmit");
     c.until(&mut r, "the wave", WAVES);
     assert_eq!(
-        c.eval("[...document.querySelectorAll('#sbtn .wk i')].map(i => i.textContent + i.style.getPropertyValue('--i')).join(' ')"),
+        c.eval("[...document.querySelectorAll('#bubble .wk i')].map(i => i.textContent + i.style.getPropertyValue('--i')).join(' ')"),
         Ok(json!("W0 o1 r2 k3 i4 n5 g6 .7 .8 .9"))
     );
 
@@ -3312,7 +2970,7 @@ fn working_waves_through_its_letters() -> Result<()> {
     c.until(
         &mut r,
         "no Working… after the turn",
-        "layout.turn === 'idle' && !document.querySelector('#sbtn .wk').checkVisibility()",
+        "layout.turn === 'idle' && !document.querySelector('#bubble .wk').checkVisibility()",
     );
     hook(&mut r, "UserPromptSubmit");
     c.until(&mut r, "the wave at the next turn", WAVES);
@@ -3324,277 +2982,9 @@ fn working_waves_through_its_letters() -> Result<()> {
     c.until(
         &mut r,
         "Working… with no wave",
-        "document.querySelector('#sbtn .wk').checkVisibility() \
-         && [...document.querySelectorAll('#sbtn .wk i')].every(i => !i.getAnimations().length)",
+        "document.querySelector('#bubble .wk').checkVisibility() \
+         && [...document.querySelectorAll('#bubble .wk i')].every(i => !i.getAnimations().length)",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
-}
-
-/// #295: without hooks, a bell after a say tops the say's card with the amber `Waiting for you` and
-/// `Go to the shell`, and the card keeps its Reply field.
-#[cfg(unix)]
-#[test]
-fn a_bell_after_a_say_shows_waiting_on_the_says_card() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    r.drive(&["say", "Run the tests?"]);
-    c.until(
-        &mut r,
-        "the say's card with its Reply field",
-        "document.getElementById('sbtn').classList.contains('long') \
-         && document.getElementById('reply').checkVisibility() \
-         && !document.querySelector('#sbtn .wt').checkVisibility()",
-    );
-    r.tab.pty.write(b"printf '\\007'\r")?;
-    c.until(
-        &mut r,
-        "the card's Waiting for you, with its Reply field",
-        "layout.waiting && layout.turn === 'unknown' \
-         && document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .wt').checkVisibility() \
-         && document.querySelector('#sbtn .gt').checkVisibility() \
-         && document.getElementById('reply').checkVisibility() \
-         && document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you · ')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #295: with the hooks, a bell after `Stop` only marks the end of the turn, so the say's card stays
-/// plain, with its Reply field.
-#[cfg(unix)]
-#[test]
-fn a_bell_after_a_turn_with_hooks_keeps_the_says_card_plain() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let session = format!("client-stop-bell-{}", std::process::id());
-    r.drive(&["ready", "--session", &session, "--agent", "claude"]);
-    let c = Client::open(&mut r, &path);
-    let _dir = file_focused(&mut r, &c)?;
-    let json = json!({"hook_event_name": "Stop", "session_id": session});
-    assert!(r.hook(&json.to_string()).status.success());
-    c.until(&mut r, "the turn's end", "layout.turn === 'idle'");
-    r.drive(&["say", "Done. Run the tests?"]);
-    c.until(
-        &mut r,
-        "the say's card",
-        "document.getElementById('sbtn').classList.contains('long')",
-    );
-    r.tab.pty.write(b"printf '\\007'\r")?;
-    c.until(
-        &mut r,
-        "the plain card with its Reply field",
-        "layout.waiting && layout.turn === 'idle' \
-         && document.getElementById('sbtn').classList.contains('long') \
-         && !document.querySelector('#sbtn .wt').checkVisibility() \
-         && !document.querySelector('#sbtn .gt').checkVisibility() \
-         && document.getElementById('reply').checkVisibility() \
-         && !document.getElementById('sbtn').getAttribute('aria-label').includes('Waiting for you')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-mod os {
-    //! The glance tests, which write Laura's sessions folder and match the folder's path, without
-    //! Windows' `\\?\`: a pull request runs them on macOS and Windows too (#397).
-
-    use super::*;
-
-    /// #214: after a submitted inline review, the canvas shows the project at a glance, and its
-    /// **Open as a pane** opens the README in a file pane, which takes the focus. The client rig's
-    /// folder is the crate, which has a README.
-    #[test]
-    fn a_click_on_the_glance_opens_the_file() -> Result<()> {
-        let Some((path, _one)) = chrome() else {
-            return Ok(());
-        };
-        // The shared home (`isolate_home`): before the rig, which picks the canvas at its first turn.
-        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-        std::fs::create_dir_all(&sessions)?;
-        let review = json!({"type": "review", "ts": 1, "pane": 1, "path": "x"});
-        std::fs::write(sessions.join("client-glance.ndjson"), format!("{review}\n"))?;
-        let mut r = bare()?;
-        let c = Client::open(&mut r, &path);
-        let at = c.until(
-        &mut r,
-        "the README card's button",
-        "layout?.canvas === 'glance' && (() => { \
-           const b = document.querySelector('#canvas .glance [data-path=\"README.md\"]')?.getBoundingClientRect(); \
-           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
-    );
-        c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-        c.until(
-        &mut r,
-        "README.md in a focused file pane",
-        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'README.md')",
-    );
-        assert_eq!(c.errors(), json!([]));
-        Ok(())
-    }
-
-    /// The glance at 1280×870, with a session in the crate, the rig's folder, for the sessions card. The
-    /// home is the shared one, as in `a_click_on_the_glance_opens_the_file`.
-    fn open_glance(r: &mut Rig, path: &std::path::Path) -> Result<Client> {
-        let sessions = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(".laura/sessions");
-        std::fs::create_dir_all(&sessions)?;
-        let root = std::fs::canonicalize(env!("CARGO_MANIFEST_DIR"))?;
-        // As Laura names its folder: without Windows' `\\?\`.
-        let root = root.to_string_lossy();
-        let root = std::path::Path::new(root.strip_prefix(r"\\?\").unwrap_or(&root));
-        let ready = json!({"type": "ready", "ts": 1, "root": root, "title": "Glance fit"});
-        let review = json!({"type": "review", "ts": 2, "pane": 1, "path": root.join("README.md")});
-        std::fs::write(
-            sessions.join("client-glance-fit.ndjson"),
-            format!("{ready}\n{review}\n"),
-        )?;
-        let c = Client::open(r, path);
-        c.resize(1280, 870);
-        c.until(
-            r,
-            "the glance's sessions card",
-            "layout?.canvas === 'glance' && document.querySelector('#canvas .glance .sess')",
-        );
-        for _ in 0..10 {
-            r.pump();
-        }
-        Ok(c)
-    }
-
-    /// #258, #455: beside the collapsed shell, the glance shows README, Latest (or Changes) and
-    /// Recently in this folder side by side, each card in full. The crate's README is long, so the
-    /// README card scrolls inside itself.
-    #[test]
-    fn the_glance_shows_side_by_side_beside_a_collapsed_shell() -> Result<()> {
-        let Some((path, _one)) = chrome() else {
-            return Ok(());
-        };
-        let mut r = bare()?;
-        let c = open_glance(&mut r, &path)?;
-        c.press(CTRL_BACKQUOTE);
-        c.until(
-            &mut r,
-            "the canvas over the whole workspace",
-            &format!(
-                "{COLLAPSED} && !document.getElementById('canvas').classList.contains('beside')"
-            ),
-        );
-        let measure = "(() => { const c = document.getElementById('canvas'), \
-           cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
-         return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
-           bottom: Math.max(...cards.map(g => box(g).bottom)), end: box(c).bottom, \
-           scrolls: c.scrollHeight > c.clientHeight + 1, \
-           spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
-           short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
-        let before = c.eval(measure).map_err(anyhow::Error::msg)?;
-        let rects = before["rects"].as_array().cloned().unwrap_or_default();
-        let at = |i: usize, k: usize| rects[i][k].as_f64().unwrap_or(f64::NAN);
-        assert_eq!(rects.len(), 3, "three cards: {before}");
-        assert!(
-            (0..3).all(|i| (at(i, 1) - at(0, 1)).abs() <= 1.0)
-                && at(0, 0) < at(1, 0)
-                && at(1, 0) < at(2, 0),
-            "three cards side by side: {before}"
-        );
-        assert!(
-            at(0, 2) > at(1, 2) && at(0, 2) > at(2, 2),
-            "the README card is the widest: {before}"
-        );
-        assert_eq!(before["scrolls"], json!(false), "{before}");
-        assert_eq!(before["spill"], json!(0), "{before}");
-        assert_eq!(before["short"], json!([]), "{before}");
-        // The recent sessions are rows, not the Laura server's Sessions cards.
-        let borders = "(rs => rs.length > 0 && rs.every(e => getComputedStyle(e).borderLeftWidth === '0px')) \
-            ([...document.querySelectorAll('#canvas .sess .srec')])";
-        assert_eq!(c.eval(borders), Ok(json!(true)));
-        let num = |k: &str| before[k].as_f64().unwrap_or(f64::NAN);
-        assert!(
-            num("bottom") <= num("end") + 1.0,
-            "the whole glance shows: {before}"
-        );
-        assert_eq!(c.errors(), json!([]));
-        Ok(())
-    }
-
-    /// #251: the canvas that comes back shows three skeleton cards, marked busy for a screen reader,
-    /// also after a glance with one card, until Laura's glance replaces them.
-    #[test]
-    fn the_canvas_that_comes_back_shows_the_skeleton() -> Result<()> {
-        let Some((path, _one)) = chrome() else {
-            return Ok(());
-        };
-        let mut r = bare()?;
-        let c = open_glance(&mut r, &path)?;
-        // Laura's frames, replayed: a glance with one card, the canvas hidden, then the glance again.
-        let js = "(() => {
-        const g = document.querySelector('#canvas .glance'), frame = m => ws.onmessage({ data: JSON.stringify(m) });
-        const state = () => [g.querySelectorAll('.gcard.skel').length, g.classList.contains('one'), g.getAttribute('aria-busy')];
-        const glance = { t: 'glance', readme: { name: 'README.md', html: '<p>Hi</p>' }, project: null, sessions: [] };
-        frame(glance);
-        const one = state();
-        frame({ ...layout, t: 'layout', canvas: null });
-        const hidden = state();
-        frame({ ...layout, t: 'layout', canvas: 'glance' });
-        frame(glance);
-        return [one, hidden, state()];
-    })()";
-        assert_eq!(
-            c.eval(js),
-            Ok(json!([
-                [0, true, null],
-                [3, false, "true"],
-                [0, true, null]
-            ]))
-        );
-        assert_eq!(c.errors(), json!([]));
-        Ok(())
-    }
-
-    /// #258: beside the shell, the glance stacks its cards in line with the shell's card. The
-    /// README card takes half of the height, and the two lists share the rest.
-    #[test]
-    fn the_glance_stacks_beside_the_shell() -> Result<()> {
-        let Some((path, _one)) = chrome() else {
-            return Ok(());
-        };
-        let mut r = bare()?;
-        let c = open_glance(&mut r, &path)?;
-        c.until(
-            &mut r,
-            "the canvas beside the shell",
-            "document.getElementById('canvas').classList.contains('beside')",
-        );
-        for _ in 0..10 {
-            r.pump();
-        }
-        let fit = c.eval(
-        "(() => { const c = document.getElementById('canvas'), box = e => e.getBoundingClientRect(), \
-             cards = [...c.querySelectorAll('.gcard')].map(box), p0 = document.getElementById('p0'), \
-             shell = box(p0), inset = parseFloat(getComputedStyle(p0, '::before').top); \
-           return { stacked: cards.every((g, i) => !i || (Math.abs(g.left - cards[0].left) <= 1 && g.top >= cards[i - 1].bottom)), \
-             top: cards[0].top - shell.top - inset, bottom: cards[2].bottom - shell.bottom + inset, \
-             readme: cards[0].height / (cards[2].bottom - cards[0].top), lists: cards[1].height - cards[2].height, \
-             scrolls: c.scrollHeight > c.clientHeight + 1, cards: cards.length }; })()",
-    );
-        let fit = fit.map_err(anyhow::Error::msg)?;
-        let num = |k: &str| fit[k].as_f64().unwrap_or(f64::NAN);
-        assert_eq!(fit["cards"], json!(3), "{fit}");
-        assert_eq!(fit["stacked"], json!(true), "{fit}");
-        assert!(
-            num("top").abs() <= 1.0 && num("bottom").abs() <= 1.0,
-            "in line with the shell's card: {fit}"
-        );
-        assert!(num("readme") >= 0.49, "the README card takes half: {fit}");
-        assert!(num("lists").abs() <= 1.0, "the lists share the rest: {fit}");
-        assert_eq!(fit["scrolls"], json!(false), "{fit}");
-        assert_eq!(c.errors(), json!([]));
-        Ok(())
-    }
 }

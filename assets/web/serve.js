@@ -349,7 +349,7 @@ function leaveSessions() {
   paintView();
 }
 
-// The page paints a reply only while its query is the search field's: an older reply comes late.
+// The page paints a reply only while its query is the one in **Search sessions**: an older reply comes late.
 async function searchSessions() {
   const q = $("sq").value.trim();
   let res;
@@ -510,7 +510,7 @@ function card(r) {
   c.append(hd);
   if (r.html) {
     const body = el("div", "md sbody");
-    // Laura's HTML, as the History paints a say.
+    // Laura's HTML, which escapes the journal's text (`journal.rs`).
     body.innerHTML = r.html;
     c.append(body);
   }

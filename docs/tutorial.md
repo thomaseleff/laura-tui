@@ -15,13 +15,14 @@ laura -- claude
 Laura opens the workspace in your browser. Your agent runs in the shell, at the left. Beside the shell, Laura shows **Welcome to Laura**, with the three steps of this tutorial:
 
 ```
-+- ~/projects/app ------------------------- [ Find a pane ] [ ? ] -+
++- ~/projects/app ------------------------------------------ [ ? ] -+
 |  Welcome to Laura                                                 |
 |  [1 Ask to see something] [2 Comment on a line] [3 Submit review] |
 |                                                                   |
 |   +- 0  shell ------------------------------------------------+   |
 |   | > _                                                       |   |
 |   +-----------------------------------------------------------+   |
+|                     [ Search          Ctrl+P ]                    |
 +-------------------------------------------------------------------+
 ```
 
@@ -33,13 +34,17 @@ Laura opens the workspace in your browser. Your agent runs in the shell, at the 
 Ask your agent to *show* you a file in a pane, such as *"Show me the protocol doc."* Your agent uses the `laura` CLI to open the file in a new pane:
 
 ```
-+- ~/projects/app ------------------------- [ Find a pane ] [ ? ] -+
++- ~/projects/app ---------------------------------------- [ ? ] -+
 | 0  shell                 | 1  protocol.md          [ + ] [ x ]  |
 | > ...                    |  # Protocol                          |
 |                          |  The protocol is NDJSON ...          |
 |                          |                                      |
 +--------------------------+--------------------------------------+
+|                   [ Search          Ctrl+P ] [#]                |
++-----------------------------------------------------------------+
 ```
+
+Below the panes, the spotlight holds the search field and a tile for each type of pane that is open. Click a tile to focus its pane, or click the search field to find a pane, a file or a workspace.
 
 Laura reloads the file pane when the file changes, for example when your agent edits the file.
 

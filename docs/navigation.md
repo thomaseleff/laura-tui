@@ -11,7 +11,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 | Keystroke | What Laura does |
 |---|---|
-| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
+| `Ctrl+P` | Opens the pane selector: Laura puts the focus in the [search field](#the-search-field). Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
 | ``Ctrl+` `` | Collapses or opens [the shell](#the-shell). A collapse from the shell moves the focus to the pane that you used last, and an open moves the focus to the shell. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -26,7 +26,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 The pane selector finds a file in the folder that Laura started in, also a file that no pane shows. To open the file:
 
-1. Press `Ctrl+P`.
+1. Click the search field, or press `Ctrl+P`.
 2. Type part of the file's path, such as `navig` for `docs/navigation.md`. Laura lists the panes first, then the files under **Files**.
 3. Select the file with `↑` and `↓`, and press `Enter`. Laura opens the file in a new pane, as `laura open` does.
 
@@ -67,41 +67,12 @@ Laura never collapses or opens the shell on its own. While the shell is collapse
 To open the shell, do one of these:
 
 - Press ``Ctrl+` `` again.
-- Click the shell button.
+- Click the [bubble](#the-bubble).
 - Press `Esc` in a pane.
 - Press `Ctrl+P`, then `0`.
 - Type or paste while the collapsed shell has the focus, such as after you submit an inline review. Laura sends the keystroke to the shell. `Esc` is the exception: Laura doesn't send it to the shell, where it would interrupt the agent.
 
 Laura opens the shell at the left again, at the size that you gave it, and moves the focus to the shell.
-
-### The shell button
-
-The shell button in the middle of the bottom line shows the shell's name. While you don't see the shell, because the shell is collapsed or another pane has the focus, the shell button also shows the agent's latest `laura say`, until you send a message to the agent: press `Enter` in the shell, submit an inline review, or reply to the say. When you type or paste into the shell, or press `Alt+Enter` for a new line, the shell button keeps the say. After you send a message, the shell button shows only the shell's name until the agent's next say. A new session of the agent, such as after a context clear, also ends the say.
-
-While you don't see the shell, click the shell button to go to the shell. While the shell has the focus, click the shell button to collapse the shell, as ``Ctrl+` `` does.
-
-In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn, and the shell button shows the turn:
-
-- While the agent works, the dot pulses. While you don't see the shell, the shell button reads `<agent> Working…`, also beside a say. Laura darkens the letters of `Working…` one after another, with a short pause after each wave. With reduced motion set in your system, the letters stay still.
-- While the agent runs a tool, the shell button reads the tool in place of `Working…`, such as `<agent> Bash cargo nextest run`. Laura cuts a long tool with `…`. After you answer a permission prompt, the shell button shows the tool again when the tool ends.
-- While a permission prompt or a question waits in the shell and no say shows, the shell button reads `<agent> Waiting for you` in amber. After a turn that ended with no response, because you pressed `Esc` or an API error ended it, the shell button also reads `<agent> Waiting for you`, until your next prompt.
-- While a permission prompt or a question waits and the shell button shows a say, the say stays, and the card shows no Reply field. Laura keeps the text that you typed in the Reply field, and shows the field again after you answer the prompt in the shell. An `Enter` that answers the prompt keeps the say.
-- While the agent waits at its prompt, the dot rests.
-- After you answer a prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints.
-
-Without the hooks, the dot pulses while the shell prints, and the shell button never reads `Working…`.
-
-While the shell button shows a say and the shell waits for you, the top line of the say's card reads `<agent> Waiting for you` and `Go to the shell`, in amber. The shell waits when a permission prompt or a question waits, or after a turn that ended with no response, as the hooks tell Laura. When the hooks don't tell Laura the agent's turn, for example without the hooks, the shell waits when it rings the bell or sends a notification. With the hooks, a bell at the end of the agent's turn doesn't change the say's card.
-
-A say opens as a card that grows upward from the bottom line, over the panes. Under the say, the card has a **Reply** field:
-
-- To answer the agent, click the Reply field, type your reply, and press `Enter`. Laura writes the reply into the chat, after a `[laura reply · re: "…"]` line that quotes the say, and moves the focus to the shell, which Laura opens when it is collapsed, so you see the agent read your reply. Laura writes the reply as a paste followed by `Enter`, as for an inline review. When Laura can't write the reply into the shell, Laura keeps your text in the field and shows a [notice](#notices).
-- To answer the agent and keep looking at the panes, press `Ctrl+Enter`. Laura writes the reply into the chat and keeps the focus on the pane. The shell button reads `<agent> Working…` while the agent works. Laura can keep the focus only while the `laura` plugin's hooks tell Laura the agent's turn. With the hooks, the Reply field names `Ctrl+Enter` **Quiet send**. Without the hooks, `Ctrl+Enter` does what `Enter` does, and the Reply field names only `Enter`.
-- To add a new line to your reply, press `Shift+Enter`. The Reply field grows with your text, up to 8 lines.
-- In the Reply field, press `Esc` to fold the say and give the keystrokes back to the pane.
-- When you click anywhere but the say's card, or type outside the Reply field, Laura folds the say to one line, cut with `…`. A folded say has no Reply field.
-- To read the say in full again, point at the shell button for a moment, or move the keyboard focus to the shell button. The say stays open until you click outside the say's card, type, or press `Esc`. While the collapsed shell has the focus and the say shows in full, the first `Esc` folds the say, and the next `Esc` opens the shell. Laura doesn't send that `Esc` to the shell.
-- Each new say opens in full again. A screen reader reads each new say. While the agent [waits for you](workspace.md#know-when-the-agent-waits) and said nothing since you last sent a message, the shell button is amber and shows `Waiting for you`. While the agent waits, the browser tab's icon shows an amber dot.
 
 ### Open a file from the shell
 
@@ -114,6 +85,56 @@ To open a file that the agent names in the chat, click the file's path in the sh
 When the file doesn't exist, or the path names a folder, Laura shows `⚠ The link target <path> does not exist.` or `⚠ The link target <path> is a folder.` in the shell.
 
 When the workspace has no room for another pane, Laura shows `⚠ No room for another pane. Close a pane, then click the link again.` in the shell.
+
+## The spotlight
+
+The spotlight is the white bar below the panes. It holds the bubble while the shell is collapsed, the search field, and one tile for each pane type that is open. The hint line and the [status bar](#status-bar) are on the row below the spotlight.
+
+### The bubble
+
+While the shell is collapsed, the bubble shows at the left of the spotlight. The bubble shows the shell's name, such as `claude`, one line about the agent's turn, and ``Ctrl+` ``. Laura cuts a long line with `…`. In a window narrower than 600 pixels, the spotlight shows no keystrokes, so the bubble and the search field keep their text. Click the bubble to open the shell with the focus.
+
+The bubble shows the first of these lines that applies:
+
+1. `Waiting for you`, in amber, while a permission prompt or a question waits in the shell.
+2. While the agent works, `Working…`, or the tool that the agent runs in its place, such as `Bash cargo nextest run`. Laura darkens the letters of `Working…` one after another, with a short pause after each wave. With reduced motion set in your system, the letters stay still. After you answer a permission prompt, the bubble shows the tool again when the tool ends.
+3. The first line of the agent's response, after the agent's turn ends, until your next prompt. Laura shows the line as plain text, without a heading's `#` or a list's `-`.
+4. `Waiting for you`, in amber, after a turn that ended with no response, because you pressed `Esc` or an API error ended the turn. The bubble also reads `Waiting for you` after the shell rings the bell or sends a notification, until you go to the shell.
+5. No line: only the shell's name.
+
+In Claude Code with the `laura` plugin, the plugin's hooks tell Laura the agent's turn. Without the hooks, the bubble shows lines 4 and 5 only.
+
+- While the agent works, the dot pulses. While the bubble reads `Waiting for you`, the dot is amber.
+- After you answer a permission prompt or press `Ctrl+C` in the shell, Laura can't tell the turn until the next hook, and the dot pulses while the shell prints. Without the hooks, the dot pulses while the shell prints.
+- A screen reader reads each new response line. While the agent [waits for you](workspace.md#know-when-the-agent-waits), the browser tab's icon shows an amber dot.
+
+### The search field
+
+The search field is the input of the pane selector. To find a pane, a file or a workspace:
+
+1. Click the search field, or press `Ctrl+P`.
+2. Type part of a name, a path or a pane id. Laura lists the panes, the files and the workspaces that match above the spotlight.
+3. Press `↑` and `↓` to select a row, then press `Enter`. Laura focuses the pane, opens the file, or switches to the workspace.
+
+To close the list, press `Esc` or click outside the list. Laura empties the search field.
+
+### The tiles
+
+Laura shows one tile for each pane type, in the order of the first pane of each type:
+
+| Tile | Pane type |
+|---|---|
+| Doc | A `.md`, `.markdown` or `.txt` file |
+| Code | Any other file |
+| Log | A tail pane, or a `.log` file |
+| Page | An HTML page |
+| Browser | A browser pane |
+
+- Point at a tile of one pane to see the pane's name and id. Click the tile to focus the pane.
+- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu above the tiles, with the name and the id of each pane. A long tile menu scrolls. Click a row to focus that pane.
+- A short blue line under a tile marks the tile of the focused pane.
+
+The pane header and the pane selector show the same icon as the pane's tile.
 
 ## Resize panes
 
@@ -156,7 +177,7 @@ While another workspace waits for you, the workspace switcher shows an amber dot
 - To close the list, press `Esc` or click outside the list.
 - While a comment box is open, the browser asks before it leaves the workspace, so you do not lose the comment.
 
-The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
+The pane selector finds a workspace too. Click the search field, or press `Ctrl+P`, and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
 
 What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
@@ -167,7 +188,7 @@ What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
 While the Laura server runs, select the Laura logo at the left of the top bar to open the Laura server's page. `Ctrl`+click, `Cmd`+click and a middle click open the page in a new browser tab.
 
-When the Laura server's page shows the workspace, the top bar shows no Laura logo, and the workspace switcher shows the session label and the folder with no ▾, no list and no amber dot. The page's [rail and side nav](workspace.md#open-a-running-workspace) show the other workspaces and their waits, and a click on a row in the side nav shows that workspace. Press `Tab` to reach the buttons of the rail and the side nav, and on [Sessions](workspace.md#read-past-sessions), the search field, the filter button and the sessions. In **Search folders**, press `↓` and `↑` to mark a folder, `Enter` to choose the marked folder or the first folder, and `Esc` to close the list. Press `Esc` to hide the side nav that **Workspaces** showed over the page. The browser tab shows the session label of the workspace, and the amber dot on its icon while the agent waits. From the keyboard, press `Ctrl+P` to find another workspace: `Enter` shows that workspace on the Laura server's page, and **New workspace…** shows the page's list, with the focus in **Folder**. `Ctrl+Enter` still opens the workspace in a new browser tab. See [Open a running workspace](workspace.md#open-a-running-workspace).
+When the Laura server's page shows the workspace, the top bar shows no Laura logo, and the workspace switcher shows the session label and the folder with no ▾, no list and no amber dot. The page's [rail and side nav](workspace.md#open-a-running-workspace) show the other workspaces and their waits, and a click on a row in the side nav shows that workspace. Press `Tab` to reach the buttons of the rail and the side nav, and on [Sessions](workspace.md#read-past-sessions), **Search sessions**, the filter button and the sessions. In **Search folders**, press `↓` and `↑` to mark a folder, `Enter` to choose the marked folder or the first folder, and `Esc` to close the list. Press `Esc` to hide the side nav that **Workspaces** showed over the page. The browser tab shows the session label of the workspace, and the amber dot on its icon while the agent waits. From the keyboard, press `Ctrl+P` to find another workspace: `Enter` shows that workspace on the Laura server's page, and **New workspace…** shows the page's list, with the focus in **Folder**. `Ctrl+Enter` still opens the workspace in a new browser tab. See [Open a running workspace](workspace.md#open-a-running-workspace).
 
 ## In a focused pane
 
@@ -265,14 +286,14 @@ When a pane is narrower than 160 pixels or shorter than 100 pixels, Laura shows 
 
 ## Status bar
 
-The status bar on the right of the hint line lists what waits on you. Click an item to focus its pane.
+The status bar on the right of the hint line, on the bottom row, lists what waits on you. Click an item to focus its pane.
 
 - `<file> · unsubmitted inline review`: the pane has an unsubmitted inline review. After a failed submit, the item's dot turns red.
 - `<file> · unsaved Neovim edits`: the editor pane has unsaved edits.
 
 ## Notices
 
-Laura shows a notice in the bottom-right corner of its pane, or of the workspace when the notice is for no pane.
+Laura shows a notice in the bottom-right corner of its pane, or of the workspace, above the spotlight, when the notice is for no pane.
 
 | Notice | What to do |
 |---|---|
@@ -283,10 +304,7 @@ Laura shows a notice in the bottom-right corner of its pane, or of the workspace
 | `⚠ An editor pane does not show the diff view.` | Ask the agent to show the diff in a file pane. |
 | `⚠ Laura did not submit the inline review, but kept its threads and review body.` | Click **Retry submit** or press `Enter`. |
 | `⚠ Laura did not submit the thread, but kept your comment.` | Press `Ctrl+Enter` again, or press `Esc` to keep the comment unsubmitted. |
-| `⚠ Laura did not submit your reply.` | Press `Enter` or `Ctrl+Enter` in the Reply field again. |
-| `⚠ The shell stopped, so Laura cannot submit your reply.` | Start Laura again. |
-| `` ⚠ The agent must run `laura ready` before you can reply. `` | Ask the agent to run `laura ready`. |
-| `⚠ <agent> is waiting for you in the shell. Answer it there, then send again.` | Laura kept your inline review, comment or reply, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |
+| `⚠ <agent> is waiting for you in the shell. Answer it there, then send again.` | Laura kept your inline review or comment, and wrote nothing into the shell. Answer the permission prompt or the question in the shell, then submit again. Laura knows about the prompt only in Claude Code, through the `laura` plugin's hooks. |
 | `⚠ A pane can't get any smaller.` | Make the window larger, or close a pane, then [resize the panes](#resize-panes) again. |
 | `⚠ Laura's size doesn't fit in this window. Make the window larger, then double-click the line again.` | Make the window larger, then double-click the line again. |
 | `⚠ A pane closed while you moved the line.` | [Resize the panes](#resize-panes) again. |

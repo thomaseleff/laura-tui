@@ -112,19 +112,16 @@ class Agent:
         await other.laura("ready", "--session", session, "--agent", "claude", "--title", title)
         return other
 
-    async def say(self, text):
-        # The chat shows the say's first line, as Claude Code shows a long command.
-        first = text.split("\n", 1)[0].replace("**", "")
-        await self.laura("say", text, shown=f'laura say "{first}…"')
-        # The end of the agent's turn, as the `laura` plugin's Stop hook, so that the Reply field offers Ctrl+Enter.
-        await self._call("/stop", {})
-        # Hold the say for approximately 480 words a minute, so that the viewer can skim the say. The bar shows the time that remains.
+    async def respond(self, text):
+        # The agent's response in the chat, which ends its turn with the `laura` plugin's Stop hook.
+        await self._call("/stop", {"text": text})
+        # Hold the text for approximately 480 words a minute, so that the viewer can skim it. The bar shows the time that remains.
         ms = max(1500, 125 * len(text.split()))
         await self.page.evaluate("ms => window.__wait(ms)", ms)
         await self.page.wait_for_timeout(ms)
 
     async def ask(self, text):
-        # Asks without the hold of `say`, because the camera shows another workspace.
+        # Asks without the hold of `respond`, because the camera shows another workspace.
         await self._call("/ask", {"text": text})
 
     async def laura(self, *args, pipe=None, shown=None):

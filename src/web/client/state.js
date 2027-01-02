@@ -69,8 +69,6 @@ export const pane = id => layout?.panes.find(p => p.id === id);
 export const focused = () => pane(layout?.focus);
 // The shell has the focus while the user collapsed it, so the user doesn't see it.
 export const shellHidden = () => layout?.focus === 0 && !!pane(0)?.collapsed;
-// The user sees the shell: open, with the focus.
-export const shellSeen = () => layout?.focus === 0 && !pane(0)?.collapsed;
 // A mode that Laura holds is on: "help", "selector", "quit", "locked" or "draft".
 export const on = m => !!layout?.modes.includes(m);
 // The open comment or review body that Laura holds: `{pane, kind, line, anchor}`, else null.

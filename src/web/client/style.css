@@ -63,11 +63,11 @@ body { line-height: 1.5; }
    its padding (12px left, 8px right). The bottom line lines up with the cards' outer edges. */
 #top {
   position: absolute; top: 0; left: 0; right: 0; height: 44px; box-sizing: border-box;
-  display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px;
   padding: 0 calc(var(--side, 0px) + 14px) 0 calc(var(--side, 0px) + 18px);
 }
 #top .l, #top .r { display: flex; align-items: center; gap: 10px; min-width: 0; }
-#top .r { grid-column: 3; justify-content: flex-end; }
+#top .r { justify-content: flex-end; }
 .brand { display: flex; }
 .brand[hidden] { display: none; }
 .logo { width: 17px; height: 17px; flex: none; }
@@ -75,7 +75,7 @@ body { line-height: 1.5; }
    on hover; without one it is a plain image. */
 a.brand { color: inherit; text-decoration: none; }
 a.brand[href]:hover .logo { opacity: .75; }
-/* A long folder ends in … at its column's edge, short of **Find a pane**. */
+/* A long folder ends in … at its column's edge, short of the help. */
 .crumb { color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crumb:empty { display: none; }
 /* The workspace switcher: the session label and the folder, then ▾ when it has a menu. In a narrow
@@ -123,18 +123,6 @@ a.brand[href]:hover .logo { opacity: .75; }
 /* The help button is a key chip, in the top bar and on the calm canvas. */
 .iconbtn.key { border: 1px solid var(--line); background: #fff; }
 .iconbtn.key:hover { border-color: #cfd2da; }
-.find {
-  width: 360px; display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; cursor: pointer;
-  color: var(--mute); background: #fff; border: 1px solid var(--line); border-radius: 8px;
-}
-.find:hover { border-color: #cfd2da; }
-.find span { flex: 1; text-align: left; }
-/* In a narrow window the top bar has no room for the 360px box, so it shows only the ⌕; its
-   tooltip names it. */
-@media (width < 600px) {
-  .find { width: auto; }
-  .find :is(span, kbd) { display: none; }
-}
 
 /* Laura's cell grid, right below the top bar and centered across. Not `transform`, which blurs
    xterm's WebGL canvas. */
@@ -719,116 +707,114 @@ kbd {
 .pop.more .hd { display: none; }
 .err { margin-bottom: 10px; padding: 6px 10px; border-radius: 7px; background: var(--bad-soft); color: var(--bad); font-size: 12.5px; }
 
-/* The bottom line, right below the grid: the hint line on the left, the status bar on the right,
-   and the shell button in the middle. */
-/* Above the panes, so a hovered pane (`.pane:hover`) never covers the say's card. */
+/* The spotlight: a white container 6px below the grid's last row, centered, with the search field and
+   one tile per pane type. Over the veil only while the pane selector's list shows, so the field keeps
+   its clicks; the help sheet's veil covers it. In a narrow window, the bubble and the field shrink, so
+   the spotlight keeps 6px to each edge. */
+#spot {
+  position: absolute; z-index: 39; top: calc(44px + var(--ch) * var(--rows) + 6px); left: 50%; translate: -50%;
+  max-width: calc(100% - 12px); height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 4px 6px;
+  background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+}
+body:has(#popup:not([hidden])) #spot { z-index: 41; }
+#tiles { display: flex; align-items: center; gap: 6px; flex: none; }
+/* A narrow window keeps the bubble's line and the field's input: the keystroke hints go. */
+@media (width < 600px) { #spot kbd { display: none; } }
+#tiles:empty { display: none; }
+/* The search field holds the pane selector's input. */
+.find {
+  display: flex; align-items: center; gap: 8px; width: 210px; height: 30px; flex: 0 1 auto; min-width: 100px; box-sizing: border-box;
+  padding: 0 8px 0 12px; cursor: text; color: var(--mute); background: #fff; border: 1px solid var(--line); border-radius: 8px;
+}
+.find:hover { border-color: #cfd2da; }
+.find:focus-within { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
+.find .ic { width: 16px; height: 16px; flex: none; }
+.find input { flex: 1; min-width: 0; padding: 0; border: 0; outline: none; background: none; font: 13px var(--sans); color: var(--fg); }
+.find input::placeholder { color: var(--mute); }
+.find kbd { flex: none; }
+/* A tile: one pane type, in its type's colors. */
+.tile {
+  position: relative; width: 30px; height: 30px; box-sizing: border-box; padding: 0; display: grid; place-items: center;
+  border: 1px solid; border-radius: 8px; cursor: pointer; transition: transform .12s ease-out;
+}
+.tile:hover { transform: translateY(-3px); }
+.tile > .ic { width: 16px; height: 16px; }
+.tile.doc, .tmi.doc .ic { background: var(--acc-soft); border-color: var(--acc-line); color: var(--acc); }
+.tile.code, .tmi.code .ic { background: #eef0f4; border-color: #d5d8e0; color: var(--you); }
+.tile.log, .tmi.log .ic { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
+.tile.page, .tmi.page .ic { background: #e3f3f5; border-color: #b5dde2; color: #0f6f7c; }
+.tile.browser, .tmi.browser .ic { background: var(--ok-soft); border-color: #b8dfc8; color: var(--ok); }
+/* The focused pane's tile: a short blue line under it. `::before`, as `[data-tip]` takes `::after`. */
+.tile.on::before { content: ""; position: absolute; left: 50%; bottom: -5px; width: 16px; height: 3px; margin-left: -8px; border-radius: 2px; background: var(--acc); }
+/* A long name wraps: at the 400px window, the leftmost of five tiles ends 243px from the left edge. */
+.tile.tip-up[data-tip]:hover::after { bottom: calc(100% + 10px); width: max-content; max-width: 220px; white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A tile of two panes or more: its count, and its tile menu above the tiles, at the spotlight's right
+   end (`#spot` holds the menu), on hover or after a click, so the menu stays inside the window. */
+.tile .n {
+  position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
+  border-radius: 8px; background: var(--fg); color: #fff; font: 600 10px/16px var(--sans); text-align: center;
+}
+/* A long tile menu scrolls: its top stays 6px below the window's top edge. */
+.tmenu {
+  display: none; position: absolute; right: 6px; bottom: calc(100% + 7px); min-width: 200px; max-width: calc(100vw - 12px);
+  max-height: calc(var(--ch) * var(--rows) + 37px); overflow-y: auto; box-sizing: border-box; padding: 4px;
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 4px rgb(16 24 40 / .06), 0 12px 32px rgb(16 24 40 / .14);
+}
+/* The pointer's way up from the tile to its menu, on `.tw`, as the menu's `overflow` clips its own
+   `::after`. `#spot` holds it, from the tiles' top edge to 2px inside the menu. */
+.tw:hover::after { content: ""; position: absolute; right: 6px; bottom: calc(100% - 5px); width: 200px; height: 14px; }
+.tw:is(:hover, .open) .tmenu { display: block; }
+.tmi {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px;
+  background: none; font: 13px var(--sans); color: var(--fg); text-align: left; white-space: nowrap; cursor: pointer;
+}
+.tmi:hover { background: #f2f3f6; }
+.tmi.on { background: var(--acc-soft); }
+.tmi .ic { width: 22px; height: 22px; padding: 3px; box-sizing: border-box; border: 1px solid; border-radius: 6px; flex: none; }
+.tmi .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tmi .pid { font: 11px var(--mono); color: var(--mute); }
+
+/* The bottom row, at the body's bottom edge: the hint line on the left, the status bar on the right. */
 #status {
-  position: absolute; z-index: 5; top: calc(44px + var(--ch) * var(--rows)); left: 0; right: 0; height: 34px; box-sizing: border-box;
+  position: absolute; z-index: 5; bottom: 0; left: 0; right: 0; height: 28px; box-sizing: border-box;
   display: flex; align-items: center; gap: 16px; padding: 0 calc(var(--side, 0px) + 5px); font-size: 12px; color: var(--mute);
 }
-/* One row of the bottom line's height, so a long say's card grows upward out of it. */
-#status:has(#sbtn:not([hidden])) { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: 100%; }
-#status:has(#sbtn:not([hidden])) #sbar { justify-self: end; max-width: 100%; }
-/* The shell button: the shell's handle. The dot pulses while the agent works, or, with no hooks,
-   while the shell prints. */
-.sbtn {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 30px; box-sizing: border-box; padding: 2px 10px 2px 16px; cursor: pointer;
-  font: 12.5px var(--sans); color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
+/* The bubble, at the spotlight's left while the shell is collapsed: the shell's name and one line,
+   cut with "…", then `Ctrl+``. The dot pulses while the agent works, or, with no hooks, while the
+   shell prints; it turns amber while the agent waits for the user. */
+#bubble {
+  display: flex; align-items: center; gap: 8px; width: 300px; height: 30px; flex: 0 1 auto; min-width: 0; box-sizing: border-box;
+  padding: 0 8px 0 12px; cursor: pointer; font: 13px var(--sans); color: var(--fg); text-align: left;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px;
 }
-.sbtn[hidden], .sbtn kbd[hidden] { display: none; }
-/* Without its `Ctrl+`` key (`paintShellButton`), the name gets the dot's room on the right. */
-.sbtn:not(:has(kbd:not([hidden]))) { padding-right: 16px; }
-.sbtn b { font-weight: 600; }
-.sbtn .dot { background: var(--faint); }
-.sbtn:is(.busy, .working) .dot { background: var(--acc); animation: pulse 1.2s infinite; }
-.sbtn.open { border-color: var(--acc-line); background: var(--acc-soft); }
-.sbtn.wait { border-color: var(--warn-line); background: var(--warn-soft); }
-.sbtn.wait .dot { background: var(--warn); }
-.sbtn .say { color: var(--warn); }
-.sbtn .who { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
-.sbtn .go { display: inline-flex; align-items: center; gap: 6px; }
-/* While the agent works: a wave runs through the letters' color, 110ms from one letter to the next,
-   then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
-.sbtn .wk { color: var(--mute); }
-.sbtn .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
+#bubble[hidden], #bubble[hidden] + .bsep { display: none; }
+#bubble:hover { background: #fafafb; border-color: var(--acc-line); }
+#bubble[data-state=waiting] { border-color: var(--warn-line); }
+#bubble[data-state=waiting] .ln { color: var(--warn); }
+#bubble b { font-weight: 600; flex: none; }
+#bubble .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
+#bubble kbd { flex: none; }
+#bubble .dot { display: block; background: var(--faint); }
+#bubble:is(.busy, [data-state=working]) .dot { background: var(--acc); animation: pulse 1.2s infinite; }
+#bubble[data-state=waiting] .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+#bubble .wk[hidden] { display: none; }
+/* While the agent works with no tool: a wave runs through the letters' color, 110ms from one letter
+   to the next, then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
+#bubble .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
 @keyframes wkwave { 0%, 36%, 100% { color: var(--mute); } 18% { color: var(--fg); } }
-/* The tool at work, in the wave's place: one line, cut with "…". */
-.sbtn .tl { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
-/* While the user doesn't see the shell, the agent's latest say. A short one stays on the bottom line. */
-.sbtn .said { max-width: min(46vw, 620px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
-.sbtn .said > * { margin: 0; font: inherit; }
-/* Folded, every block joins the one line, a space apart: a list's items, a table's cells, a code
-   block's lines and a callout's title, with no margin and a heading at the say's size. A hard break
-   and a rule show nothing. */
-.sbtn:not(.long) .said * { display: inline; margin: 0; white-space: inherit; }
-.sbtn:not(.long) .said :is(h1, h2, h3, h4, h5, h6) { font: inherit; }
-.sbtn:not(.long) .said :is(ul, ol) { padding: 0; }
-.sbtn:not(.long) .said :is(br, hr) { display: none; }
-.sbtn:not(.long) .said :is(p, li, dt, dd, th, td, pre, blockquote, h1, h2, h3, h4, h5, h6)::before { content: " "; }
-.sbtn .said code { font: 12px var(--mono); }
-.sbtn.says .dot { background: var(--acc); }
-/* A say that stays while the agent asks in the shell: the top line says so in the waiting color,
-   and names where the user answers. Folded, the button keeps only the keystroke. */
-.sbtn.ask .dot { background: var(--warn); }
-.sbtn .wt, .sbtn .go .gt { color: var(--warn); font-weight: 500; white-space: nowrap; }
-.sbtn:not(.long) .gt { display: none; }
-.sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
-/* The say's card: the shell button alone on the bottom line, a frame around it while a long say
-   shows. A wrapper, not the button, so the card can hold more than a button may. 252px: the
-   narrowest card whose Reply row holds `Enter Send and show the shell` whole. */
-.sayc { display: contents; }
-.sayc:has(> .sbtn.long) {
-  display: flex; flex-direction: column; align-self: end; width: min(max(56vw, 252px), 640px); margin-bottom: 2px; box-sizing: border-box;
-  background: #fff; border: 1px solid var(--acc-line); border-radius: 14px; box-shadow: var(--shadow);
-}
-/* A long say grows upward from the bottom line as a card: the name and the keystroke on top, the
-   say below, one block to a paragraph. */
-.sbtn.long {
-  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "dot who kbd" "said said said";
-  align-items: center; gap: 6px 8px; width: 100%;
-  padding: 9px 10px 12px 14px; border: 0; border-radius: 14px; background: none; box-shadow: none; text-align: left;
-}
-.sbtn.long .dot { grid-area: dot; }
-.sbtn.long .who { grid-area: who; }
-.sbtn.long .go { grid-area: kbd; }
-.sbtn.long .said {
-  grid-area: said; max-width: none; max-height: 40vh; overflow: auto; padding-left: 14px; white-space: normal;
-  display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
-}
-.sbtn.long .said > * { display: block; }
-/* The open say's Reply field, under the say, and its keystrokes under the field's border, as the
-   comment box's row: on one line with a bar, or one under the other in a narrow card. */
-.sayc .reply { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; }
-.sayc .reply[hidden] { display: none; }
-/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines (plus padding and border). */
-.sayc .reply textarea {
-  flex: none; box-sizing: border-box; min-width: 0; max-height: calc(12em + 12px); padding: 5px 10px;
-  border: 1px solid var(--line); border-radius: 8px; outline: none; resize: none; overflow: auto;
-  font: 13px/1.5 var(--sans); color: var(--fg); background: #fff;
-}
-.sayc .reply textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-.sayc .reply .keys { color: var(--mute); font-size: 12px; container-type: inline-size; }
-/* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
-.sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }
-.sayc .reply .stay > span { white-space: nowrap; }
-/* 344px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
-@container (width < 344px) {
-  .sayc .reply .stay:not([hidden]) { flex-direction: column; align-items: flex-start; }
-  .sayc .reply .stay .sep { display: none; }
-}
-.sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
-/* Read by a screen reader only: each new say. */
+.bsep { flex: none; width: 1px; height: 20px; background: var(--line); }
+/* Read by a screen reader only: each new response line. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
-/* The bottom line's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
+@media (prefers-reduced-motion: reduce) { #bubble:is(.busy, [data-state=working]) .dot, #bubble .wk i { animation: none; } }
+/* The bottom row's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
 #hint > * { flex: none; }
-/* A bar between two keystroke hints side by side: the hint line, the Reply field, the comment box. */
+/* A bar between two keystroke hints side by side: the hint line and the comment box. */
 .sep { display: inline-block; flex: none; vertical-align: middle; width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
 #hint .off { display: flex; align-items: center; gap: 6px; opacity: .45; }
-/* A dimmed keystroke's reason, above the bottom line, in the look of `[data-tip]`. */
+/* A dimmed keystroke's reason, above the bottom row, in the look of `[data-tip]`. */
 .htip {
   position: absolute; bottom: calc(100% + 6px); z-index: 60; white-space: nowrap; pointer-events: none;
   padding: 4px 8px; border-radius: 6px; font: 500 12px/1.4 var(--sans); color: #fff; background: #23262d;
@@ -872,10 +858,12 @@ button.si:hover { color: var(--fg); }
   display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh;
 }
 .veil[hidden], .modal[hidden] { display: none; }
-.modal { width: 560px; max-height: 70vh; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 24px 60px rgb(16 24 40 / .18); }
-.modal input {
-  width: 100%; box-sizing: border-box; padding: 14px 16px; border: 0; border-bottom: 1px solid var(--line2);
-  outline: none; font: 15px var(--sans); color: var(--fg);
+.modal { width: 560px; max-width: calc(100% - 12px); box-sizing: border-box; max-height: 70vh; overflow: auto; background: #fff; border-radius: 14px; box-shadow: 0 24px 60px rgb(16 24 40 / .18); }
+/* The pane selector's list: 8px above the spotlight, centered over the workspace, on a clear veil. */
+.veil:has(> #popup:not([hidden])) { background: transparent; }
+#popup {
+  position: absolute; left: 50%; translate: -50%; bottom: calc(100% - 44px - var(--ch) * var(--rows) + 2px);
+  max-height: 50vh; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 2px 4px rgb(16 24 40 / .06), 0 12px 32px rgb(16 24 40 / .14);
 }
 #prows { padding: 6px; }
 .prow {

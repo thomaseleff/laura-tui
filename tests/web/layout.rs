@@ -161,10 +161,9 @@ fn the_canvas_fills_the_workspace_beside_a_collapsed_shell() -> Result<()> {
         pairs(&collapsed["hints"]["pane"]).contains("Ctrl+` open the shell"),
         "{collapsed}"
     );
-    rig.drive(&["say", "hi"]);
     rig.act(&mut ws, json!({"act": "lock"}));
     let locked = layout_when(&mut rig, &mut ws, "locked", |l| {
-        l["said"] == true && l["modes"].to_string().contains("locked")
+        l["modes"].to_string().contains("locked")
     });
     assert_eq!(pane_of(&locked, 0)["collapsed"], true, "{locked}");
     type_in(&mut ws, 0, b"x")?;
@@ -530,25 +529,20 @@ fn the_help_names_ctrl_enter_for_each_send() -> Result<()> {
             .iter()
             .any(|(k, d)| k == "Ctrl+Enter" && d.contains("review body"))
     );
-    let reply = keys("In the Reply field under a say");
-    let reply_keys: Vec<&str> = reply.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(reply_keys, ["Ctrl+Enter", "Enter", "Shift+Enter", "Esc"]);
     // The stay holds only with the hooks; without them Ctrl+Enter shows the shell.
     let stays: Vec<&String> = typing
         .iter()
-        .chain(&reply)
         .filter(|(k, d)| k == "Ctrl+Enter" && d.contains("stay on the pane"))
         .map(|(_, d)| d)
         .collect();
-    assert_eq!(stays.len(), 2, "{stays:?}");
+    assert_eq!(stays.len(), 1, "{stays:?}");
     assert!(stays.iter().all(|d| d.contains("hooks")), "{stays:?}");
     Ok(())
 }
 
 /// #405: the hint line names `Ctrl+Enter` by its send. Once a hook tells the agent's turn, the
-/// comment box and the review body read `quiet submit`, and the Reply field `quiet send`. Without
-/// the hooks, the comment box reads `submit now`, and the review body and the Reply field don't
-/// name `Ctrl+Enter`, which does what `Enter` does.
+/// comment box and the review body read `quiet submit`. Without the hooks, the comment box reads
+/// `submit now`, and the review body doesn't name `Ctrl+Enter`, which does what `Enter` does.
 #[test]
 fn ctrl_enter_names_its_send_with_and_without_hooks() -> Result<()> {
     let mut rig = Rig::new()?;
@@ -559,7 +553,7 @@ fn ctrl_enter_names_its_send_with_and_without_hooks() -> Result<()> {
     rig.drive(&["open", &path]);
     let note = json!({"act": "comment", "pane": 1, "line": 2, "text": "user note"});
     assert_eq!(rig.act(&mut ws, note)["ok"], true);
-    // The mode's hint for the draft `begin` opens, and the Reply field's hint.
+    // The mode's hint for the draft `begin` opens.
     let hints = |rig: &mut Rig, ws: &mut Ws, begin: &str, stay: bool| {
         rig.act(ws, json!({"act": begin, "pane": 1, "at": "cursor"}));
         let kind = if begin == "begin_review" {
@@ -572,24 +566,19 @@ fn ctrl_enter_names_its_send_with_and_without_hooks() -> Result<()> {
         });
         rig.act(ws, json!({"act": "cancel_draft"}));
         layout_with(rig, ws, "no draft", |v| v["draft"].is_null());
-        (
-            pairs(&layout["hints"]["mode"]),
-            pairs(&layout["hints"]["reply"]),
-        )
+        pairs(&layout["hints"]["mode"])
     };
 
-    let (comment, reply) = hints(&mut rig, &mut ws, "begin_comment", false);
+    let comment = hints(&mut rig, &mut ws, "begin_comment", false);
     assert!(comment.contains("Ctrl+Enter submit now"), "{comment}");
-    assert!(!reply.contains("Ctrl+Enter"), "{reply}");
-    let (review, _) = hints(&mut rig, &mut ws, "begin_review", false);
+    let review = hints(&mut rig, &mut ws, "begin_review", false);
     assert!(!review.contains("Ctrl+Enter"), "{review}");
 
     let stop = json!({"hook_event_name": "Stop", "session_id": name});
     assert!(rig.hook(&stop.to_string()).status.success());
-    let (comment, reply) = hints(&mut rig, &mut ws, "begin_comment", true);
+    let comment = hints(&mut rig, &mut ws, "begin_comment", true);
     assert!(comment.contains("Ctrl+Enter quiet submit"), "{comment}");
-    assert!(reply.contains("Ctrl+Enter quiet send"), "{reply}");
-    let (review, _) = hints(&mut rig, &mut ws, "begin_review", true);
+    let review = hints(&mut rig, &mut ws, "begin_review", true);
     assert!(review.contains("Ctrl+Enter quiet submit"), "{review}");
     Ok(())
 }

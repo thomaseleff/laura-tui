@@ -1,5 +1,5 @@
 //! One workspace: a PTY, its panels, the split tree, the input modes, the wait, the agent's turn,
-//! the says, and the socket that ties them together.
+//! and the socket that ties them together.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -21,7 +21,7 @@ use crate::cdp_proxy;
 use crate::editor::{self, Nvim};
 use crate::journal::{Actor, Event, Journal, is_runtime_temp, own_record, session_path};
 use crate::layout::{Handle, Layout, MIN_PANE, rects, split_rect};
-use crate::panel::{self, Panel, bracketed_paste};
+use crate::panel::{Panel, bracketed_paste};
 use crate::platform::runtime_dir;
 use crate::protocol::{self, Dir, Message, PTY_PANE, PaneId, Reply, Response};
 use crate::pty::PtyTab;
@@ -29,7 +29,6 @@ use crate::pty::PtyTab;
 mod act;
 mod apply;
 mod browsers;
-mod history;
 mod links;
 mod mode;
 mod report;
@@ -67,12 +66,6 @@ pub const THEME_SET: &str = "✅ Experimental · Editor panes setup complete";
 pub const SHELL_EXITED: &str = "⚠ To close Laura after the shell stopped, save or quit Neovim. ";
 /// `Shift+S` / `Enter` after the shell exited, which would write the inline review nowhere.
 pub const NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit the inline review. ";
-/// A reply from the shell button that didn't reach the shell; the field keeps its text.
-pub const REPLY_FAILED: &str = "⚠ Laura did not submit your reply.";
-/// A reply after the shell exited.
-pub const REPLY_NO_SHELL: &str = "⚠ The shell stopped, so Laura cannot submit your reply.";
-/// A reply before `laura ready`.
-pub const REPLY_NEEDS_READY: &str = "⚠ The agent must run `laura ready` before you can reply.";
 /// `Ctrl+Enter` in the comment box when the thread didn't reach the shell; the draft stays open.
 pub const THREAD_FAILED: &str = "⚠ Laura did not submit the thread, but kept your comment.";
 
@@ -106,7 +99,7 @@ pub enum Error {
     Text(String),
 }
 
-/// Why `shell_gate` keeps what the user submits from the shell; each caller names its own action.
+/// Why `shell_gate` keeps an inline review, also a one-thread one, from the shell.
 #[derive(Clone, Copy)]
 enum ShellShut {
     Stopped,
@@ -114,19 +107,10 @@ enum ShellShut {
 }
 
 impl ShellShut {
-    /// For an inline review, also a one-thread one.
     fn review_notice(self) -> &'static str {
         match self {
             ShellShut::Stopped => NO_SHELL,
             ShellShut::NotReady => NEEDS_READY,
-        }
-    }
-
-    /// For a reply to a say.
-    fn reply_notice(self) -> &'static str {
-        match self {
-            ShellShut::Stopped => REPLY_NO_SHELL,
-            ShellShut::NotReady => REPLY_NEEDS_READY,
         }
     }
 }
@@ -232,15 +216,6 @@ pub enum UserAction {
         #[serde(default)]
         after: After,
     },
-    /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
-    Reply {
-        text: String,
-        /// The `at` of the say that the reply answers.
-        #[serde(default)]
-        at: Option<u64>,
-        #[serde(default)]
-        after: After,
-    },
     /// `Esc` on the draft.
     CancelDraft,
     Refresh {
@@ -315,9 +290,9 @@ pub enum UserAction {
     Seen {
         wait: u64,
     },
-    /// `Ctrl+\``, the shell's collapse button, and the shell button while the user sees the shell:
-    /// the shell collapses or opens, and a collapse gives the shell's focus to pane `to`, the pane
-    /// the user left (`Tab::toggle_shell`). The TUI ignores it.
+    /// `Ctrl+\``, the shell's collapse button, and the bubble: the shell collapses or opens, and a
+    /// collapse gives the shell's focus to pane `to`, the pane the user left (`Tab::toggle_shell`).
+    /// The TUI ignores it.
     ToggleShell {
         #[serde(default)]
         to: Option<PaneId>,
@@ -479,8 +454,9 @@ pub struct Tab {
     /// The latest prompt from a session that isn't the journal's, with that session's journal
     /// path: a new chat's first prompt comes before its `ready`, which journals it.
     held: Option<(PathBuf, String)>,
-    /// The session's says (`history.rs`).
-    history: history::History,
+    /// A message from the agent is being applied (`Tab::apply`). The user's close or link click
+    /// runs the same functions, and the journal's `by` tells them apart.
+    by_agent: bool,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
     /// type; `None` sizes the shell to its pane, as the TUI always does.
     pub shell_size: Option<(u16, u16)>,
@@ -566,7 +542,7 @@ impl Tab {
             turn: turn::Turn::default(),
             chat: Chat::default(),
             held: None,
-            history: history::History::default(),
+            by_agent: false,
             shell_size: None,
             shell: Shell::default(),
             modes: mode::Modes::default(),
@@ -626,7 +602,7 @@ impl Tab {
     }
 
     /// Append one event to this tab's journal, if a session has been named (`ready`). Best-effort.
-    /// The one place that journals an event, so each say gets its row here.
+    /// The one place that journals an event.
     pub(super) fn log_event(&mut self, event: Event) {
         let path = event
             .pane()
@@ -634,19 +610,13 @@ impl Tab {
             .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
             // The user's close or link click runs the agent's commands too.
-            let by = if !event.verb().is_empty() && !self.history.is_agent() {
+            let by = if !event.verb().is_empty() && !self.by_agent {
                 Actor::User
             } else {
                 Actor::Agent
             };
             j.log(&event, path.as_deref(), by);
         }
-        self.history.push(&event);
-    }
-
-    /// The agent's latest `say` in this session, with a count that names it over the tab's life.
-    pub fn latest_say(&self) -> Option<(u64, &str)> {
-        self.history.latest_say()
     }
 
     /// The terminal that takes pane `pane`'s keys: the shell, or an editor pane's Neovim in its
@@ -739,6 +709,7 @@ impl Tab {
         match (event, text) {
             ("UserPromptSubmit", Some(t)) => self.prompt(t),
             ("Stop", Some(t)) if !t.trim().is_empty() => {
+                self.wait.responded();
                 self.log_event(Event::Response { body: t })
             }
             _ => {}
@@ -752,9 +723,14 @@ impl Tab {
         }
     }
 
-    /// The agent's turn (`turn.rs`), for the web app's shell button.
+    /// The agent's turn (`turn.rs`).
     pub(crate) fn turn(&self) -> &turn::Turn {
         &self.turn
+    }
+
+    /// What the web app's bubble shows (`Turn::bubble`), with the bell's wait.
+    pub(crate) fn bubble(&self) -> turn::Bubble<'_> {
+        self.turn.bubble(self.wait.waiting())
     }
 
     /// A send may keep the focus on the panes only while a hook tells the turn: without hooks,
@@ -845,41 +821,6 @@ impl Tab {
         Ok(())
     }
 
-    /// The Reply field under a say: `text` written into the shell as an inline review is, under a
-    /// `[laura reply]` block that quotes the say at `at`, and journaled. The block names the say,
-    /// and keeps a reply that starts with `/` or `!` from running a command at the agent's prompt
-    /// (#328). A sent reply moves the focus to the shell, where the agent answers, and opens the
-    /// shell, unless it stays (`after`); an empty one writes nothing.
-    fn reply(&mut self, text: &str, at: Option<u64>, after: After) -> Result<(), Error> {
-        if text.trim().is_empty() {
-            return Ok(());
-        }
-        self.shell_gate().map_err(ShellShut::reply_notice)?;
-        self.turn_gate()?;
-        let bells = self.pty.bells();
-        // A `ready` that cleared the says drops the say, and the block names none; a say with
-        // no text, only code, has no quote to name it by.
-        let quote = at
-            .and_then(|at| self.history.say_at(at))
-            .map(panel::say_quote)
-            .filter(|q| !q.is_empty());
-        let block = match quote {
-            Some(q) => format!("{} · re: \"{q}\"]\n{text}", panel::REPLY_HEAD),
-            None => format!("{}]\n{text}", panel::REPLY_HEAD),
-        };
-        let res = paste_into_shell(&self.pty, &block);
-        self.log_event(Event::Reply {
-            body: text.into(),
-            error: res.as_ref().err().map(|e| e.to_string()),
-        });
-        res.map_err(|_| REPLY_FAILED)?;
-        if !self.stays(after) {
-            self.go_to_shell();
-        }
-        self.wait.answered(bells);
-        Ok(())
-    }
-
     /// After pane `pane`'s sent inline review: an editor pane back to its editor view once no
     /// thread is left, the draft closed, and the wait answered as of `bells`. Unless it stays
     /// (`after`), the focus goes to the shell, which stays collapsed until the user's keystroke.
@@ -893,16 +834,6 @@ impl Tab {
             self.focus = PTY_PANE;
         }
         self.wait.answered(bells);
-    }
-
-    /// A say came since the user last sent a message (`Wait::said`): the shell button shows it.
-    pub(crate) fn said(&self) -> bool {
-        self.wait.said()
-    }
-
-    /// The shell waits with no say since the user last sent a message (`Wait::unsaid`).
-    pub(crate) fn unsaid(&self) -> bool {
-        self.wait.unsaid()
     }
 
     /// Per-frame upkeep before drawing `content`: take `pending_focus`, move focus off a closed
@@ -1037,7 +968,7 @@ impl Tab {
 
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's
     /// close), a keystroke or paste with no message yet, or `Seen`, with `bells` read at arrival.
-    /// The wait ends; a say since the user's last message still counts.
+    /// The wait ends; a response since the user's last message still counts.
     fn saw(&mut self, bells: u64) {
         self.wait.saw(bells);
     }
@@ -1075,8 +1006,8 @@ impl Tab {
         Ok(())
     }
 
-    /// The shell button from a pane, `Enter` in the Reply field, and `Ctrl+\`` on a collapsed
-    /// shell: the focus goes to the shell as `Focus` moves it.
+    /// `Ctrl+\`` or the bubble on a collapsed shell: the focus goes to the shell as `Focus` moves
+    /// it.
     fn go_to_shell(&mut self) {
         self.focus_by_user(PTY_PANE)
             .expect("the shell is always a pane");
@@ -1092,10 +1023,10 @@ impl Tab {
         }
     }
 
-    /// `Ctrl+\``, the shell's collapse button, and the shell button while the user sees the
-    /// shell: a collapsed shell opens with the focus (`go_to_shell`). An open shell collapses, and
-    /// its focus moves to pane `to`, the pane the user left, else the first pane, else stays on
-    /// the shell over the start canvas. The TUI has no collapse.
+    /// `Ctrl+\``, the shell's collapse button, and the bubble: a collapsed shell opens with the
+    /// focus (`go_to_shell`). An open shell collapses, and its focus moves to pane `to`, the pane
+    /// the user left, else the first pane, else stays on the shell over the start canvas. The TUI
+    /// has no collapse.
     pub(super) fn toggle_shell(&mut self, to: Option<PaneId>) {
         if !self.web {
             return;
@@ -1116,16 +1047,10 @@ impl Tab {
     /// Whether the agent's `open` focuses its new pane: not while the user works in the open
     /// shell. The user's own opens (a link, a path, the pane selector) always do.
     pub(super) fn open_focuses(&self) -> bool {
-        !(self.history.is_agent() && self.focus == PTY_PANE && !self.collapsed())
+        !(self.by_agent && self.focus == PTY_PANE && !self.collapsed())
     }
 
-    /// The says, a count that changes with them, and that count at the last change that was not
-    /// an append (`history.rs`).
-    pub(crate) fn history(&self) -> (&[history::Row], u64, u64) {
-        (self.history.rows(), self.history.seq(), self.history.full())
-    }
-
-    /// The bell's wait (`wait.rs`), for the shell button and `seen`.
+    /// The bell's wait (`wait.rs`), for the bubble and `seen`.
     pub fn waiting(&self) -> bool {
         self.wait.waiting()
     }
@@ -1368,7 +1293,7 @@ fn paste_into_shell(pty: &PtyTab, text: &str) -> std::io::Result<()> {
     pty.write(&bracketed_paste(text, true))
 }
 
-/// `Shift+S`, `Ctrl+Enter` or a reply while the agent asks in the shell.
+/// `Shift+S` or `Ctrl+Enter` while the agent asks in the shell.
 pub fn held_notice(agent: &str) -> String {
     format!("⚠ {agent} is waiting for you in the shell. Answer it there, then send again.")
 }

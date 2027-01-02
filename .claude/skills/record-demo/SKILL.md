@@ -9,12 +9,12 @@ user-invocable: true
 
 This skill records one video, the README demo `docs/assets/laura-demo.gif`. The README and `docs/index.md` show this GIF. There are no other demo scenes.
 
-`scripts/demo/record.py` plays the scene `scripts/demo/scenes/demo.py` in the web app. The scene follows the beats of `plugins/laura/skills/demo/SKILL.md`, with the same `agent.say` text and `laura` commands. The scene leaves out the experimental **Edit together** beat.
+`scripts/demo/record.py` plays the scene `scripts/demo/scenes/demo.py` in the web app. The scene follows the beats of `plugins/laura/skills/demo/SKILL.md`, with the same `agent.respond` text and `laura` commands. The scene leaves out the experimental **Edit together** beat.
 
 The scene has three actors:
 
 - **The user** presses keystrokes in the browser. Playwright operates Chromium. A box in the bottom-right corner shows each keystroke.
-- **The agent** runs `laura` commands, `laura say` among them. A chat stub (`scripts/demo/chat.py`) runs as the shell program in the workspace. The chat stub looks like Claude Code in auto mode. The chat stub also runs `laura hook` as the `laura` plugin's hooks do, for the session of `laura ready`: `UserPromptSubmit` on a reply or an inline review, `PostToolUse` after each command, and `Stop` after each say. With the agent's turn, the say's Reply field offers `Ctrl+Enter`.
+- **The agent** runs `laura` commands and answers in the chat. A chat stub (`scripts/demo/chat.py`) runs as the shell program in the workspace. The chat stub looks like Claude Code in auto mode. The chat stub also runs `laura hook` as the `laura` plugin's hooks do, for the session of `laura ready`: `UserPromptSubmit` on a prompt or an inline review, `PostToolUse` after each command, and `Stop` with the agent's text after each `agent.respond`. While the shell is collapsed, the bubble shows the text's first line.
 - **The camera** records the browser.
 
 The recorder starts a Laura server, and the scene starts on the Laura server's page with the side nav pinned. The user starts the scene's workspace from the page, and the Laura server's page shows the workspace in a frame beside the side nav. The video ends with a click on the Laura logo, back on the Laura server's page, so that the GIF loops.
@@ -67,10 +67,10 @@ The scene uses these helpers:
 
 | Helper | Action |
 |---|---|
-| `agent.say(text)` | Runs `laura say <text>`, so that the shell button shows the say. The chat shows `laura say "<first line>…"`. Then ends the agent's turn with the `Stop` hook, and holds the frame for sufficient time to skim the text. A bar along the top edge shows the time until the next action. |
+| `agent.respond(text)` | Shows the text in the chat as the agent's response, and ends the agent's turn with the `Stop` hook, so that the bubble shows the text's first line. Then holds the frame for sufficient time to skim the text. A bar along the top edge shows the time until the next action. |
 | `agent.ask(text)` | Shows the text in the chat and rings the bell, so that Laura marks the workspace as waiting. Use `agent.ask` on the `Agent` of another workspace, to show `Waiting for you`. |
 | `agent.laura(*args, pipe=None, shown=None)` | Runs `laura <args>` from the chat and gives the stdout, for example the pane id. If the exit code is not 0, raises an error. `pipe` is a shell command whose output goes into `laura`, as `sh -c '<pipe> \| laura <args>'`, for `laura tail`. `shown` is the command line that the chat shows instead, for example `python app.py 2>&1 \| laura tail …`. |
-| `agent.wait_for_review()` | Waits until a paste comes into the chat, and gives its text. A reply in the Reply field is a paste too: an inline review starts with `[laura review`. |
+| `agent.wait_for_review()` | Waits until a paste comes into the chat, and gives its text. An inline review starts with `[laura review`. |
 | `agent.write(path, text)` | Writes the file in the scratch repo. The chat shows `Update(<path>)` with the count of added and removed lines, or `Write(<path>)` for a new file. |
 | `agent.edit(path, old, new)` | Replaces `old` with `new` in the file, as `agent.write` does. If `old` is not in the file, raises an error. |
 | `agent.workspace(session, title)` | Starts another workspace in the scratch repo, with its own chat stub, and runs `laura ready --session <session> --title <title>` in that workspace. Gives the `Agent` of the other workspace. The side nav lists both workspaces under one folder. |
@@ -89,10 +89,12 @@ The scene uses these helpers:
 
 Obey these rules when you change the scene:
 
-- Do each action from the keyboard, so that the keystroke box shows it. Use `user.click` or `user.drag` only for an action with no keystroke, such as a click on a page, in the side nav or in the Reply field.
-- The user answers each say in its Reply field with `Ctrl+Enter`, so that the drawer stays closed. A click or keystroke in a pane folds the say, so first rest the pointer on the shell button (`#sbtn`), which opens the say again.
-- The user submits each inline review with `Ctrl+Enter`, which keeps the focus on the pane. The scene never runs `laura close --all` before the last beat: `close --all` moves the focus to the shell, and the web app opens the drawer. Open the next pane, then close the last pane by its id.
+- Do each action from the keyboard, so that the keystroke box shows it. Use `user.click` or `user.drag` only for an action with no keystroke, such as a click on a page or in the side nav.
+- The user answers each `agent.respond` in the chat: the scene's `reply` moves the focus to the shell, types the text and `Enter`, then moves the focus back to the pane.
+- In beat [1 / 3], the user collapses the shell with ``Ctrl+` `` before the inline review, so that the bubble shows the agent's work and the first line of its response. The next `reply` opens the shell again.
+- The user submits each inline review with `Ctrl+Enter`, which keeps the focus on the pane. The scene never runs `laura close --all` before the last beat: `close --all` moves the focus to the shell. Open the next pane, then close the last pane by its id. While the shell is open, the close of the focused pane also moves the focus to the shell, so the user focuses the next pane with `user.focus` before a keystroke.
+- In beat [3 / 3], the user reads the response in the open shell, then collapses the shell with ``Ctrl+` ``, so that the browser pane is wide enough for its pane header to show the live badge.
 - Each pane is `#p<id>`. To wait for a change in the web app, wait for a selector, for example `user.page.locator(f"#p{doc} .head .reloaded").wait_for(state="visible")`. Do not use `page.wait_for_function`, because the CSP of the web app blocks it.
 - In the editor view, the web app sends all keystrokes to Neovim, except `Ctrl+P` and `Ctrl+L`. Neovim draws on a canvas. To examine an edit, read the file from `agent.repo` after `:w`. Use `camera.pause` to wait for Neovim.
-- Write each `agent.say` text in the voice of `plugins/laura/skills/demo/SKILL.md`. Obey the Writing rules and the Glossary in `AGENTS.md`.
+- Write each `agent.respond` text in the voice of `plugins/laura/skills/demo/SKILL.md`. Obey the Writing rules and the Glossary in `AGENTS.md`.
 - Keep panes wide. Stack panes with `--dir v`, because the web app hides the file of a narrow pane.

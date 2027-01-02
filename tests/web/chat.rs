@@ -1,7 +1,7 @@
 //! The journal of the agent's chat, from the `laura` plugin's hooks (`laura hook`): each prompt of
 //! the user's and each response of the agent's, but not the blocks that Laura writes into the chat;
-//! each inline review's whole block; a new chat's first prompt, which comes before its `ready`; and
-//! nothing from another session.
+//! each inline review's whole block; a new chat's first prompt, which comes before its `ready`;
+//! nothing from another session; a clear's new journal; and whether a response came before a wait.
 
 use super::*;
 
@@ -73,13 +73,14 @@ fn the_blocks_that_laura_writes_are_no_prompts() -> Result<()> {
     let (mut rig, name) = ready("chat-own")?;
     for block in [
         "[laura review · pane #1 · a.rs]\nline 2: why?",
-        "[laura reply · re: \"Done\"]\nyes",
-        "[laura reply]\nyes",
         "<task-notification>\n<task-id>1</task-id>\n</task-notification>",
     ] {
         prompt(&mut rig, &name, block);
     }
     assert!(events(&name, "prompt").is_empty(), "no prompt");
+    // Laura writes no reply block, so a prompt that starts as one is the user's.
+    prompt(&mut rig, &name, "[laura reply]\nyes");
+    assert_eq!(bodies(&name, "prompt"), ["[laura reply]\nyes"]);
     Ok(())
 }
 
@@ -161,5 +162,73 @@ fn another_sessions_hooks_journal_nothing() -> Result<()> {
     assert!(events(&name, "prompt").is_empty(), "no prompt");
     assert!(events(&name, "response").is_empty(), "no response");
     assert!(events(&other, "prompt").is_empty(), "no journal of its own");
+    Ok(())
+}
+
+/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal with the
+/// session label, at once. The new chat's responses go in the new journal, and its own `ready`
+/// keeps that journal.
+#[test]
+fn a_clear_starts_the_new_chats_journal() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let name = session("chat-clear");
+    rig.drive(&["ready", "--session", &name, "--title", "Clear label"]);
+    stop(&mut rig, &name, json!("The old chat"));
+
+    let next = session("chat-clear-next");
+    let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
+    let out = rig.hook(&start.to_string());
+    assert!(out.status.success(), "laura hook SessionStart failed");
+    let readies = events(&next, "ready");
+    assert!(
+        readies.iter().any(|e| e["title"] == "Clear label"),
+        "the new journal's ready keeps the label: {readies:?}"
+    );
+    stop(&mut rig, &next, json!("A new chat"));
+    assert_eq!(bodies(&next, "response"), ["A new chat"]);
+    assert_eq!(bodies(&name, "response"), ["The old chat"]);
+
+    let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
+    let journal = ready["journal"].as_str().unwrap_or_default();
+    assert!(journal.contains(&next), "the new chat's journal: {ready}");
+    stop(&mut rig, &next, json!("Still the new chat"));
+    assert_eq!(bodies(&next, "response").len(), 2);
+    Ok(())
+}
+
+/// A wait journals whether a response came since the user last sent a message.
+#[cfg(unix)]
+#[test]
+fn a_wait_journals_whether_a_response_came() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "layout", |_| true);
+    let name = session("chat-bell");
+    rig.drive(&["ready", "--session", &name]);
+    stop(&mut rig, &name, json!("hi"));
+    // The user's keystrokes come after the response, so the bell comes with no response since.
+    type_in(&mut ws, 0, b"printf '\\007'\r")?;
+    layout_when(&mut rig, &mut ws, "the wait", |l| l["waiting"] == true);
+    assert_eq!(events(&name, "wait")[0]["said"], false);
+
+    // The shell rings once the test makes `go`, after the agent's response.
+    let dir = tempfile::tempdir()?;
+    let go = dir.path().join("go");
+    let cmd = format!(
+        "while [ ! -f {} ]; do sleep 0.05; done; printf '\\007'\r",
+        go.display()
+    );
+    type_in(&mut ws, 0, cmd.as_bytes())?;
+    layout_when(&mut rig, &mut ws, "the wait ended", |l| {
+        l["waiting"] == false
+    });
+    stop(&mut rig, &name, json!("Run the tests?"));
+    std::fs::write(&go, "")?;
+    layout_when(&mut rig, &mut ws, "the second wait", |l| {
+        l["waiting"] == true
+    });
+    let waits = events(&name, "wait");
+    assert_eq!(waits.len(), 2, "{waits:?}");
+    assert_eq!(waits[1]["said"], true, "{waits:?}");
     Ok(())
 }

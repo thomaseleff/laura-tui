@@ -8,12 +8,12 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 
 - `state.js`: Laura's layout, the socket, `send` and `act`, the wait rule, `esc`, `ui`, and the modes with `mode()`. Every module imports `state.js`, and `state.js` imports nothing.
 - `term.js`: the shell's and each editor pane's xterm.js, `termKeys`, the shell's links (`PATH`), and the grid's cell.
-- `head.js`: the pane header.
+- `head.js`: the pane header, and each pane type's icon.
 - `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the collapsed shell, a browser pane's pointer, `focusPane` and `followFocus`.
 - `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
 - `comment.js`: what a file pane's lines, an HTML page and a browser pane share: the outlines, tags and pins, the place of a page's cursor thread, comment mode, and what `c` comments on.
-- `bottom.js`: the notice, the hint line, the status bar and the shell button.
-- `history.js`: the says from the `history` frame, whose latest the shell button shows, until #456.
+- `bottom.js`: the notice, the hint line and the status bar.
+- `spotlight.js`: the spotlight's bubble, tiles and tile menus. Its search field is the pane selector's input (`selector.js`).
 - `review.js`: threads, the comment's box, the popovers and the draft.
 - `pages.js`: a file pane's rows and pages, and what a pane scrolls to.
 - `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
@@ -44,7 +44,6 @@ Laura sends these frames to the view:
 | `layout` | The panes, their rects, the focus, the `modes` on and the open `draft`, the hint line (with `hints.mode`, the first mode's), the status bar, the `canvas` while no pane but the shell is open, whether the user collapsed the shell (the shell's `collapsed`, `Tab::collapsed`), and the `splits` the user drags (`Tab::handles`) | `layout_json` (`frames.rs`) | `onLayout` |
 | `glance` | The project at a glance: the README as HTML, the git changes or latest commit, and the recent sessions, when the thread that reads it finishes, and again each time the canvas comes back. Until then the client shows skeleton cards | `send_canvas` (`mod.rs`), from `Glance` (`glance.rs`) | `paintGlance` |
 | `files` | The files in the workspace's folder, which the pane selector finds, each time the pane selector opens. Until then the pane selector lists the panes and the workspaces | `send_files` (`mod.rs`), from `FolderFiles` (`folder.rs`) | `onFiles` |
-| `history` | The says (`Row::json` in `tab/history.rs`) from `from` on, after the says the client holds; `from` 0 replaces the list. Each say's `kind`, its time `at` and its HTML, when a say comes or a new session drops them | `send_history` (`frames.rs`) | `onHistory` |
 | `pane` | A file pane's rows as HTML, in full | `send_panes` (`frames.rs`) | `onPane` |
 | `rows` | Only the rows of a file pane that changed | `send_panes` (`frames.rs`) | `onPane` |
 | `page` | An HTML page in a file pane | `send_panes` (`frames.rs`) | `onPage` |
@@ -69,7 +68,7 @@ An HTML page (`page.js`) and a browser pane's page (`assets/web/browser.js`) sha
 
 ## Escaping
 
-The client puts each string into the DOM through `esc` (`state.js`). Only the HTML of Laura's `pane` and `rows` frames, the README's HTML in the `glance` frame, and a say's HTML in the `history` frame, goes in as markup. `html.rs` and `render.rs` build that HTML, and escape the file text.
+The client puts each string into the DOM through `esc` (`state.js`). Only the HTML of Laura's `pane` and `rows` frames, and the README's HTML in the `glance` frame, goes in as markup. `html.rs` and `render.rs` build that HTML, and escape the file text.
 
 ## Parity
 
@@ -90,7 +89,7 @@ Before a change to the web app, ask: does the TUI need the same change?
 
 Assert on frames, not pixels.
 
-The web tests are one test binary, `tests/web/`, with one module for each feature: `views`, `layout`, `shell`, `history`, `file_panes`, `markdown`, `pages`, `review`, `modes`, `start`, `glance`, `links`, `turn` and `chat`. The `//!` paragraph of each module tells what the module covers.
+The web tests are one test binary, `tests/web/`, with one module for each feature: `views`, `layout`, `shell`, `file_panes`, `markdown`, `pages`, `review`, `modes`, `start`, `glance`, `links`, `turn` and `chat`. The `//!` paragraph of each module tells what the module covers.
 
 - Add a web test to the module for its feature.
 - Put a helper that one module calls in that module, and a helper that two or more modules call in `main.rs`.
@@ -110,7 +109,7 @@ A client test that waits for the wrong state passes on a fast machine and fails 
 - **Change the page's size only with `Client::resize`.** It waits for Chrome's `resize` event, which Chrome fires at its next rendering step, also after the test's next check under load.
 - **Test a stale frame by replaying it.** The rig runs Laura only on `pump`, so the acts that the test sent stay unanswered until the next `until`. Send the keystrokes with no `until` between them, then replay Laura's old frame through `ws.onmessage` (`a_stale_layout_leaves_the_closed_pane_selector_closed`). Do not wait for a timing to happen.
 - **Keep each frame that a wait did not check.** Wait for the state that the check needs. A frame that comes before an `acted` can be the frame that the next wait needs (`act()`, #205).
-- **Click into an HTML page only after the page reports from inside its frame**, such as its `marks` (`a_click_in_an_html_page_folds_the_shell_buttons_say`). Before that report, the page's script can miss the click.
+- **Click into an HTML page only after the page reports from inside its frame**, such as its `marks` (`the_comment_box_on_a_page_shows_its_hint_in_full`). Before that report, the page's script can miss the click.
 - **Send input only through `Client`'s methods.** They send what a mouse and a keyboard send, such as `buttons` from the press to the release. A test that needs a hover first calls `hover`: `click` does not move the pointer.
 
 `LINKS` in `tests/client.rs` lists the shell's lines and the links in each. A change to `PATH` or to the shell's link provider adds rows to `LINKS`.

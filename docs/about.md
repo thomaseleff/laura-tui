@@ -8,7 +8,7 @@ Coding agents can write code faster than you can follow it, so more of your time
 
 - **Your agent arranges the workspace.** Unlike in an agentic development environment (ADE) or a terminal multiplexer, you do not arrange the panes yourself. Your agent opens, sizes and closes the panes as the task changes.
 - **You review the work within the workspace.** Instead of switching to a pull request or a separate review tool, you can comment in file panes and browser panes, and submit an inline review into the chat.
-- **You see the work as it happens.** While a chat transcript mixes the changes with your agent's commands, a pane shows only the work. Your agent can open a file or a diff, highlight the lines that matter and summarize the change with a say.
+- **You see the work as it happens.** While a chat transcript mixes the changes with your agent's commands, a pane shows only the work. Your agent can open a file or a diff, highlight the lines that matter and summarize the change in the chat.
 - **You start with the result.** Unlike in an editor, where you start with the code, you can start with the running app. You can use the app in a browser pane and comment on its elements, then open the code when you need the detail.
 
 ## Run your agent and your apps in Laura
@@ -25,4 +25,4 @@ Each workspace has its own folder and its own shell. To work on several tasks at
 
 ## Keep a journal of your work
 
-Laura records the panes that your agent opens, the lines that it highlights and each say, along with your replies and each inline review that you submit. Every event in the journal carries your agent's session id, so you can later match the events in the workspace to the conversation in the chat. The journal stays on your machine. See [Journal](cli.md#journal).
+Laura records the panes that your agent opens, the lines that it highlights, your prompts and your agent's responses in the chat, and each inline review that you submit. Every event in the journal carries your agent's session id, so you can later match the events in the workspace to the conversation in the chat. The journal stays on your machine. See [Journal](cli.md#journal).

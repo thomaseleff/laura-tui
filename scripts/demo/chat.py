@@ -33,10 +33,13 @@ state = {"ready": False, "reviews": []}
 hooked = {"session": None}
 
 
-def hook(event):
-    # As the `laura` plugin's hooks: the agent's turn, so the Reply field offers Ctrl+Enter.
+def hook(event, text=None):
+    # As the `laura` plugin's hooks: the agent's turn, and its response, for the bubble.
     if hooked["session"]:
-        body = json.dumps({"hook_event_name": event, "session_id": hooked["session"]}).encode()
+        fields = {"hook_event_name": event, "session_id": hooked["session"]}
+        if text is not None:
+            fields["last_assistant_message"] = text
+        body = json.dumps(fields).encode()
         subprocess.run([BIN, "hook"], input=body, capture_output=True)
 
 
@@ -146,7 +149,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             hook("PostToolUse")
             self.reply({})
         elif self.path == "/stop":
-            hook("Stop")
+            # The agent's response ends its turn, as in Claude Code.
+            add("agent", body["text"])
+            hook("Stop", body["text"])
             self.reply({})
         elif self.path == "/run":
             args, pipe = body["args"], body.get("pipe")

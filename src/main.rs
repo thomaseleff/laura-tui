@@ -184,13 +184,6 @@ enum Cmd {
         #[arg(allow_hyphen_values = true)]
         body: Option<String>,
     },
-    /// Say something to the user: Laura shows it in the shell button.
-    /// Usage: `laura say "Done: the tests pass."`, or pipe the text in.
-    Say {
-        /// The text, in markdown (default: piped stdin).
-        #[arg(allow_hyphen_values = true)]
-        body: Option<String>,
-    },
     /// Print journaled events across sessions (NDJSON, oldest first). Works outside a workspace.
     Journal {
         /// Match a top-level field, e.g. `type=feedback sentiment=+`. Repeat a field to match any of its values.
@@ -351,9 +344,6 @@ fn main() -> Result<()> {
                 body,
             })
         }
-        Some(Cmd::Say { body }) => client_request(Message::Say {
-            body: say_body(body)?,
-        }),
         Some(Cmd::Journal {
             filters,
             since,
@@ -494,16 +484,6 @@ fn web(program: Vec<String>, port: u16) -> Result<()> {
     Ok(())
 }
 
-/// `laura say`'s text: the argument, else piped stdin, without the trailing newline.
-fn say_body(body: Option<String>) -> Result<String> {
-    let body = match body {
-        Some(b) => b,
-        None if !std::io::stdin().is_terminal() => std::io::read_to_string(std::io::stdin())?,
-        None => String::new(),
-    };
-    Ok(body.trim_end_matches(['\r', '\n']).to_string())
-}
-
 /// What `laura hook` prints when the workspace starts the chat's session after a context clear:
 /// Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
 const CLEARED: &str = "This chat runs in a Laura workspace. After the clear, Laura ran laura ready \
@@ -585,10 +565,10 @@ fn hook_message() -> Result<Message> {
     })
 }
 
-/// The shell button's label of a tool call: the tool's `name` without an MCP server's
+/// The bubble's label of a tool call: the tool's `name` without an MCP server's
 /// `mcp__<server>__` prefix, then the first line of the first of its `input`'s `command`,
 /// `file_path`, `notebook_path`, `url`, `query`, `pattern`, `skill` and `description`, else of
-/// its first string. A path gives its file name, since the shell button cuts an absolute path
+/// its first string. A path gives its file name, since the bubble cuts an absolute path
 /// before the name. Cut at 80 characters, so a large input stays off the socket.
 fn tool_label(name: &str, input: Option<&serde_json::Value>) -> String {
     const MAX: usize = 80;
