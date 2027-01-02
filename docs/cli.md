@@ -44,7 +44,8 @@ laura open <path>       Split a pane and render <path> in the new pane. Prints t
       --dir <h|v>       Split orientation: h side-by-side, v stacked (default: inferred).
       --ratio <1..99>   Percent of the split given to the new pane (default: inferred).
       --side <first|second>  Which side the new pane lands on (default: inferred).
-      --no-focus        Don't move focus into the pane.
+      --no-focus        Don't move focus into the pane. Without it, the focus stays in the shell
+                        while the shell has it and the user sees it.
       --follow          Autoscroll: pin the cursor to the last line on open and every reload.
       --dry-run         Print the would-be overflow report; open nothing.
       --highlight <start> [end]  Highlight a line range once open (1-based, inclusive); end
@@ -161,7 +162,7 @@ Commands work only inside Laura. Laura sets `$LAURA_TAB` in each shell, and each
 
 `overflow_rows` counts the rows that don't fit in the pane. When it's above 0, or `clipped` is `true`, the content **overflows** the pane and the user has to scroll to read the full content. `laura open` also warns on stderr when a file's content overflows (`pane #N overflows: …`), and when the pane is too small to show any of it (`pane #N too small to render …`).
 
-Editor panes report `"kind": "editor"` and `content_rows: null`, because Neovim sizes its own content. Browser panes report `"kind": "browser"`, the URL as `path`, the page's `title`, and `content_rows: null`. A pane that the user [paused](navigation.md#in-a-focused-pane) reports `"paused": true`, because the user doesn't see its new output. A pane that a line the user dragged sizes reports `"pinned"`, as [the `layout` report](protocol.md#layout) describes. While the web app shows the shell in the [drawer](navigation.md#the-drawer), the shell reports `"drawer": true`, also when no other pane is open, and the other panes fill the workspace. See [the `layout` report](protocol.md#layout) for how `--split 0` works then.
+Editor panes report `"kind": "editor"` and `content_rows: null`, because Neovim sizes its own content. Browser panes report `"kind": "browser"`, the URL as `path`, the page's `title`, and `content_rows: null`. A pane that the user [paused](navigation.md#in-a-focused-pane) reports `"paused": true`, because the user doesn't see its new output. A pane that a line the user dragged sizes reports `"pinned"`, as [the `layout` report](protocol.md#layout) describes. While the user [collapsed](navigation.md#collapse-the-shell) the shell in the web app, the shell reports `"collapsed": true`, also when no other pane is open, and the other panes fill the workspace. See [the `layout` report](protocol.md#layout) for how `--split 0` works then.
 
 ## Experimental features
 
@@ -244,7 +245,6 @@ Laura also keeps `~/.laura/settings.lock`, an empty file, so that two workspaces
 
 | Key | What Laura does with the value | You set it with |
 |---|---|---|
-| `drawer` | Shows the drawer at this height, in % of the workspace, from 20 to 85. Without the key, the drawer is 54%, or the start height over the start canvas (see [The drawer](navigation.md#the-drawer)). | [The drawer's grip](navigation.md#the-drawer) |
 | `editor_theme` | `laura` applies Laura's theme in editor panes, and `neovim` keeps your theme. Without the key, the TUI asks at start. | [The startup wizard](tui-navigation.md#lauras-theme) |
 | `include_ignored` | A list of folders or files in the workspace's folder, such as `["plans/"]`. The pane selector also finds the files in them that git ignores, such as the files that `.gitignore` names, after the other files, without hidden files and folders. `["."]` finds every such file. Laura skips an entry outside the workspace's folder, such as `../x`, `/etc` or `C:\x`. Laura reads `/` and `\` as separators on each OS, and skips an entry with a `:` in a name. Laura lists each file under its own path in the workspace's folder, also through a link, and skips a link to a folder outside the workspace's folder or to a hidden folder. Without the key, the pane selector finds only the files that git tracks or would add. | A hand edit of `settings.json`. Laura uses the value the next time you open the pane selector. |
 
@@ -286,7 +286,7 @@ Each event's fields:
 | `prompt` | `body` (the user's prompt in the agent's chat) |
 | `response` | `body` (the agent's response at the end of its turn) |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
-| `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the drawer](navigation.md#the-drawer)) |
+| `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the shell button](navigation.md#the-shell-button)) |
 | `review` | `pane`, `path`, `comments` (thread count), `body` (the review body), `block` (the whole inline review that Laura wrote into the chat, with each comment), `error` |
 | `reply` | `body` (the text that the user sent from the Reply field under a say), `error` |
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |

@@ -33,15 +33,12 @@ pub(super) enum Canvas {
     Calm,
 }
 
-/// `drawer`: the drawer's height in %, and the rows of the shell that the start height fits, or
-/// `null` (`WebServer::drawer_frame`).
 pub(super) fn layout_json(
     tab: &Tab,
     rects: &HashMap<PaneId, Rect>,
     area: Rect,
     bases: &Bases,
     canvas: Option<Canvas>,
-    drawer: (u8, Value),
 ) -> String {
     let mut ids: Vec<_> = rects.keys().copied().collect();
     ids.sort();
@@ -82,12 +79,10 @@ pub(super) fn layout_json(
     });
     let (rows, cols) = tab.pty_size();
     let splits: Vec<Value> = tab.handles(area).iter().map(split_json).collect();
-    json!({"t": "layout", "cols": area.width, "rows": area.height, "focus": tab.focus,
-           "drawer_height": drawer.0, "drawer_fit": drawer.1, "canvas": canvas,
+    json!({"t": "layout", "cols": area.width, "rows": area.height, "focus": tab.focus, "canvas": canvas,
            "modes": tab.modes(), "draft": draft_json(tab),
            // The saved screen's grid, so a new view's xterm parses the replay at its own size.
            "shell": {"cols": cols, "rows": rows},
-           "drawer_open": tab.drawer_open(),
            "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(), "tool": tab.turn().tool(),
            // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
            "stay": tab.can_stay(),
@@ -156,8 +151,8 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
     };
     json!({"id": id, "x": r.x, "y": r.y, "w": r.width, "h": r.height,
            "kind": kind, "pty": pty, "name": name, "icon": icon,
-           // The web app places the drawer by CSS, not by its cells.
-           "drawer": id == PTY_PANE && tab.drawer_in_use(),
+           // The web app hides a collapsed shell by CSS, and sends no size for it.
+           "collapsed": id == PTY_PANE && tab.collapsed(),
            "path": p.map(|p| view::display_path(&p.path)),
            "added": added, "removed": removed,
            "highlight": p.and_then(|p| match p.highlight {

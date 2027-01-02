@@ -35,8 +35,9 @@ fn the_bell_makes_the_workspace_wait_until_the_user_scrolls_the_shell() -> Resul
     type_in(&mut ws, 0, b"printf '\\007'\r")?;
     layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);
     type_in(&mut ws, 0, b"\x1b[<35;10;5M")?;
-    // Frames apply in order: once the act replies, the hover has reached the shell.
-    rig.act(&mut ws, json!({"act": "drawer"}));
+    // Frames apply in order: once the act replies, the hover has reached the shell. With no
+    // wizard open, `theme` changes nothing.
+    rig.act(&mut ws, json!({"act": "theme", "laura": null}));
     rig.idle(&mut ws, 10);
     assert!(rig.tab.waiting(), "a hover ended the wait");
     type_in(&mut ws, 0, b"\x1b[<64;10;5M")?;
@@ -52,6 +53,7 @@ fn moving_focus_into_the_shell_ends_the_wait() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     assert_eq!(rig.drive(&["open", &path]), "1");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     layout_when(&mut rig, &mut ws, "file pane", |l| l["focus"] == 1);
     rig.tab.pty.write(b"printf '\\007'\r")?;
     layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);
@@ -75,6 +77,7 @@ fn closing_the_last_pane_ends_the_wait() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     assert_eq!(rig.drive(&["open", &path]), "1");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     layout_when(&mut rig, &mut ws, "file pane", |l| l["focus"] == 1);
     rig.tab.pty.write(b"printf '\\007'\r")?;
     layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);
@@ -83,6 +86,8 @@ fn closing_the_last_pane_ends_the_wait() -> Result<()> {
         l["waiting"] == false && l["focus"] == 0
     });
     let id = rig.drive(&["open", &path]);
+    let pane: u64 = id.parse()?;
+    rig.act(&mut ws, json!({"act": "focus", "pane": pane}));
     layout_when(&mut rig, &mut ws, "file pane again", |l| l["focus"] != 0);
     rig.tab.pty.write(b"printf '\\007'\r")?;
     layout_when(&mut rig, &mut ws, "waiting again", |l| l["waiting"] == true);
@@ -128,6 +133,7 @@ fn before_laura_ready_the_hint_line_keeps_comment_and_submit() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     assert_eq!(rig.drive(&["open", &path]), "1");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     let l = layout_when(&mut rig, &mut ws, "file pane", |l| l["focus"] == 1);
     assert_eq!(l["agent"], false, "{l}");
     let hint = pairs(&l["hints"]["pane"]);
@@ -146,6 +152,7 @@ fn a_click_or_a_wheel_step_at_a_prompt_ends_the_wait() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     assert_eq!(rig.drive(&["open", &path]), "1");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     layout_when(&mut rig, &mut ws, "file pane", |l| l["focus"] == 1);
     rig.tab.pty.write(b"printf '\\007'\r")?;
     let l = layout_when(&mut rig, &mut ws, "waiting", |l| l["waiting"] == true);

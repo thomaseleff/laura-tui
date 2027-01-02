@@ -24,7 +24,7 @@ fn refuses_a_view_without_the_token_or_from_another_origin() -> Result<()> {
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
     let f = rig.until(&mut ws, "layout after open", |f| {
-        f.is("moved") || matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1)
+        f.is("moved") || matches!(f, Frame::Json(v) if v["t"] == "layout" && v["panes"].as_array().is_some_and(|p| p.len() == 2))
     });
     assert!(f.is("layout"), "{f:?}");
     Ok(())
@@ -38,7 +38,7 @@ fn first_frames_carry_the_layout_and_the_replay() -> Result<()> {
     let mut ws = rig.connect();
     let strings = rig.until(&mut ws, "strings", |f| f.is("strings")).json();
     let groups = strings["help"].as_array().expect("help groups");
-    for key in ["Ctrl+P", "Ctrl+Shift+↑ ↓"] {
+    for key in ["Ctrl+P", "Ctrl+`"] {
         assert!(groups.iter().any(|g| {
             g[1].as_array()
                 .is_some_and(|keys| keys.iter().any(|k| k[0] == key))
@@ -67,7 +67,7 @@ fn a_view_says_neovim_is_missing_when_editor_panes_are_on() -> Result<()> {
 }
 
 #[test]
-fn open_focuses_the_new_pane_and_sends_its_lines_once() -> Result<()> {
+fn open_shows_the_new_pane_and_sends_its_lines_once() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     rig.until(&mut ws, "layout", |f| f.is("layout"));
@@ -75,8 +75,8 @@ fn open_focuses_the_new_pane_and_sends_its_lines_once() -> Result<()> {
     rig.drive(&["open", &path]);
     rig.until(
         &mut ws,
-        "focus on #1",
-        |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1),
+        "pane #1",
+        |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["panes"].as_array().is_some_and(|p| p.len() == 2)),
     );
     let html = pane_frame(&mut rig, &mut ws, 1)["html"]
         .as_str()

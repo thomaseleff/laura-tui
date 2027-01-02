@@ -87,7 +87,8 @@ enum Cmd {
         /// Which side the new pane lands on (default: inferred).
         #[arg(long, value_enum)]
         side: Option<Side>,
-        /// Don't move focus into the pane.
+        /// Don't move focus into the pane. Without it, the focus stays in the shell while the
+        /// shell has it and the user sees it.
         #[arg(long)]
         no_focus: bool,
         /// Autoscroll: keep the newest line in view as the file grows.

@@ -6,14 +6,14 @@ use std::time::Instant;
 use anyhow::Result;
 
 use crate::browser::{self, Page};
-use crate::layout::{Layout, all_panes_fit, pane_fits, resize_fits, split_rect};
+use crate::layout::resize_fits;
 use crate::panel::cursor::{found_thread, on_found_thread, snap_to_block};
 use crate::panel::{Panel, bracketed_paste};
-use crate::protocol::{Dir, PTY_PANE, PaneId, Response};
+use crate::protocol::{PTY_PANE, PaneId, Response};
 
 use super::{
-    At, DOCK, Draft, Error, Jump, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR,
-    NO_ROOM_TO_DOCK, NO_ROOM_TO_RESIZE, NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
+    At, Draft, Error, Jump, NEEDS_READY, NO_COMMENT_IN_DIFF, NO_DIFF_IN_EDITOR, NO_ROOM_TO_RESIZE,
+    NO_ROOM_TO_UNPIN, NO_SPLIT, Tab, UserAction, no_pane,
 };
 
 /// Whether `b` holds only reports of pointer motion with no button, SGR (`\e[<b;x;yM`) or X10
@@ -118,19 +118,17 @@ impl Tab {
                 }
             }
             A::ToggleEditorView { pane } => self.toggle_editor_view(pane)?,
-            A::Dock => self.dock()?,
-            A::Drawer => self.docked = false,
             A::Resize { a, b, ratio } => self.resize(a, b, Some(ratio))?,
             A::Unpin { a, b } => self.resize(a, b, None)?,
-            A::DrawerHeight { .. } => {} // the web server saves it
             A::Seen { wait } => self.seen(wait),
-            A::ToggleDrawer { to } => self.toggle_drawer(to),
+            A::ToggleShell { to } => self.toggle_shell(to),
             A::Input { pane, bytes } => self.input(pane, &bytes)?,
             A::Paste { pane, text } => {
                 let bells = self.pty.bells();
                 self.write_keys(pane, &bracketed_paste(&text, false))?;
                 if pane == PTY_PANE {
-                    self.typed(bells);
+                    self.open_shell();
+                    self.saw(bells);
                 }
             }
             A::Quit => match self.unsaved_edits() {
@@ -160,12 +158,13 @@ impl Tab {
         let bells = self.pty.bells();
         self.write_keys(pane, bytes)?;
         if pane == PTY_PANE && !only_hover(bytes) {
+            self.open_shell();
             // An `Enter` at a hook's prompt answers the prompt, not the say (#383). Before
             // `Turn::key`, which ends the prompt on that `Enter`.
             if sends(bytes) && !self.turn.asking() {
                 self.answered(bells);
             } else {
-                self.typed(bells);
+                self.saw(bells);
             }
             self.turn.key(bytes);
         }
@@ -243,36 +242,6 @@ impl Tab {
     fn begin_review(&mut self, pane: PaneId) -> Result<(), Error> {
         self.review_gate(pane)?;
         self.open_draft(Draft::Review { pane });
-        Ok(())
-    }
-
-    /// **Show the shell as a pane**: the shell as the left-most pane, while every pane still fits
-    /// beside it. The shell keeps the user's size while the panes fit, else takes Laura's. The TUI
-    /// always shows the shell as a pane.
-    fn dock(&mut self) -> Result<(), Error> {
-        if !self.web {
-            return Ok(());
-        }
-        let mut probe = self.layout.clone();
-        probe.dock_left(PTY_PANE, DOCK);
-        // Alone, the shell takes the left `DOCK`%, beside the canvas.
-        let fits = |probe: &Layout| {
-            if self.canvas_shown() {
-                pane_fits(split_rect(self.area, Dir::Horizontal, DOCK).0)
-            } else {
-                all_panes_fit(probe, self.area)
-            }
-        };
-        if !fits(&probe) {
-            if let Some(b) = probe.order().into_iter().find(|&p| p != PTY_PANE) {
-                probe.unpin(PTY_PANE, b);
-            }
-            if !fits(&probe) {
-                return Err(NO_ROOM_TO_DOCK.into());
-            }
-        }
-        self.layout = probe;
-        self.docked = true;
         Ok(())
     }
 

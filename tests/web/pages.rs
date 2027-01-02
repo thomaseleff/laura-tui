@@ -74,9 +74,10 @@ fn body(resp: &str) -> &str {
 #[test]
 fn an_html_pane_shows_its_page() -> Result<()> {
     let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
     let (_dir, path) = changed_file("page.html", "<p>old</p>\n", PAGE)?;
     rig.drive(&["open", &path]);
+    rig.drive(&["focus", "1"]);
+    let mut ws = rig.connect();
     // A page doesn't take the arrows, so the hint line doesn't list them; rows do.
     let hint = |arrows: bool| {
         move |f: &Frame| {
@@ -194,10 +195,11 @@ fn a_page_keeps_lauras_script_before_unclosed_text() -> Result<()> {
 #[test]
 fn a_missing_html_file_shows_rows_with_the_arrows() -> Result<()> {
     let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("missing.html");
     rig.drive(&["open", &path.to_string_lossy()]);
+    rig.drive(&["focus", "1"]);
+    let mut ws = rig.connect();
     // No route, so the pane shows rows, which take the arrows.
     rig.until(&mut ws, "hint with arrows", |f| {
         matches!(f, Frame::Json(v) if v["t"] == "layout" && v["focus"] == 1

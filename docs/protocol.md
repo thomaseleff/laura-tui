@@ -410,9 +410,11 @@ Return the current layout without changing anything.
 
 The report has one entry per pane, with `rect`, `content_rows`, `visible_rows`, `overflow_rows`, and `clipped`, so a client can check whether the content overflows the pane. In the web app, a pane's border takes three rows, so `visible_rows` is the pane's height minus three. For the shell in the web app, `visible_rows` is the shell's row count, the same as `stty size` prints. `kind` is `pty` (the shell), `panel` (a file pane), `editor` (an editor pane, with its `path`), or `browser` (a browser pane, with its URL as `path` and the page's `title`). A pane that the user paused also has `"paused": true`. A pane that a line the user [dragged](navigation.md#resize-panes) sizes also has `"pinned": true`: an `open` doesn't move that line, and `--ratio` sizes only the new split. Editor panes and browser panes report `content_rows: null`, because Neovim and Laura's browser size their own content.
 
-While the web app shows the shell in the [drawer](navigation.md#the-drawer), the shell also has `"drawer": true`, and the shell's `rect` is the whole `area`, because the drawer floats over the panes. The other panes tile the whole `area` without the shell. In this state, a split of the shell splits the first other pane instead, so an `open` with `split: 0` or with the shell focused tiles the panes that the user sees. With no other pane open, the shell also has `"drawer": true`, and the first pane takes the whole `area`.
+In the web app, the shell starts at the left of `area`. While no other pane is open, the shell's `rect` is the left 40% of `area`, and an `open` without split flags gives the new pane the right 60%.
 
-When the user shows the shell as a pane while no other pane is open, the shell's `rect` is the left 40% of `area`. An `open` without split flags then gives the new pane the right 60%.
+While the user [collapsed](navigation.md#collapse-the-shell) the shell in the web app, the shell also has `"collapsed": true`, and the shell's `rect` is the whole `area`, because the user doesn't see the shell. The other panes tile the whole `area` without the shell. In this state, a split of the shell splits the first other pane instead, so an `open` with `split: 0` or with the shell focused tiles the panes that the user sees. With no other pane open, the first pane takes the whole `area`.
+
+An `open` with `focus` moves the focus to the new pane, except while the shell has the focus and the user sees it: then the focus stays in the shell, in the web app and the TUI.
 
 ### `ready`
 
@@ -466,7 +468,7 @@ A `ready` without `title`, or with a blank `title`, keeps the workspace's sessio
 
 ### `say`
 
-Say something to the user. Laura journals the text as a `say` event, and the web app shows the text in the shell button (see [The drawer](navigation.md#the-drawer)). The TUI shows the first line of the text as a notice.
+Say something to the user. Laura journals the text as a `say` event, and the web app shows the text in the shell button (see [The shell button](navigation.md#the-shell-button)). The TUI shows the first line of the text as a notice.
 
 <table class="proto">
 <tr>
@@ -548,7 +550,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 </tr>
 </table>
 
-Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-shell-button), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
 
 Laura journals the agent's chat from the hooks of the agent's session:
 

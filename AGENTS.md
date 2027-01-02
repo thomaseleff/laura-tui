@@ -25,7 +25,7 @@ Laura's modules sit in four layers. A module uses its own layer and the layers b
 
 These rules hold for the Rust and for the web client:
 
-- **One rule, one place.** A rule both front-ends follow is a function in the domain that owns the state (`panel`, `tab`), and both front-ends call it. The web client gets the result in a frame, and only measures and paints. A derived condition is one method (`Tab::drawer_in_use`), never an inline copy.
+- **One rule, one place.** A rule both front-ends follow is a function in the domain that owns the state (`panel`, `tab`), and both front-ends call it. The web client gets the result in a frame, and only measures and paints. A derived condition is one method (`Tab::collapsed`), never an inline copy.
 - **State behind its owner.** New state is a field on the struct that owns it, read and changed through that struct's methods. Don't add a public field that a front-end reads. Don't add another map keyed by `PaneId` beside `panels`, `editors` and `browsers`: put per-pane state on the pane.
 - **Kinds are enums.** A new kind or mode is an enum variant, not a `bool` (`Panel`'s `tail`, `browser` and `diff_view` are the pattern to retire).
 - **Small units.** A function does one step. A `match` over messages or actions calls one function per arm. A function past about 80 lines, or a file past about 1,500, splits along a seam the code already has.
@@ -181,9 +181,9 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **pane header** | The top bar of a pane in the web app, with the pane's name, state and buttons. | title bar, toolbar |
 | **pane selector** | `Ctrl+P` in the web app, which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
-| **drawer** | The shell, floating above the web app's bottom line, over the panes, while the shell has focus. | popover, overlay, panel |
+| **collapse** (v.) | An action the user takes to hide the shell at the left of the web app, so the panes fill the workspace (``Ctrl+` ``). | minimize, drawer, dock |
 | **start canvas** | The page the web app shows beside the shell while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
-| **shell button** | The button in the middle of the web app's bottom line that opens and closes the drawer, and shows the agent's latest say while the drawer is closed. | chip, pill |
+| **shell button** | The button in the middle of the web app's bottom line that goes to the shell, or collapses the shell while the user sees it, and shows the agent's latest say. | chip, pill |
 | **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |
 | **file pane** | A pane rendering a file (`open`, `diff`). | panel, doc pane |

@@ -1201,7 +1201,6 @@ fn c_leaves_a_found_thread_that_goes() -> Result<()> {
             }
             e.loaded();
             e.c.focus(&mut e.r, 1);
-            // The drawer covered the pane.
             e.under_the_pointer("a");
             e.c_comments_on(ends, "a");
         }

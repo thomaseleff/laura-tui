@@ -1,7 +1,6 @@
 //! The workspace's input modes, which the TUI and the web app both read: an overlay (the theme
 //! wizard, the help, the pane selector or the quit question), the lock that `F12` turns on, and
 //! the draft of a comment or a review body. The first mode on takes a keystroke before any pane.
-//! Beside them, whether the user minimized the drawer.
 
 use serde::{Deserialize, Serialize};
 
@@ -47,22 +46,12 @@ enum Lock {
     },
 }
 
-/// Whether the drawer is minimized to the shell button, by `Ctrl+\`` over the start canvas or by a
-/// say, while the shell keeps the focus.
-#[derive(Clone, Copy, Default, PartialEq)]
-enum DrawerState {
-    #[default]
-    Open,
-    Minimized,
-}
-
-/// The modes that are on, behind `Tab`'s methods, and the drawer's state.
+/// The modes that are on, behind `Tab`'s methods.
 #[derive(Default)]
 pub(super) struct Modes {
     overlay: Option<Overlay>,
     lock: Lock,
     draft: Option<Draft>,
-    drawer_state: DrawerState,
 }
 
 /// A mode that is on, as `Tab::modes` lists it and the web app's layout frame names it.
@@ -137,8 +126,7 @@ impl Tab {
         self.modes.overlay = Some(Overlay::Wizard);
     }
 
-    /// A view took over or closed: no mode is on, so the agent never waits on a closed browser tab,
-    /// and the new view's drawer starts open.
+    /// A view took over or closed: no mode is on, so the agent never waits on a closed browser tab.
     pub(crate) fn end_modes(&mut self) {
         self.modes = Modes::default();
     }
@@ -166,34 +154,17 @@ impl Tab {
                 Lock::Off
             }
         };
-        self.open_drawer();
         self.seen_if_shell(bells);
     }
 
-    /// The focus left the shell: under the lock, the unlock leaves it where it is, and the drawer
-    /// opens when the shell has the focus again.
+    /// The focus left the shell: under the lock, the unlock leaves it where it is.
     pub(super) fn left_shell(&mut self) {
         if self.focus == PTY_PANE {
             return;
         }
-        self.open_drawer();
         if let Lock::On { from } = &mut self.modes.lock {
             *from = None;
         }
-    }
-
-    /// `Ctrl+\`` over the start canvas, or a say: the drawer minimizes to the shell button. Under
-    /// the lock too: the shell keeps the keystrokes, and a keystroke opens the drawer.
-    pub(super) fn minimize_drawer(&mut self) {
-        self.modes.drawer_state = DrawerState::Minimized;
-    }
-
-    pub(super) fn open_drawer(&mut self) {
-        self.modes.drawer_state = DrawerState::Open;
-    }
-
-    pub(super) fn drawer_minimized(&self) -> bool {
-        self.modes.drawer_state == DrawerState::Minimized
     }
 
     /// Open the help or the pane selector, or close the overlay. The wizard closes only with the

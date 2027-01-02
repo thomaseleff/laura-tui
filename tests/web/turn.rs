@@ -40,6 +40,8 @@ fn commented_on(mut rig: Rig, name: &str) -> Result<(Rig, Ws, String, tempfile::
     rig.drive(&["ready", "--session", &name, "--agent", "claude"]);
     let (dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
+    // The user works in the pane, so a later move into the shell sends a frame.
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     let note = json!({"act": "comment", "pane": 1, "line": 2, "text": "user note"});
     assert_eq!(rig.act(&mut ws, note)["ok"], true);
     Ok((rig, ws, name, dir))
@@ -349,12 +351,9 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     let acted = rig.act(&mut ws, stay(json!({"act": "reply", "text": "stay-reply"})));
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("stay-reply");
-    layout_when(
-        &mut rig,
-        &mut ws,
-        "the pane's focus, the drawer closed, the say ended",
-        |l| l["focus"] == 1 && l["drawer_open"] == false && l["said"] == false,
-    );
+    layout_when(&mut rig, &mut ws, "the pane's focus, the say ended", |l| {
+        l["focus"] == 1 && l["said"] == false
+    });
 
     rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     rig.act(
@@ -374,12 +373,7 @@ fn ctrl_enter_stays_on_the_pane_once_a_hook_tells_the_turn() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("overall stays");
     assert!(rig.tab.draft().is_none(), "the review body closed");
-    layout_when(
-        &mut rig,
-        &mut ws,
-        "the pane's focus, the drawer closed",
-        |l| l["focus"] == 1 && l["drawer_open"] == false,
-    );
+    layout_when(&mut rig, &mut ws, "the pane's focus", |l| l["focus"] == 1);
     Ok(())
 }
 

@@ -256,10 +256,10 @@ pub struct PaneReport {
     /// The user paused the pane, so the user doesn't see its new output (#127).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
-    /// The shell floats in the web app's drawer over the other panes, so its `rect` is the whole
-    /// area (#187).
+    /// The user collapsed the shell in the web app: the user doesn't see it, the other panes fill
+    /// the workspace, and its `rect` is the whole area (#455).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub drawer: bool,
+    pub collapsed: bool,
     /// The user dragged a split that sizes this pane, and Laura keeps that size (#211).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,

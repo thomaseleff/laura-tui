@@ -6,9 +6,10 @@ use super::*;
 #[test]
 fn set_cursor_moves_the_cursor_and_sends_two_rows() -> Result<()> {
     let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
+    rig.drive(&["focus", "1"]);
+    let mut ws = rig.connect();
     pane_frame(&mut rig, &mut ws, 1);
     let acted = rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 4}));
     assert_eq!(acted["ok"], true, "{acted}");
@@ -303,8 +304,8 @@ fn the_cursor_keeps_the_highlights_band() -> Result<()> {
     let mut rig = Rig::new()?;
     let (_dir, path) = file("a.rs", RUST)?;
     rig.drive(&["open", &path]);
+    rig.drive(&["focus", "1"]);
     rig.drive(&["highlight", "--pane", "1", "1", "2"]);
-    assert_eq!(rig.tab.focus, 1);
     let mut ws = rig.connect();
     let html = pane_frame(&mut rig, &mut ws, 1)["html"]
         .as_str()

@@ -1,6 +1,5 @@
 //! The says that the shell button shows: the `history` frame carries only says, and a new session
-//! drops them; a wait that leaves a drawer that a say minimized minimized; a say that minimizes the
-//! drawer while the shell has the focus; and a reply to a say.
+//! drops them; a wait after a say; a say that keeps the shell's place; and a reply to a say.
 
 use super::*;
 
@@ -119,11 +118,10 @@ fn a_clear_starts_the_new_chats_journal() -> Result<()> {
     Ok(())
 }
 
-/// A wait leaves a drawer that a say minimized minimized (#293), adds no row, and journals whether
-/// a say came since the user last sent a message.
+/// A wait adds no row, and journals whether a say came since the user last sent a message.
 #[cfg(unix)]
 #[test]
-fn a_wait_keeps_a_minimized_drawer() -> Result<()> {
+fn a_wait_journals_whether_a_say_came() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
@@ -152,8 +150,7 @@ fn a_wait_keeps_a_minimized_drawer() -> Result<()> {
     rig.drive(&["say", "Run the tests?"]);
     history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 2);
     std::fs::write(&go, "")?;
-    let l = layout_when(&mut rig, &mut ws, "the said wait", |l| l["waiting"] == true);
-    assert_eq!(l["drawer_open"], false, "{l}");
+    layout_when(&mut rig, &mut ws, "the said wait", |l| l["waiting"] == true);
     assert_eq!(waits(&name).len(), 2, "{:?}", waits(&name));
     assert_eq!(waits(&name)[1]["said"], true, "{:?}", waits(&name));
     let later = rig.idle(&mut ws, 5);
@@ -164,27 +161,33 @@ fn a_wait_keeps_a_minimized_drawer() -> Result<()> {
     Ok(())
 }
 
+/// Whether the user collapsed the shell, in a layout frame.
+fn collapsed(l: &Value) -> bool {
+    pane_of(l, 0)["collapsed"] == true
+}
+
 /// The layout frame's `said` holds from a say until the user sends a message, and the next say
-/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens the
-/// drawer and keeps the say (#383).
+/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens a
+/// collapsed shell and keeps the say (#383).
 #[test]
 fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let l = layout_when(&mut rig, &mut ws, "layout", |_| true);
     assert_eq!(l["said"], false, "{l}");
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["say", "hi"]);
     layout_when(&mut rig, &mut ws, "said", |l| {
-        l["said"] == true && l["drawer_open"] == false
+        l["said"] == true && collapsed(l)
     });
     type_in(&mut ws, 0, b"x")?;
-    let typed = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    let typed = layout_when(&mut rig, &mut ws, "typed", |l| !collapsed(l));
     assert_eq!(typed["said"], true, "{typed}");
-    // `Alt+Enter` is the agent CLI's new line, not a send. The minimize after it brings a layout
+    // `Alt+Enter` is the agent CLI's new line, not a send. The collapse after it brings a layout
     // frame that Laura builds after the write.
     type_in(&mut ws, 0, b"\x1b\r")?;
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    let newline = layout_when(&mut rig, &mut ws, "new line", |l| l["drawer_open"] == false);
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    let newline = layout_when(&mut rig, &mut ws, "new line", collapsed);
     assert_eq!(newline["said"], true, "{newline}");
     type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
@@ -193,78 +196,47 @@ fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     Ok(())
 }
 
-/// A paste into the shell opens the drawer and keeps the say: the agent CLI sends nothing until the
-/// user presses `Enter` (#383).
+/// A paste into a collapsed shell opens the shell and keeps the say: the agent CLI sends nothing
+/// until the user presses `Enter` (#383).
 #[test]
 fn a_paste_keeps_the_say() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["say", "hi"]);
     layout_when(&mut rig, &mut ws, "said", |l| {
-        l["said"] == true && l["drawer_open"] == false
+        l["said"] == true && collapsed(l)
     });
     let acted = rig.act(
         &mut ws,
         json!({"act": "paste", "pane": 0, "text": "a reply"}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| l["drawer_open"] == true);
+    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| !collapsed(l));
     assert_eq!(pasted["said"], true, "{pasted}");
     Ok(())
 }
 
-/// #293: a say minimizes the drawer while the shell has the focus, so
-/// the shell button shows the say, and a keystroke opens the drawer. A say with a pane focused, or
-/// the shell docked, minimizes nothing.
+/// #455: a say changes neither the shell's place nor the focus: only the user collapses the shell.
 #[test]
-fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
+fn a_say_keeps_the_shells_place() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
     let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    layout_when(&mut rig, &mut ws, "the pane", |l| {
-        l["canvas"].is_null() && l["drawer_open"] == true
-    });
+    rig.drive(&["open", &a]);
     rig.drive(&["say", "Run the tests?"]);
-    let min = layout_when(&mut rig, &mut ws, "minimized", |l| {
-        l["said"] == true && l["drawer_open"] == false
-    });
-    assert_eq!(min["focus"], 0, "{min}");
+    let open = layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    assert!(!collapsed(&open), "{open}");
+    assert_eq!(open["focus"], 0, "{open}");
 
-    type_in(&mut ws, 0, b"\r")?;
-    layout_when(&mut rig, &mut ws, "sent", |l| {
-        l["drawer_open"] == true && l["said"] == false
-    });
-
-    // With a pane focused, a say leaves the drawer to open on the move back into the shell.
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    layout_when(&mut rig, &mut ws, "collapsed", collapsed);
+    // `drive` returns once Laura applied the say.
     rig.drive(&["say", "Look at a.rs"]);
-    layout_when(&mut rig, &mut ws, "said beside the pane", |l| {
-        l["said"] == true && l["focus"] == 1
-    });
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    layout_when(&mut rig, &mut ws, "back in the shell", |l| {
-        l["focus"] == 0 && l["drawer_open"] == true
-    });
-
-    rig.drive(&["say", "Again"]);
-    layout_when(&mut rig, &mut ws, "minimized again", |l| {
-        l["drawer_open"] == false
-    });
-
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "typed again", |l| {
-        l["drawer_open"] == true
-    });
-    rig.act(&mut ws, json!({"act": "dock"}));
-    rig.drive(&["say", "Docked"]);
-    layout_when(&mut rig, &mut ws, "said docked", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    layout_when(&mut rig, &mut ws, "undocked open", |l| {
-        l["drawer_open"] == true
-    });
+    assert!(rig.tab.collapsed(), "the say opened the shell");
+    assert_eq!(rig.tab.focus, 1, "the say moved the focus");
     Ok(())
 }
 
@@ -397,7 +369,7 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.shell_shows("yes, run them");
     let l = layout_when(&mut rig, &mut ws, "the reply", |l| l["said"] == false);
     assert_eq!(l["focus"], 0, "{l}");
-    assert_eq!(l["drawer_open"], true, "{l}");
+    assert!(!collapsed(&l), "{l}");
     let replies = events(&name, "reply");
     assert_eq!(replies.len(), 1, "{replies:?}");
     assert_eq!(replies[0]["body"], "yes, run them");

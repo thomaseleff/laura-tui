@@ -1,6 +1,5 @@
-//! The layout frame: the panes' rects, the drawer and dock, the start canvas, the drawer's saved
-//! and start heights, the fit of a split, the splits the user drags, the icons, the hint line and
-//! the help.
+//! The layout frame: the panes' rects, the shell at the left and its collapse, the start canvas,
+//! the fit of a split, the splits the user drags, the icons, the hint line and the help.
 
 use super::*;
 
@@ -60,159 +59,134 @@ fn cells(layout: &Value, id: u64) -> [u64; 4] {
     ["x", "y", "w", "h"].map(|k| p[k].as_u64().unwrap_or(u64::MAX))
 }
 
-/// #187: the panes fill the workspace and the shell floats in the drawer, from the start (#213).
-/// The drawer follows the focus in the web app.
-#[test]
-fn a_pane_fills_the_workspace_and_the_shell_floats_in_the_drawer() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let first = layout_when(&mut rig, &mut ws, "layout", |_| true);
-    assert_eq!(pane_of(&first, 0)["drawer"], true, "{first}");
-    let (_dir, path) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &path]);
-    let layout = layout_when(&mut rig, &mut ws, "pane 1", |v| v["focus"] == 1);
-    let (cols, rows) = (layout["cols"].as_u64(), layout["rows"].as_u64());
-    let whole = [0, 0, cols.unwrap_or(0), rows.unwrap_or(0)];
-    assert_eq!(cells(&layout, 1), whole, "{layout}");
-    assert_eq!(cells(&layout, 0), whole, "{layout}");
-    assert_eq!(pane_of(&layout, 0)["drawer"], true, "{layout}");
-    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
-    for id in [0, 1] {
-        let r = &report["panes"][id]["rect"];
-        assert_eq!((&r["x"], &r["y"]), (&json!(0), &json!(0)), "{report}");
-        assert_eq!(
-            (&r["width"], &r["height"]),
-            (&json!(cols), &json!(rows)),
-            "{report}"
-        );
-    }
-    assert_eq!(report["panes"][0]["drawer"], true, "{report}");
-    assert!(report["panes"][1].get("drawer").is_none(), "{report}");
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    let open = layout_when(&mut rig, &mut ws, "the shell", |v| v["focus"] == 0);
-    assert_eq!(
-        open["hints"]["pane"][0],
-        json!(["Ctrl+`", "hide the drawer"]),
-        "{open}"
-    );
-    assert_eq!(
-        open["hints"]["pane"][1],
-        json!(["Ctrl+Shift+↑ ↓", "drawer height"]),
-        "{open}"
-    );
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    layout_when(&mut rig, &mut ws, "the file pane", |v| v["focus"] == 1);
-    Ok(())
-}
-
-/// **Show the shell as a pane** shows the shell as the left-most pane, at the full height, with
-/// 40% of the width; **Show the shell in a drawer** puts the shell back. Laura keeps the choice
-/// for the workspace.
-#[test]
-fn dock_shows_the_shell_as_a_pane_and_drawer_puts_it_back() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_dir, path) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &path]);
-    let layout = layout_when(&mut rig, &mut ws, "pane 1", |v| v["focus"] == 1);
+/// The cells of the whole workspace in a `layout` frame, and of the open shell's left 40%.
+fn whole_and_shell(layout: &Value) -> ([u64; 4], [u64; 4]) {
     let (cols, rows) = (
         layout["cols"].as_u64().unwrap_or(0),
         layout["rows"].as_u64().unwrap_or(0),
     );
-    let acted = rig.act(&mut ws, json!({"act": "dock"}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let docked = layout_when(&mut rig, &mut ws, "docked", |v| {
-        v["panes"][0]["drawer"] == false
-    });
-    let w = cols * 40 / 100;
-    assert_eq!(cells(&docked, 0), [0, 0, w, rows], "{docked}");
-    assert_eq!(cells(&docked, 1), [w, 0, cols - w, rows], "{docked}");
-    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
-    assert!(report["panes"][0].get("drawer").is_none(), "{report}");
-    // The choice outlasts the last pane, and the next pane takes the canvas's place.
-    rig.drive(&["close", "1"]);
-    rig.drive(&["open", &path]);
-    let again = layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
-    assert_eq!(pane_of(&again, 0)["drawer"], false, "{again}");
-    assert_eq!(cells(&again, 0)[2], w, "{again}");
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    let back = layout_when(&mut rig, &mut ws, "drawer", |v| {
-        v["panes"][0]["drawer"] == true
-    });
-    assert_eq!(cells(&back, 2), [0, 0, cols, rows], "{back}");
-    Ok(())
+    ([0, 0, cols, rows], [0, 0, cols * 40 / 100, rows])
 }
 
-/// **Show the shell as a pane** works over the canvas: the shell takes the left 40%. The agent's
-/// next `open` without split flags puts the pane in the canvas's place, and `--dry-run` says so.
+/// #455: a new workspace shows the shell at the left of the start canvas, and the agent's first
+/// pane takes the canvas's place beside the shell, which keeps the focus.
 #[test]
-fn dock_over_the_canvas_gives_the_next_pane_its_place() -> Result<()> {
+fn the_shell_starts_at_the_left_and_the_first_pane_opens_beside_it() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let first = layout_when(&mut rig, &mut ws, "layout", |_| true);
-    let (cols, rows) = (
-        first["cols"].as_u64().unwrap_or(0),
-        first["rows"].as_u64().unwrap_or(0),
+    let (whole, shell) = whole_and_shell(&first);
+    assert_eq!(cells(&first, 0), shell, "{first}");
+    assert_eq!(pane_of(&first, 0)["collapsed"], false, "{first}");
+    assert!(!first["canvas"].is_null(), "{first}");
+    assert_eq!(
+        first["hints"]["pane"][0],
+        json!(["Ctrl+`", "collapse the shell"]),
+        "{first}"
     );
-    let acted = rig.act(&mut ws, json!({"act": "dock"}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let docked = layout_when(&mut rig, &mut ws, "docked", |v| {
-        v["panes"][0]["drawer"] == false
-    });
-    let w = cols * 40 / 100;
-    assert_eq!(cells(&docked, 0), [0, 0, w, rows], "{docked}");
-    assert!(!docked["canvas"].is_null(), "{docked}");
     let (_dir, path) = file("a.rs", &five_lines())?;
     let dry: Value = serde_json::from_str(&rig.drive(&["open", &path, "--dry-run"]))?;
-    rig.drive(&["open", &path]);
-    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
-    let rect = |r: &Value, id: usize| r["panes"][id]["rect"].clone();
+    assert_eq!(rig.drive(&["open", &path]), "1");
+    let layout = layout_when(&mut rig, &mut ws, "pane 1", |v| !pane_of(v, 1).is_null());
+    assert_eq!(layout["focus"], 0, "{layout}");
+    assert_eq!(cells(&layout, 0), shell, "{layout}");
     assert_eq!(
-        rect(&report, 1),
-        json!({"x": w, "y": 0, "width": cols - w, "height": rows}),
-        "{report}"
+        cells(&layout, 1),
+        [shell[2], 0, whole[2] - shell[2], whole[3]],
+        "{layout}"
     );
-    assert_eq!(rect(&dry, 1), rect(&report, 1), "{dry}");
-    assert_eq!(rect(&dry, 0), rect(&report, 0), "{dry}");
+    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
+    assert!(report["panes"][0].get("collapsed").is_none(), "{report}");
+    assert_eq!(dry["panes"][1]["rect"], report["panes"][1]["rect"], "{dry}");
     Ok(())
 }
 
-/// The shell docks only when every pane still fits beside the shell.
+/// #455: `toggle_shell` (`Ctrl+``, the collapse button) collapses the shell: the other panes fill
+/// the workspace, the focus goes to the first pane, and `laura layout` reports the shell as
+/// collapsed over the whole area. The shell keeps the size that the web app sent. A second
+/// `toggle_shell` opens the shell at the left with the focus.
 #[test]
-fn dock_needs_room_for_every_pane() -> Result<()> {
+fn toggle_shell_collapses_and_opens_the_shell() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
-    send(&mut ws, json!({"view": {"cols": 40, "rows": 20}}));
-    rig.until(
-        &mut ws,
-        "resized layout",
-        |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["cols"] == 40),
-    );
-    let (_a, a) = file("a.rs", &five_lines())?;
-    let (_b, b) = file("b.rs", &five_lines())?;
-    rig.drive(&["open", &a]);
-    // Pane 2 gets 4 of the 40 columns, and would get 2 beside the shell.
-    rig.drive(&["open", &b, "--split", "1", "--dir", "h", "--ratio", "8"]);
-    layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
-    let acted = rig.act(&mut ws, json!({"act": "dock"}));
-    assert_eq!(acted["ok"], false, "{acted}");
-    assert_eq!(acted["text"], NO_ROOM_TO_DOCK, "{acted}");
+    send(&mut ws, json!({"shell": {"cols": 50, "rows": 20}}));
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    let open = layout_when(&mut rig, &mut ws, "pane 1", |v| {
+        !pane_of(v, 1).is_null() && v["shell"] == json!({"cols": 50, "rows": 20})
+    });
+    let (whole, shell) = whole_and_shell(&open);
+    assert_eq!(rig.act(&mut ws, json!({"act": "toggle_shell"}))["ok"], true);
+    let collapsed = layout_when(&mut rig, &mut ws, "collapsed", |v| {
+        pane_of(v, 0)["collapsed"] == true
+    });
+    assert_eq!(collapsed["focus"], 1, "{collapsed}");
+    assert_eq!(cells(&collapsed, 1), whole, "{collapsed}");
+    assert_eq!(cells(&collapsed, 0), whole, "{collapsed}");
+    assert_eq!(collapsed["shell"], open["shell"], "{collapsed}");
     let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
-    assert_eq!(report["panes"][0]["drawer"], true, "{report}");
+    assert_eq!(report["panes"][0]["collapsed"], true, "{report}");
+    assert!(report["panes"][1].get("collapsed").is_none(), "{report}");
+    let (cols, rows) = (whole[2], whole[3]);
+    assert_eq!(
+        report["panes"][0]["rect"],
+        json!({"x": 0, "y": 0, "width": cols, "height": rows}),
+        "{report}"
+    );
+    assert_eq!(report["panes"][0]["visible_rows"], 20, "{report}");
+    assert_eq!(rig.act(&mut ws, json!({"act": "toggle_shell"}))["ok"], true);
+    let again = layout_when(&mut rig, &mut ws, "open", |v| {
+        pane_of(v, 0)["collapsed"] == false
+    });
+    assert_eq!(again["focus"], 0, "{again}");
+    assert_eq!(cells(&again, 0), shell, "{again}");
     Ok(())
 }
 
-/// A close doesn't open the drawer: Laura focuses the first other pane, and with none left the
-/// shell takes the focus, in the drawer over the canvas.
+/// #455: beside a collapsed shell the start canvas fills the workspace, and the shell keeps the
+/// focus. Only the user opens the shell: a say and the lock leave it collapsed, and a keystroke
+/// for the shell opens it.
 #[test]
-fn a_close_in_drawer_mode_focuses_another_pane() -> Result<()> {
+fn the_canvas_fills_the_workspace_beside_a_collapsed_shell() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    layout_when(&mut rig, &mut ws, "the canvas", |l| !l["canvas"].is_null());
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    let collapsed = layout_when(&mut rig, &mut ws, "collapsed", |v| {
+        pane_of(v, 0)["collapsed"] == true
+    });
+    assert_eq!(collapsed["focus"], 0, "{collapsed}");
+    assert!(!collapsed["canvas"].is_null(), "{collapsed}");
+    assert!(
+        pairs(&collapsed["hints"]["pane"]).contains("Ctrl+` open the shell"),
+        "{collapsed}"
+    );
+    rig.drive(&["say", "hi"]);
+    rig.act(&mut ws, json!({"act": "lock"}));
+    let locked = layout_when(&mut rig, &mut ws, "locked", |l| {
+        l["said"] == true && l["modes"].to_string().contains("locked")
+    });
+    assert_eq!(pane_of(&locked, 0)["collapsed"], true, "{locked}");
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed", |v| {
+        pane_of(v, 0)["collapsed"] == false
+    });
+    Ok(())
+}
+
+/// #455: while the shell is collapsed, a close focuses the first other pane, and the user's close
+/// of the last pane leaves the shell collapsed with the focus on it, until the user's next
+/// keystroke opens it.
+#[test]
+fn a_close_of_the_last_pane_keeps_the_shell_collapsed() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_a, a) = file("a.rs", &five_lines())?;
     let (_b, b) = file("b.rs", &five_lines())?;
     rig.drive(&["open", &a]);
     rig.drive(&["open", &b]);
-    layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
+    layout_when(&mut rig, &mut ws, "pane 2", |v| !pane_of(v, 2).is_null());
+    rig.act(&mut ws, json!({"act": "toggle_shell", "to": 2}));
     rig.act(&mut ws, json!({"act": "close", "pane": 2}));
     let one = layout_when(&mut rig, &mut ws, "one pane", |v| {
         v["panes"].as_array().is_some_and(|p| p.len() == 2)
@@ -223,26 +197,27 @@ fn a_close_in_drawer_mode_focuses_another_pane() -> Result<()> {
         v["panes"].as_array().is_some_and(|p| p.len() == 1)
     });
     assert_eq!(alone["focus"], 0, "{alone}");
-    assert_eq!(pane_of(&alone, 0)["drawer"], true, "{alone}");
-    let whole = [
-        0,
-        0,
-        alone["cols"].as_u64().unwrap_or(0),
-        alone["rows"].as_u64().unwrap_or(0),
-    ];
-    assert_eq!(cells(&alone, 0), whole, "{alone}");
+    assert_eq!(pane_of(&alone, 0)["collapsed"], true, "{alone}");
+    type_in(&mut ws, 0, b"x")?;
+    layout_when(&mut rig, &mut ws, "typed", |v| {
+        pane_of(v, 0)["collapsed"] == false
+    });
     Ok(())
 }
 
-/// In drawer mode, Laura tiles as if the shell weren't there: a second open dwindles across the
-/// whole area, and a split of the shell splits the first other pane.
+/// #455: with the shell collapsed, Laura tiles as if the shell weren't there: a second open
+/// dwindles across the whole area, and a split of the shell splits the first other pane. The
+/// agent's `focus 0`, `open` and `close` leave the shell collapsed, and the agent's `open`
+/// focuses the new pane, since the user doesn't see the shell.
 #[test]
-fn drawer_mode_tiles_without_the_shell() -> Result<()> {
+fn a_collapsed_shell_tiles_without_the_shell() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_a, a) = file("a.rs", &five_lines())?;
     let (_b, b) = file("b.rs", &five_lines())?;
     rig.drive(&["open", &a]);
+    layout_when(&mut rig, &mut ws, "pane 1", |v| !pane_of(v, 1).is_null());
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["open", &b]);
     let two = layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
     let (cols, rows) = (
@@ -255,10 +230,9 @@ fn drawer_mode_tiles_without_the_shell() -> Result<()> {
         [cols / 2, 0, cols - cols / 2, rows],
         "{two}"
     );
-    // The focus on the shell is the open drawer; `--split 0` names the shell too.
     rig.drive(&["focus", "0"]);
     rig.drive(&["open", &a, "--dir", "h"]);
-    let three = layout_when(&mut rig, &mut ws, "pane 3", |v| v["focus"] == 3);
+    let three = layout_when(&mut rig, &mut ws, "pane 3", |v| !pane_of(v, 3).is_null());
     assert_eq!(
         cells(&three, 1)[2] + cells(&three, 3)[2],
         cols / 2,
@@ -268,33 +242,92 @@ fn drawer_mode_tiles_without_the_shell() -> Result<()> {
     rig.drive(&["open", &b, "--split", "0", "--dir", "v"]);
     let four = layout_when(&mut rig, &mut ws, "pane 4", |v| v["focus"] == 4);
     assert_eq!(cells(&four, 1)[3] + cells(&four, 4)[3], rows, "{four}");
+    rig.drive(&["close", "4"]);
+    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
+    assert_eq!(report["panes"][0]["collapsed"], true, "{report}");
     Ok(())
 }
 
-/// `Shift+S` focuses the shell, which opens the drawer, so the user sees the agent answer.
+/// #455: in a narrow window, the agent's panes still open beside the shell, and `laura layout`
+/// reports the narrow panes as clipped.
 #[test]
-fn a_submit_opens_the_drawer() -> Result<()> {
+fn three_panes_in_a_narrow_window_open_beside_the_shell() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    send(&mut ws, json!({"view": {"cols": 60, "rows": 24}}));
+    layout_when(&mut rig, &mut ws, "resized", |v| v["cols"] == 60);
+    let (_a, a) = file("a.rs", &"a long line of code\n".repeat(40))?;
+    for id in ["1", "2", "3"] {
+        assert_eq!(rig.drive(&["open", &a]), id);
+    }
+    let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
+    let shell = &report["panes"][0]["rect"];
+    assert_eq!(shell["x"], 0, "{report}");
+    assert_eq!(shell["width"], 60 * 40 / 100, "{report}");
+    for id in 1..=3 {
+        let p = pane_of(&report, id);
+        assert!(
+            p["rect"]["x"].as_u64() >= shell["width"].as_u64(),
+            "{report}"
+        );
+        assert_eq!(p["clipped"], true, "{report}");
+    }
+    Ok(())
+}
+
+/// #455: a submit focuses the shell, where the agent answers, and leaves a collapsed shell
+/// collapsed until the user's next keystroke.
+#[test]
+fn a_submit_keeps_the_shell_collapsed() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
     rig.drive(&["ready"]);
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.act(
         &mut ws,
         json!({"act": "comment", "pane": 1, "line": 2, "text": "why"}),
     );
     let acted = rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}));
     assert_eq!(acted["ok"], true, "{acted}");
-    // `act` keeps the layouts from before the submit, when the shell had the focus too.
-    layout_when(&mut rig, &mut ws, "the shell in the drawer", |v| {
-        v["focus"] == 0 && pane_of(v, 0)["drawer"] == true
+    layout_when(&mut rig, &mut ws, "the collapsed shell", |v| {
+        v["focus"] == 0 && pane_of(v, 0)["collapsed"] == true
     });
+    Ok(())
+}
+
+/// #455: the agent's `open` leaves the focus in the open shell that has it, and focuses the new
+/// pane from a pane or while the shell is collapsed. The user's open from the shell focuses it.
+#[test]
+fn laura_open_leaves_the_focus_in_the_open_shell() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    let (_dir, path) = file("a.rs", &five_lines())?;
+    rig.drive(&["open", &path]);
+    let one = layout_when(&mut rig, &mut ws, "pane 1", |v| !pane_of(v, 1).is_null());
+    assert_eq!(one["focus"], 0, "{one}");
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    rig.drive(&["open", &path]);
+    layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    rig.act(&mut ws, json!({"act": "toggle_shell", "to": 2}));
+    rig.drive(&["focus", "0"]);
+    rig.drive(&["open", &path]);
+    layout_when(&mut rig, &mut ws, "pane 3", |v| v["focus"] == 3);
+    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
+    rig.act(
+        &mut ws,
+        json!({"act": "open_path", "pane": 0, "path": path}),
+    );
+    let user = layout_when(&mut rig, &mut ws, "the user's open", |v| v["focus"] != 0);
+    assert_eq!(pane_of(&user, 0)["collapsed"], false, "{user}");
     Ok(())
 }
 
 /// #112: a bare open fits a stacked pane to its file's rows plus the web app's three-row border.
 /// The browser draws markdown blocks taller than their rows, so a markdown file gets half. The
-/// shell is in the drawer, so the second pane splits the first side by side, and the third stacks.
+/// shell is at the left, so the second pane stacks under the first.
 #[test]
 fn a_stacked_split_fits_a_plain_file_but_not_markdown_in_the_web_app() -> Result<()> {
     for (name, body, want) in [
@@ -304,13 +337,11 @@ fn a_stacked_split_fits_a_plain_file_but_not_markdown_in_the_web_app() -> Result
     ] {
         let mut rig = Rig::new()?;
         let (_a, a) = file("a.txt", "x\n")?;
-        let (_b, b) = file("b.txt", "x\n")?;
         let (_c, path) = file(name, &body)?;
         rig.drive(&["open", &a]);
-        rig.drive(&["open", &b]);
         rig.drive(&["open", &path]);
         let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
-        assert_eq!(report["panes"][3]["rect"]["height"], want, "{report}");
+        assert_eq!(report["panes"][2]["rect"]["height"], want, "{report}");
     }
     Ok(())
 }
@@ -421,6 +452,7 @@ fn comment_mode_names_its_keystrokes() -> Result<()> {
     // A file pane's comment mode picks a line; a page's picks an element.
     let (_dir, path) = changed_file("a.txt", "one\n", "one\n")?;
     rig.drive(&["open", &path]);
+    rig.drive(&["focus", "1"]);
     let layout = rig
         .until(
             &mut ws,
@@ -588,9 +620,11 @@ fn a_dragged_split_keeps_its_size() -> Result<()> {
     let (_a, a) = file("a.rs", &five_lines())?;
     let (_b, b) = file("b.rs", &five_lines())?;
     let (_c, c) = file("c.rs", &five_lines())?;
+    // The panes fill the workspace beside the collapsed shell, so the one line is pane 1's and 2's.
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["open", &a]);
     rig.drive(&["open", &b, "--split", "1", "--dir", "h"]);
-    let before = layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
+    let before = layout_when(&mut rig, &mut ws, "pane 2", |v| !pane_of(v, 2).is_null());
     let cols = before["cols"].as_u64().unwrap_or(0);
     assert_eq!(
         before["splits"].as_array().map(Vec::len),
@@ -625,7 +659,7 @@ fn a_dragged_split_keeps_its_size() -> Result<()> {
 
     // The agent's next pane leaves the user's size alone.
     rig.drive(&["open", &c, "--split", "2", "--dir", "h"]);
-    let three = layout_when(&mut rig, &mut ws, "pane 3", |v| v["focus"] == 3);
+    let three = layout_when(&mut rig, &mut ws, "pane 3", |v| !pane_of(v, 3).is_null());
     assert_eq!(cells(&three, 1), cells(&pinned, 1), "{three}");
     let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
     for id in 1..=3 {
@@ -670,17 +704,16 @@ fn a_dragged_split_keeps_its_size() -> Result<()> {
     Ok(())
 }
 
-/// #211: the user sizes the docked shell, puts the shell back in the drawer and docks it again:
-/// Laura keeps the user's size for the shell's line.
+/// #211, #455: the user sizes the shell, collapses it and opens it again: Laura keeps the user's
+/// size for the shell's line.
 #[test]
-fn docking_again_keeps_the_shells_size() -> Result<()> {
+fn opening_the_shell_again_keeps_its_size() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let (_dir, path) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &path]);
-    let layout = layout_when(&mut rig, &mut ws, "pane 1", |v| v["focus"] == 1);
+    let layout = layout_when(&mut rig, &mut ws, "pane 1", |v| !pane_of(v, 1).is_null());
     let cols = layout["cols"].as_u64().unwrap_or(0);
-    assert_eq!(rig.act(&mut ws, json!({"act": "dock"}))["ok"], true);
     let acted = rig.act(
         &mut ws,
         json!({"act": "resize", "a": 0, "b": 1, "ratio": 25}),
@@ -690,55 +723,16 @@ fn docking_again_keeps_the_shells_size() -> Result<()> {
         v["splits"][0]["pinned"] == true
     });
     assert_eq!(cells(&sized, 0)[2], cols * 25 / 100, "{sized}");
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    layout_when(&mut rig, &mut ws, "drawer", |v| {
-        v["panes"][0]["drawer"] == true
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    layout_when(&mut rig, &mut ws, "collapsed", |v| {
+        pane_of(v, 0)["collapsed"] == true
     });
-    assert_eq!(rig.act(&mut ws, json!({"act": "dock"}))["ok"], true);
-    let again = layout_when(&mut rig, &mut ws, "docked again", |v| {
-        v["panes"][0]["drawer"] == false
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    let again = layout_when(&mut rig, &mut ws, "open again", |v| {
+        pane_of(v, 0)["collapsed"] == false
     });
     assert_eq!(cells(&again, 0), cells(&sized, 0), "{again}");
     assert_eq!(again["splits"][0]["pinned"], true, "{again}");
-    Ok(())
-}
-
-/// #211: the user's size for the shell's line no longer leaves room for the panes beside the shell:
-/// docking again gives the shell Laura's size.
-#[test]
-fn docking_again_drops_a_size_that_no_longer_fits() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    send(&mut ws, json!({"view": {"cols": 80, "rows": 24}}));
-    rig.until(
-        &mut ws,
-        "resized layout",
-        |f| matches!(f, Frame::Json(v) if v["t"] == "layout" && v["cols"] == 80),
-    );
-    let (_a, a) = file("a.rs", &five_lines())?;
-    let (_b, b) = file("b.rs", &five_lines())?;
-    rig.drive(&["open", &a]);
-    layout_when(&mut rig, &mut ws, "pane 1", |v| v["focus"] == 1);
-    assert_eq!(rig.act(&mut ws, json!({"act": "dock"}))["ok"], true);
-    // Pane 1 gets 4 of the 80 columns.
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "resize", "a": 0, "b": 1, "ratio": 95}),
-    );
-    assert_eq!(acted["ok"], true, "{acted}");
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    layout_when(&mut rig, &mut ws, "drawer", |v| {
-        v["panes"][0]["drawer"] == true
-    });
-    rig.drive(&["open", &b, "--split", "1", "--dir", "h"]);
-    layout_when(&mut rig, &mut ws, "pane 2", |v| v["focus"] == 2);
-    let acted = rig.act(&mut ws, json!({"act": "dock"}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    let docked = layout_when(&mut rig, &mut ws, "docked", |v| {
-        v["panes"][0]["drawer"] == false
-    });
-    assert_eq!(cells(&docked, 0)[2], 80 * 40 / 100, "{docked}");
-    assert_eq!(docked["splits"][0]["pinned"], false, "{docked}");
     Ok(())
 }
 
@@ -800,116 +794,30 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
     Ok(())
 }
 
-/// #289: over the start canvas, a say (#293) or `Ctrl+`` minimizes the drawer to the shell button
-/// while the shell keeps the focus. A keystroke for the shell, `Ctrl+``, or the agent's first pane opens it,
-/// and the start canvas comes back with the drawer open.
+/// #289, #455: from the shell, `toggle_shell` collapses the shell and gives the focus to the pane
+/// the user left, or the first pane when that one closed; on a collapsed shell, it opens the shell
+/// with the focus.
 #[test]
-fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    layout_when(&mut rig, &mut ws, "the canvas", |l| !l["canvas"].is_null());
-    rig.drive(&["say", "hi"]);
-    let min = layout_when(&mut rig, &mut ws, "minimized by the say", |l| {
-        l["said"] == true && l["drawer_open"] == false
-    });
-    assert_eq!(min["focus"], 0, "{min}");
-    assert!(
-        pairs(&min["hints"]["pane"]).contains("Ctrl+` show the drawer"),
-        "{min}"
-    );
-    assert!(
-        !pairs(&min["hints"]["pane"]).contains("drawer height"),
-        "{min}"
-    );
-
-    type_in(&mut ws, 0, b"\r")?;
-    let open = layout_when(&mut rig, &mut ws, "sent", |l| l["drawer_open"] == true);
-    assert_eq!(open["said"], false, "{open}");
-
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    layout_when(&mut rig, &mut ws, "minimized again", |l| {
-        l["drawer_open"] == false
-    });
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    layout_when(&mut rig, &mut ws, "opened", |l| l["drawer_open"] == true);
-
-    // Under the lock the shell keeps the keystrokes, so the drawer minimizes and a keystroke opens it.
-    rig.act(&mut ws, json!({"act": "lock"}));
-    layout_when(&mut rig, &mut ws, "locked", |l| {
-        l["modes"].to_string().contains("locked")
-    });
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    layout_when(&mut rig, &mut ws, "minimized under the lock", |l| {
-        l["drawer_open"] == false
-    });
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "typed under the lock", |l| {
-        l["drawer_open"] == true
-    });
-    rig.act(&mut ws, json!({"act": "lock"}));
-
-    // The agent's first pane replaces the start canvas: the drawer opens over the pane.
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    layout_when(&mut rig, &mut ws, "minimized before the pane", |l| {
-        l["drawer_open"] == false
-    });
-    let (_dir, a) = file("a.rs", &five_lines())?;
-    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "1");
-    let pane = layout_when(&mut rig, &mut ws, "the pane", |l| l["canvas"].is_null());
-    assert_eq!(pane["focus"], 0, "{pane}");
-    assert_eq!(pane["drawer_open"], true, "{pane}");
-
-    // The start canvas comes back with the drawer open, also after a say minimized it.
-    rig.drive(&["say", "done"]);
-    layout_when(&mut rig, &mut ws, "minimized beside the pane", |l| {
-        l["drawer_open"] == false
-    });
-    rig.drive(&["close", "1"]);
-    let back = layout_when(&mut rig, &mut ws, "the canvas again", |l| {
-        !l["canvas"].is_null()
-    });
-    assert_eq!(back["drawer_open"], true, "{back}");
-
-    // `close --all` too.
-    assert_eq!(rig.drive(&["open", &a, "--no-focus"]), "2");
-    layout_when(&mut rig, &mut ws, "the pane again", |l| {
-        l["canvas"].is_null()
-    });
-    rig.drive(&["say", "done again"]);
-    layout_when(&mut rig, &mut ws, "minimized before close --all", |l| {
-        l["drawer_open"] == false
-    });
-    rig.drive(&["close", "--all"]);
-    let all = layout_when(&mut rig, &mut ws, "the canvas after close --all", |l| {
-        !l["canvas"].is_null()
-    });
-    assert_eq!(all["drawer_open"], true, "{all}");
-    Ok(())
-}
-
-/// #289: beside a pane, `Ctrl+`` from the shell gives the focus to the pane the user left, or the
-/// first pane when that one closed; from the pane, back to the shell.
-#[test]
-fn toggle_drawer_moves_the_focus_beside_a_pane() -> Result<()> {
+fn toggle_shell_moves_the_focus_beside_a_pane() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
     let (_a, a) = file("a.rs", &five_lines())?;
     let (_b, b) = file("b.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    rig.drive(&["open", &b, "--no-focus"]);
-    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 2}));
-    assert_eq!(rig.tab.focus, 2);
-    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 2}));
-    assert_eq!(rig.tab.focus, 0);
-    rig.act(&mut ws, json!({"act": "toggle_drawer", "to": 99}));
+    rig.drive(&["open", &a]);
+    rig.drive(&["open", &b]);
+    rig.act(&mut ws, json!({"act": "toggle_shell", "to": 2}));
+    assert_eq!((rig.tab.focus, rig.tab.collapsed()), (2, true));
+    rig.act(&mut ws, json!({"act": "toggle_shell", "to": 2}));
+    assert_eq!((rig.tab.focus, rig.tab.collapsed()), (0, false));
+    rig.act(&mut ws, json!({"act": "toggle_shell", "to": 99}));
     assert_eq!(rig.tab.focus, 1, "the first pane");
     Ok(())
 }
 
-/// The lock over an editor pane leaves the editor pane the keystrokes: the drawer stays closed.
+/// The lock over an editor pane leaves the editor pane the keystrokes and the focus.
 #[test]
-fn the_lock_over_an_editor_pane_leaves_the_drawer_closed() -> Result<()> {
+fn the_lock_over_an_editor_pane_keeps_the_focus() -> Result<()> {
     let mut rig = Rig::new()?;
     rig.tab.editor = Ok(fake_nvim());
     let mut ws = rig.connect();
@@ -922,6 +830,5 @@ fn the_lock_over_an_editor_pane_leaves_the_drawer_closed() -> Result<()> {
         l["modes"].to_string().contains("locked")
     });
     assert_eq!(l["focus"], 1, "{l}");
-    assert_eq!(l["drawer_open"], false, "{l}");
     Ok(())
 }

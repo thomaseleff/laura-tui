@@ -12,7 +12,7 @@ Start your coding agent in Laura:
 laura -- claude
 ```
 
-Laura opens the workspace in your browser. Your agent runs in the shell, in the drawer at the bottom. Above the drawer, Laura shows **Welcome to Laura**, with the three steps of this tutorial:
+Laura opens the workspace in your browser. Your agent runs in the shell, at the left. Beside the shell, Laura shows **Welcome to Laura**, with the three steps of this tutorial:
 
 ```
 +- ~/projects/app ------------------------- [ Find a pane ] [ ? ] -+

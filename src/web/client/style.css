@@ -144,17 +144,15 @@ a.brand[href]:hover .logo { opacity: .75; }
 }
 #ws { position: absolute; inset: 0; outline: none; }
 
-/* The start canvas, while no pane but the shell is open. Not a pane: no id, no pane header. Above
-   the drawer as it was when the canvas showed (`holdCanvas`), which sits 8px above the bottom, or
-   right of the docked shell (`paintCanvas`): a drag of the drawer's grip doesn't move the canvas. A
-   size container, so a short canvas drops the steps' pictures. */
+/* The start canvas, while no pane but the shell is open. Not a pane: no id, no pane header. Right of
+   the open shell (`paintCanvas`), or the whole workspace beside a collapsed shell. A size container,
+   so a short canvas drops the steps' pictures. */
 #canvas {
-  position: absolute; inset: 0 0 calc(max(var(--canvas-drawer, var(--drawer, 54%)), var(--drawer-min, 0px)) + 8px);
+  position: absolute; inset: 0;
   display: flex; padding: 24px 40px; box-sizing: border-box; overflow: auto; container-type: size;
 }
 #canvas[hidden], #canvas:not([data-c=calm]) .calm, #canvas:not([data-c=start]) .welcome,
 #canvas:not([data-c=glance]) .glance { display: none; }
-#canvas.docked { bottom: 0; }
 /* `margin: auto`, not `align-items`, so a canvas taller than its box scrolls from its top. */
 #canvas > div { margin: auto; }
 .calm { text-align: center; max-width: 560px; }
@@ -184,10 +182,10 @@ a.brand[href]:hover .logo { opacity: .75; }
   font-family: var(--sans); background: #fff; border: 1px solid var(--line); border-radius: 6px;
   padding: 2px 6px; margin: 3px 0 2px 18px; color: var(--fg); white-space: normal;
 }
-#canvas.docked .steps { grid-template-columns: 1fr; gap: 10px; }
-#canvas.docked .mini { display: none; }
+#canvas.beside .steps { grid-template-columns: 1fr; gap: 10px; }
+#canvas.beside .mini { display: none; }
 @container (height < 380px) { .mini { display: none; } }
-/* The project at a glance: three cards side by side, as tall as the canvas (`holdCanvas`). The
+/* The project at a glance: three cards side by side, as tall as the canvas. The
    lists keep their width and the README card takes the rest. The README section, the file list and
    the sessions scroll inside their cards. */
 .glance { display: flex; gap: 14px; width: min(1400px, 100%); height: 100%; }
@@ -198,12 +196,12 @@ a.brand[href]:hover .logo { opacity: .75; }
 }
 .gcard:has(> .md) { flex: 1 1 400px; }
 .gcard .md, .gcard .files, .gcard .sess { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-/* Beside the docked shell, the cards stack and line up with the panes' cards (`.pane::before`): the
+/* Beside the open shell, the cards stack and line up with the panes' cards (`.pane::before`): the
    README card takes half the height, and the two lists share the rest. */
-#canvas.docked[data-c=glance] { padding: 5px; }
-#canvas.docked .glance { flex-direction: column; width: 100%; gap: 10px; }
-#canvas.docked .gcard { flex: 1 1 0; }
-#canvas.docked .gcard:has(> .md) { min-height: 50%; }
+#canvas.beside[data-c=glance] { padding: 5px; }
+#canvas.beside .glance { flex-direction: column; width: 100%; gap: 10px; }
+#canvas.beside .gcard { flex: 1 1 0; }
+#canvas.beside .gcard:has(> .md) { min-height: 50%; }
 /* The skeleton cards while Laura reads the folder (`skeleton`): gray bars that pulse slowly. */
 .gcard.skel:first-child { flex: 1 1 400px; }
 .skel i { display: block; height: 12px; margin: 8px 0; border-radius: 6px; background: var(--line2); }
@@ -212,11 +210,11 @@ a.brand[href]:hover .logo { opacity: .75; }
 .skel { animation: skel 1.6s ease-in-out infinite alternate; }
 @keyframes skel { to { opacity: .5; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
-/* On a narrow canvas above the drawer, the cards stack with their own height and the canvas scrolls. */
+/* On a narrow canvas beside a collapsed shell, the cards stack with their own height and the canvas scrolls. */
 @container (width < 860px) {
-  #canvas:not(.docked) .glance { flex-direction: column; height: auto; }
-  #canvas:not(.docked) .gcard { flex: none; }
-  #canvas:not(.docked) .glance :is(.md, .files, .sess) { max-height: 360px; }
+  #canvas:not(.beside) .glance { flex-direction: column; height: auto; }
+  #canvas:not(.beside) .gcard { flex: none; }
+  #canvas:not(.beside) .glance :is(.md, .files, .sess) { max-height: 360px; }
 }
 .gcard h3 {
   margin: 0 0 8px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
@@ -411,34 +409,11 @@ kbd {
 /* The shell's white body fills the card below the header, with room around the text. term.js fits
    xterm.js to this box, less the padding (`fitShell`). */
 .pane.shell .term { left: 6px; right: 6px; padding: 16px 20px; background: var(--pane); }
-/* The drawer: the shell above the bottom line, over the panes, while the shell has focus. The
-   same pane 0 card and xterm.js as the shell as a pane, placed here, not by its cells. Centred with
-   `left`, not `transform`, which blurs xterm's WebGL canvas. Closed, the drawer keeps its box, so
-   the shell keeps its size and the agent doesn't redraw. */
-.pane.shell.drawer {
-  z-index: 5; top: auto; bottom: 8px; height: var(--drawer, 54%); min-height: var(--drawer-min, 0px);
-  width: min(980px, calc(100% - 80px)); left: max(40px, calc((100% - 980px) / 2));
-}
-.pane.shell.drawer::before {
-  border-radius: 14px; border-color: var(--acc-line);
-  box-shadow: 0 2px 4px rgb(16 24 40 / .06), 0 18px 48px rgb(16 24 40 / .18);
-}
-.pane.shell.drawer .term { border-radius: 0 0 13px 13px; }
-.pane.shell.drawer:not(.open) { visibility: hidden; pointer-events: none; }
-/* Minimized, the drawer keeps the shell's DOM focus, so the first keystroke reaches the shell and
-   opens the drawer: `visibility: hidden` would blur xterm.js. */
-.pane.shell.drawer.focused:not(.open) { visibility: visible; opacity: 0; }
-/* The drawer's grip, centred on the card's top border (inset 5px). The bar is `::before`, as
-   `[data-tip]` takes `::after`. */
-.pane .grip {
-  position: absolute; top: -3px; left: 50%; transform: translateX(-50%); z-index: 6;
-  width: 72px; height: 16px; cursor: row-resize; display: grid; place-items: center; touch-action: none;
-}
-.pane .grip::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: #d5d7de; }
-.pane .grip:hover::before, .pane .grip.on::before { background: var(--acc); }
-.pane .grip:focus-visible { outline: none; }
-.pane .grip:focus-visible::before { background: var(--acc); box-shadow: 0 0 0 3px var(--acc-soft); }
-.pane:not(.drawer) .grip { display: none; }
+/* A collapsed shell: the other panes fill the workspace, over the shell's box. It keeps the shell's
+   DOM focus while the shell has the focus, so the first keystroke reaches the shell and opens it:
+   `visibility: hidden` would blur xterm.js. */
+.pane.shell.collapsed { visibility: hidden; pointer-events: none; }
+.pane.shell.collapsed.focused { visibility: visible; opacity: 0; }
 /* An editor pane in its file view keeps its xterm fed, hidden but measurable. */
 .pane.file .term { visibility: hidden; }
 .pane:not(.file, .browser) .rows { display: none; }
@@ -745,7 +720,7 @@ kbd {
 .err { margin-bottom: 10px; padding: 6px 10px; border-radius: 7px; background: var(--bad-soft); color: var(--bad); font-size: 12.5px; }
 
 /* The bottom line, right below the grid: the hint line on the left, the status bar on the right,
-   and the shell button in the middle while the drawer is in use. */
+   and the shell button in the middle. */
 /* Above the panes, so a hovered pane (`.pane:hover`) never covers the say's card. */
 #status {
   position: absolute; z-index: 5; top: calc(44px + var(--ch) * var(--rows)); left: 0; right: 0; height: 34px; box-sizing: border-box;
@@ -754,13 +729,13 @@ kbd {
 /* One row of the bottom line's height, so a long say's card grows upward out of it. */
 #status:has(#sbtn:not([hidden])) { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: 100%; }
 #status:has(#sbtn:not([hidden])) #sbar { justify-self: end; max-width: 100%; }
-/* The shell button: the drawer's handle. The dot pulses while the agent works, or, with no hooks, while the shell prints. */
+/* The shell button: the shell's handle. The dot pulses while the agent works, or, with no hooks, while the shell prints. */
 .sbtn {
   display: inline-flex; align-items: center; gap: 8px; min-height: 30px; box-sizing: border-box; padding: 2px 10px 2px 16px; cursor: pointer;
   font: 12.5px var(--sans); color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
 }
 .sbtn[hidden], .sbtn kbd[hidden] { display: none; }
-/* With no `Ctrl+`` key to end it (the start canvas), the name gets the dot's room on the right. */
+/* Without its `Ctrl+`` key (`paintShellButton`), the name gets the dot's room on the right. */
 .sbtn:not(:has(kbd:not([hidden]))) { padding-right: 16px; }
 .sbtn b { font-weight: 600; }
 .sbtn .dot { background: var(--faint); }
@@ -778,7 +753,7 @@ kbd {
 @keyframes wkwave { 0%, 36%, 100% { color: var(--mute); } 18% { color: var(--fg); } }
 /* The tool at work, in the wave's place: one line, cut with "…". */
 .sbtn .tl { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
-/* With the drawer closed, the agent's latest say. A short one stays on the bottom line. */
+/* While the user doesn't see the shell, the agent's latest say. A short one stays on the bottom line. */
 .sbtn .said { max-width: min(46vw, 620px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
 .sbtn .said > * { margin: 0; font: inherit; }
 /* Folded, every block joins the one line, a space apart: a list's items, a table's cells, a code
@@ -1151,7 +1126,7 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
   .sv-msg { padding-left: 10px; }
 }
 /* The line between two panes (`paintSplits`): a 10px strip over the 10px gap between the cards,
-   under the drawer. The bar is `::before`, as `[data-tip]` takes `::after`; the tooltip shows
+   The bar is `::before`, as `[data-tip]` takes `::after`; the tooltip shows
    beside the bar, and stays during a drag. */
 #ws > .split { position: absolute; z-index: 4; display: grid; place-items: center; touch-action: none; }
 #ws > .split.h { width: 10px; margin-left: -5px; cursor: col-resize; }

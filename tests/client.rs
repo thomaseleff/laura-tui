@@ -31,6 +31,17 @@ mod each_pane;
 #[path = "client/markdown_blocks.rs"]
 mod markdown_blocks;
 
+/// The user collapsed the shell (#455).
+const COLLAPSED: &str = "layout.panes.find(p => p.id === 0).collapsed";
+
+/// The user collapses the shell before the page opens, so the panes fill the workspace and the first
+/// line is between panes 1 and 2. The focus goes to pane `to`.
+fn collapse(r: &mut Rig, to: u64) {
+    r.tab
+        .act(UserAction::ToggleShell { to: Some(to) })
+        .expect("the web app's shell collapses");
+}
+
 /// A file of five lines, `line 1` to `line 5`, open in pane 1.
 fn open_five(r: &mut Rig) -> Result<tempfile::TempDir> {
     let dir = tempfile::tempdir()?;
@@ -270,7 +281,7 @@ fn point_at_line(r: &mut Rig, c: &Client, line: usize) -> (f64, f64) {
 }
 
 #[test]
-fn f12_from_a_file_pane_opens_the_drawer() -> Result<()> {
+fn f12_from_a_file_pane_gives_the_shell_the_keystrokes() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -283,10 +294,9 @@ fn f12_from_a_file_pane_opens_the_drawer() -> Result<()> {
     c.press(ENTER);
     c.until(
         &mut r,
-        "the drawer, with the shell's focus and the echo",
+        "the shell's focus and the echo",
         &format!(
-            "document.getElementById('p0').classList.contains('open') \
-             && document.activeElement?.closest('#p0 .xterm') != null \
+            "document.activeElement?.closest('#p0 .xterm') != null \
              && {SHELL_LINES}.some(l => l.trim() === 'early')"
         ),
     );
@@ -351,11 +361,7 @@ fn a_second_f12_focuses_the_file_pane_again() -> Result<()> {
         Ok(json!(true)),
         "the shell has the keystrokes before Laura's reply"
     );
-    c.until(
-        &mut r,
-        "the file pane's focus, with the drawer closed",
-        "layout.focus === 1 && !document.getElementById('p0').classList.contains('open')",
-    );
+    c.until(&mut r, "the file pane's focus", "layout.focus === 1");
     assert_eq!(r.tab.focus, 1, "Laura's focus");
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -396,14 +402,67 @@ fn the_unlock_keeps_the_shell_after_a_focus_move() -> Result<()> {
     Ok(())
 }
 
+/// #455: `Ctrl+`` collapses the shell, and the focus stays on the file pane; the next `Ctrl+``
+/// opens the shell with the focus on it.
 #[test]
-fn ctrl_backquote_focuses_the_shell() -> Result<()> {
+fn ctrl_backquote_collapses_and_opens_the_shell() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    let _dir = into_the_shell(&mut r, &c, |_| c.press(CTRL_BACKQUOTE))?;
+    let _dir = into_the_shell(&mut r, &c, |r| {
+        c.press(CTRL_BACKQUOTE);
+        c.until(
+            r,
+            "the collapsed shell",
+            &format!(
+                "{COLLAPSED} && layout.focus === 1 && !acts.length \
+                 && !document.getElementById('p0').checkVisibility({{visibilityProperty: true}})"
+            ),
+        );
+        c.press(CTRL_BACKQUOTE);
+    })?;
+    c.until(
+        &mut r,
+        "the open shell",
+        &format!(
+            "!{COLLAPSED} && document.getElementById('p0').checkVisibility({{visibilityProperty: true}})"
+        ),
+    );
+    Ok(())
+}
+
+/// #455: the collapse button in the shell's pane header collapses the shell, and the shell button,
+/// `Esc` in a pane and `Ctrl+P 0` open it, each with the focus on the shell.
+#[test]
+fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let collapse = |r: &mut Rig, what: &str| {
+        c.eval("document.querySelector('#p0 [data-act=collapse]').click()")
+            .unwrap();
+        c.until(
+            r,
+            what,
+            &format!("{COLLAPSED} && layout.focus === 1 && !acts.length"),
+        );
+    };
+    let open = &format!("!{COLLAPSED} && layout.focus === 0 && !acts.length");
+    collapse(&mut r, "collapsed by the button");
+    c.eval("document.getElementById('sbtn').click()").unwrap();
+    c.until(&mut r, "opened by the shell button", open);
+    collapse(&mut r, "collapsed again");
+    c.press(ESCAPE);
+    c.until(&mut r, "opened by Esc", open);
+    collapse(&mut r, "collapsed once more");
+    c.focus(&mut r, 0);
+    c.until(&mut r, "opened by Ctrl+P 0", open);
+    assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
@@ -536,6 +595,8 @@ fn a_click_in_an_html_page_folds_the_shell_buttons_say() -> Result<()> {
     let page = dir.path().join("page.html");
     std::fs::write(&page, "<p>hi</p>\n")?;
     assert_eq!(r.drive(&["open", &page.to_string_lossy()]), "1");
+    // The say shows while the user doesn't see the shell.
+    r.drive(&["focus", "1"]);
     // The page's script posts its marks once the page loads and Laura's state comes.
     c.until(
         &mut r,
@@ -637,6 +698,8 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     )?;
     std::fs::write(&a, format!("# A\n\n{words}\n\n{words}\n"))?;
     assert_eq!(r.drive(&["open", &a.to_string_lossy()]), "1");
+    // The pane takes the whole width, past the text column's cap.
+    collapse(&mut r, 1);
     r.drive(&["ready"]);
     r.drive(&["comment", "3", "a thread", "--pane", "1"]);
     r.drive(&["highlight", "5", "--pane", "1"]);
@@ -704,10 +767,9 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
     Ok(())
 }
 
-/// A click on the shell button while it shows a say opens the drawer on the shell, where the user
-/// answers.
+/// A click on the shell button while it shows a say goes to the shell, where the user answers.
 #[test]
-fn a_click_on_the_shell_buttons_say_opens_the_drawer_on_the_shell() -> Result<()> {
+fn a_click_on_the_shell_buttons_say_goes_to_the_shell() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -724,9 +786,8 @@ fn a_click_on_the_shell_buttons_say_opens_the_drawer_on_the_shell() -> Result<()
     c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
     c.until(
         &mut r,
-        "the drawer on the shell",
-        "layout.focus === 0 && !acts.length \
-         && document.getElementById('p0').classList.contains('open')",
+        "the shell",
+        &format!("layout.focus === 0 && !acts.length && !{COLLAPSED}"),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -740,6 +801,10 @@ fn a_view_that_opens_after_a_say_shows_it() -> Result<()> {
         return Ok(());
     };
     let mut r = bare()?;
+    // The say shows while the user doesn't see the shell.
+    r.tab
+        .act(UserAction::ToggleShell { to: None })
+        .expect("the web app's shell collapses");
     r.drive(&["say", "said before the view"]);
     let c = Client::open(&mut r, &path);
     c.until(
@@ -991,7 +1056,6 @@ fn c_then_shift_s_submits_an_inline_review() -> Result<()> {
     );
     c.type_text("Looks good");
     c.press(ENTER);
-    // The drawer's few rows scroll the block's first line off Laura's screen, not off xterm's.
     c.until(
         &mut r,
         "the inline review in the shell",
@@ -1229,6 +1293,9 @@ fn submit_review_names_shift_s() -> Result<()> {
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
+    // The header's width is the whole page's, beside the collapsed shell.
+    c.press(CTRL_BACKQUOTE);
+    c.until(&mut r, "the collapsed shell", COLLAPSED);
     r.drive(&["comment", "1", "A question", "--pane", "1"]);
     c.until(
         &mut r,
@@ -1270,19 +1337,23 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     let b = dir.path().join("b.txt");
     std::fs::write(&b, "b\n")?;
     assert_eq!(r.drive(&["open", &b.to_string_lossy()]), "2");
+    collapse(&mut r, 2);
     let c = Client::open(&mut r, &path);
     // A layout from before the page's size (`--cols`) moves the name from under the click.
-    let at = c.until(
-        &mut r,
-        "pane 1's name, at the page's size",
-        &format!(
-            "layout.focus === 2 && !acts.length && {AT_COLS} && (() => {{ \
-               const n = document.querySelector('#p1 .head .name'), b = n?.getBoundingClientRect(); \
-               return b?.width && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
-                 && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
-        ),
-    );
-    let (x, y) = (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
+    let name_at = |r: &mut Rig, focus: u64| {
+        let at = c.until(
+            r,
+            "pane 1's name, at the page's size",
+            &format!(
+                "layout.focus === {focus} && !acts.length && {AT_COLS} && (() => {{ \
+                   const n = document.querySelector('#p1 .head .name'), b = n?.getBoundingClientRect(); \
+                   return b?.width && n.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)) \
+                     && [b.x + b.width / 2, b.y + b.height / 2]; }})()"
+            ),
+        );
+        (at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0))
+    };
+    let (x, y) = name_at(&mut r, 2);
     assert_eq!(
         c.eval(
             "[document.querySelector('#p0 .head .name').dataset.act ?? null, \
@@ -1381,16 +1452,13 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         "{:?}",
         c.eval("window.writes")
     );
-    // With the shell in the drawer, a click on the name copies the path, and the shell keeps the
+    // With the focus in the shell, a click on the name copies the path, and the shell keeps the
     // focus, so the user can paste the path into the chat.
     c.eval("getSelection().removeAllRanges(); window.writes = []; window.settled = false")
         .map_err(anyhow::Error::msg)?;
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the shell in the open drawer",
-        "layout.focus === 0 && layout.drawer_open && !acts.length",
-    );
+    // The focus on the shell opens it, which moves pane 1's name.
+    c.focus(&mut r, 0);
+    let (x, y) = name_at(&mut r, 0);
     c.click(x, y);
     c.eval("setTimeout(() => (window.settled = true))")
         .map_err(anyhow::Error::msg)?;
@@ -1401,10 +1469,10 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
     );
     assert_eq!(
         c.eval(
-            "[layout.focus, layout.drawer_open, !!document.activeElement.closest('#p0 .term'), \
+            "[layout.focus, !!document.activeElement.closest('#p0 .term'), \
               JSON.stringify(window.writes) === JSON.stringify([layout.panes.find(p => p.id === 1).path])]"
         ),
-        Ok(json!([0, true, true, true]))
+        Ok(json!([0, true, true]))
     );
     // A click on the name during a comment copies the path, and the comment box keeps the focus,
     // its text and its caret.
@@ -1438,6 +1506,14 @@ fn a_click_on_a_panes_name_copies_its_path() -> Result<()> {
         c.eval("window.writes")
     );
     // In a narrow header, the copy's tooltip changes no width: the fit, the id and the name stay.
+    // The user's line gives the shell 55% of the window, so pane 1's header is narrow.
+    r.tab
+        .act(UserAction::Resize {
+            a: 0,
+            b: 1,
+            ratio: 55,
+        })
+        .expect("the line between the shell and pane 1");
     c.resize(420, 800);
     let at = c.until(
         &mut r,
@@ -1940,21 +2016,11 @@ fn the_hint_line_keeps_the_modes_keystrokes_under_the_help() -> Result<()> {
     Ok(())
 }
 
-/// In a window `h` px high, once the shell's rows match `rows` (`>= 18`): the shell's rows, the
-/// drawer's height and the workspace's height.
-fn drawer_at(h: u32, rows: &str) -> String {
-    format!(
-        "innerHeight === {h} && terms.get(0).rows {rows} && [terms.get(0).rows, \
-         document.getElementById('p0').offsetHeight, document.getElementById('ws').clientHeight]"
-    )
-}
-
-/// #213: with no saved height, the shell starts in the drawer over the start canvas. The drawer
-/// shows 18 rows of the shell, which hold an agent CLI's start screen, within 54% of the workspace.
-/// In a laptop-high window (780 px), 54% holds fewer rows. `Ctrl+`` minimizes the drawer and opens
-/// it again (#289), and the help shows *Get started*'s steps.
+/// #213, #455: the shell starts at the left of the start canvas. `Ctrl+`` collapses the shell, and
+/// the canvas fills the workspace; the shell keeps the focus and takes the first keystroke, which
+/// opens it. The help shows *Get started*'s steps.
 #[test]
-fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
+fn the_shell_starts_at_the_left_of_the_canvas() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -1963,28 +2029,30 @@ fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
     // The shared home can hold another test's inline review, so either canvas can show.
     c.until(
         &mut r,
-        "the canvas's text",
+        "the canvas's text beside the shell",
         "!document.getElementById('canvas').hidden && document.getElementById('canvas').innerText\
-         .includes({start: 'Welcome to Laura', glance: 'Open as a pane', calm: 'Ask your agent'}[layout.canvas])",
-    );
-    let share = |at: &Value| at[1].as_f64().unwrap_or(0.0) / at[2].as_f64().unwrap_or(1.0);
-    c.resize(1280, 1100);
-    let tall = c.until(&mut r, "18 rows", &drawer_at(1100, ">= 18"));
-    assert!(share(&tall) < 0.54, "{tall}");
-    c.resize(1280, 780);
-    let laptop = c.until(&mut r, "the 54% cap", &drawer_at(780, "< 18"));
-    assert!((share(&laptop) - 0.54).abs() < 0.01, "{laptop}");
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the minimized drawer",
-        "layout.focus === 0 && !acts.length && !document.getElementById('p0').classList.contains('open')",
+         .includes({start: 'Welcome to Laura', glance: 'Open as a pane', calm: 'Ask your agent'}[layout.canvas]) \
+         && document.getElementById('p0').getBoundingClientRect().right \
+            <= document.getElementById('canvas').getBoundingClientRect().left + 1",
     );
     c.press(CTRL_BACKQUOTE);
     c.until(
         &mut r,
-        "the open drawer",
-        "layout.focus === 0 && !acts.length && document.getElementById('p0').classList.contains('open')",
+        "the canvas over the whole workspace",
+        &format!(
+            "{COLLAPSED} && layout.focus === 0 && !acts.length \
+             && document.getElementById('canvas').getBoundingClientRect().left \
+                <= document.getElementById('ws').getBoundingClientRect().left + 1 \
+             && !document.getElementById('p0').checkVisibility({{opacityProperty: true}}) \
+             && !!document.activeElement.closest('#p0 .term')"
+        ),
+    );
+    c.type_text("echo first");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open shell and the echo",
+        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'first')"),
     );
     c.press(CTRL_H);
     c.until(
@@ -1996,91 +2064,94 @@ fn the_shell_starts_in_the_drawer_over_the_canvas() -> Result<()> {
     Ok(())
 }
 
-/// #293: beside a pane, a say minimizes the drawer while the shell has the focus, so the shell
-/// button shows the say. The shell keeps the keystrokes: the first letter opens the drawer. `Esc`
-/// never reaches the shell: the first folds the say's card, the next opens the drawer.
+/// Beside a pane, with the focus on the collapsed shell, the shell button shows the say, and the
+/// shell keeps the keystrokes: the first keystroke opens the shell. `Esc` never reaches the shell: the
+/// first folds the say's card, the next opens the shell.
 #[test]
-fn a_say_minimizes_the_drawer_beside_a_pane() -> Result<()> {
+fn a_collapsed_shell_shows_the_say_beside_a_pane() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
     let _dir = file_focused(&mut r, &c)?;
-    c.press(F12);
-    c.until(
-        &mut r,
-        "the open drawer",
-        "layout.focus === 0 && layout.drawer_open && !acts.length \
-         && document.getElementById('p0').classList.contains('open')",
-    );
+    // The agent's `laura focus 0` keeps the shell collapsed.
+    let hidden_shell = |r: &mut Rig| {
+        c.press(CTRL_BACKQUOTE);
+        c.until(
+            r,
+            "the collapsed shell",
+            &format!("{COLLAPSED} && layout.focus === 1 && !acts.length"),
+        );
+        r.drive(&["focus", "0"]);
+        c.until(
+            r,
+            "the focus on the collapsed shell",
+            &format!("{COLLAPSED} && layout.focus === 0 && !acts.length"),
+        );
+    };
+    hidden_shell(&mut r);
     r.drive(&["say", "beside-say"]);
     c.until(
         &mut r,
         "the say on the shell button",
-        "!layout.drawer_open && !acts.length \
-         && !document.getElementById('p0').classList.contains('open') \
-         && document.querySelector('#sbtn .said').checkVisibility() \
-         && document.querySelector('#sbtn .said').textContent.includes('beside-say') \
-         && !!document.activeElement.closest('#p0 .term')",
+        &format!(
+            "{COLLAPSED} && !acts.length \
+             && document.querySelector('#sbtn .said').checkVisibility() \
+             && document.querySelector('#sbtn .said').textContent.includes('beside-say') \
+             && !!document.activeElement.closest('#p0 .term')"
+        ),
+    );
+    // A real keystroke first: xterm.js drops an inserted text while it waits for the keyup of the
+    // pane selector's `Ctrl+P`, which went to the selector.
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open shell",
+        &format!("!{COLLAPSED} && !acts.length"),
     );
     c.type_text("echo said-key");
     c.press(ENTER);
     c.until(
         &mut r,
-        "the open drawer and the echo",
-        &format!(
-            "layout.drawer_open && document.getElementById('p0').classList.contains('open') \
-             && {SHELL_LINES}.some(l => l.trim() === 'said-key')"
-        ),
+        "the open shell and the echo",
+        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'said-key')"),
     );
-    // Off the lock, which gives the shell every keystroke, `Esc` too.
-    c.press(F12);
-    c.until(
-        &mut r,
-        "the pane after the lock",
-        "layout.focus === 1 && !acts.length",
-    );
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the shell in the open drawer",
-        "layout.focus === 0 && layout.drawer_open && !acts.length",
-    );
+    hidden_shell(&mut r);
     r.drive(&["say", &"A long second say about the change. ".repeat(4)]);
     c.until(
         &mut r,
         "the say's card on the shell button",
-        "!layout.drawer_open && !acts.length \
-         && !document.getElementById('p0').classList.contains('open') \
-         && document.getElementById('sbtn').classList.contains('long') \
-         && document.querySelector('#sbtn .said').textContent.includes('second say') \
-         && !!document.activeElement.closest('#p0 .term')",
+        &format!(
+            "{COLLAPSED} && !acts.length \
+             && document.getElementById('sbtn').classList.contains('long') \
+             && document.querySelector('#sbtn .said').textContent.includes('second say') \
+             && !!document.activeElement.closest('#p0 .term')"
+        ),
     );
-    // A byte to the shell opens the drawer: while the drawer stays minimized, no `Esc` reached the
-    // shell.
     c.press(ESCAPE);
     c.until(
         &mut r,
         "the folded say on Esc",
-        "!document.getElementById('sbtn').classList.contains('long') \
-         && !layout.drawer_open && layout.said && !acts.length",
+        &format!(
+            "!document.getElementById('sbtn').classList.contains('long') \
+             && {COLLAPSED} && layout.said && !acts.length"
+        ),
     );
     c.press(ESCAPE);
     c.until(
         &mut r,
-        "the open drawer on Esc",
-        "layout.drawer_open && layout.said && !acts.length \
-         && document.getElementById('p0').classList.contains('open')",
+        "the open shell on Esc",
+        &format!("!{COLLAPSED} && layout.said && !acts.length"),
     );
     assert_eq!(c.errors(), json!([]), "{}", c.events());
     Ok(())
 }
 
-/// #289, #293: over the canvas, a say minimizes the drawer to the shell button, which shows the say.
-/// The shell keeps the keystrokes: the first letter opens the drawer and reaches the shell.
+/// #289: over the canvas, the collapsed shell's button shows the say. The shell keeps the
+/// keystrokes: the first letter opens the shell and reaches it.
 #[test]
-fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
+fn a_collapsed_shell_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
@@ -2091,45 +2162,43 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
         "the canvas",
         "!document.getElementById('canvas').hidden",
     );
-    r.drive(&["say", "minimized-say"]);
+    c.press(CTRL_BACKQUOTE);
+    r.drive(&["say", "collapsed-say"]);
     c.until(
         &mut r,
         "the say on the shell button",
-        concat!(
-            "!layout.drawer_open && !acts.length",
-            " && !document.getElementById('p0').checkVisibility({opacityProperty: true})",
-            " && document.querySelector('#sbtn .said').textContent.includes('minimized-say')",
-            " && document.getElementById('sbtn').dataset.tip.startsWith('Show the drawer')",
-            " && !!document.activeElement.closest('#p0 .term')"
+        &format!(
+            "{COLLAPSED} && !acts.length \
+             && !document.getElementById('p0').checkVisibility({{opacityProperty: true}}) \
+             && document.querySelector('#sbtn .said').textContent.includes('collapsed-say') \
+             && document.getElementById('sbtn').dataset.tip.startsWith('Go to the shell') \
+             && !!document.activeElement.closest('#p0 .term')"
         ),
     );
-    c.type_text("echo minimized");
+    c.type_text("echo collapsed");
     c.press(ENTER);
     c.until(
         &mut r,
-        "the open drawer and the echo",
-        &format!(
-            "layout.drawer_open && document.getElementById('p0').classList.contains('open') \
-             && {SHELL_LINES}.some(l => l.trim() === 'minimized')"
-        ),
+        "the open shell and the echo",
+        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'collapsed')"),
     );
-    // Enter on the keyboard-focused shell button minimizes and opens the drawer, and the shell
+    // Enter on the keyboard-focused shell button collapses and opens the shell, and the shell
     // keeps the keystrokes.
     c.eval("document.getElementById('sbtn').focus()")
         .map_err(anyhow::Error::msg)?;
     c.press(ENTER);
     c.until(
         &mut r,
-        "the minimized drawer from the button",
-        "!layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+        "the collapsed shell from the button",
+        &format!("{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term')"),
     );
     c.eval("document.getElementById('sbtn').focus()")
         .map_err(anyhow::Error::msg)?;
     c.press(ENTER);
     c.until(
         &mut r,
-        "the open drawer from the button",
-        "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term')",
+        "the open shell from the button",
+        &format!("!{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term')"),
     );
     c.type_text("echo button");
     c.press(ENTER);
@@ -2143,8 +2212,8 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
 }
 
 /// #297: the open say's card has a Reply field. The field keeps the pane's keystrokes, `Enter`
-/// writes the reply into the shell under a block that names the say (#328) and opens the drawer on
-/// it, and a folded say hides the field.
+/// writes the reply into the shell under a block that names the say (#328) and goes to the shell,
+/// and a folded say hides the field.
 #[test]
 fn the_reply_field_answers_a_say() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2175,9 +2244,9 @@ fn the_reply_field_answers_a_say() -> Result<()> {
     c.press(ENTER);
     c.until(
         &mut r,
-        "the reply in the shell and the open drawer",
+        "the reply in the shell, with the shell's focus",
         &format!(
-            "layout.drawer_open && layout.focus === 0 && !acts.length \
+            "!{COLLAPSED} && layout.focus === 0 && !acts.length \
              && document.getElementById('reply').value === '' \
              && {SHELL_LINES}.some(l => l.includes('x yes')) \
              && {SHELL_LINES}.some(l => l.includes('[laura reply · re: \"Run the tests?\"]'))"
@@ -2185,12 +2254,14 @@ fn the_reply_field_answers_a_say() -> Result<()> {
     );
     assert!(r.tab.panels.contains_key(&1), "the pane stays open");
     // A second `Enter` before Laura's answer sends nothing: the rig answers no act until `until`.
-    // The shell shows the pasted line once for each reply.
+    // The shell shows the pasted line once for each reply. The user sees the say while the shell
+    // is collapsed.
+    c.press(CTRL_BACKQUOTE);
     r.drive(&["say", "Once?"]);
     let field = xy(c.until(
         &mut r,
-        "the Reply field over the minimized drawer",
-        "!layout.drawer_open && layout.said && !acts.length \
+        "the Reply field beside the collapsed shell",
+        "layout.said && !acts.length \
          && document.getElementById('reply').checkVisibility() \
          && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
     ));
@@ -2209,7 +2280,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         &mut r,
         "the reply in the shell, with the shell's focus",
         &format!(
-            "layout.drawer_open && !acts.length && !!document.activeElement.closest('#p0 .term') \
+            "!{COLLAPSED} && !acts.length && !!document.activeElement.closest('#p0 .term') \
              && {SHELL_LINES}.some(l => l.includes('echo once-reply'))"
         ),
     );
@@ -2224,11 +2295,12 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         ),
     );
     assert_eq!(lines, json!(1), "Laura writes the reply once");
+    c.press(CTRL_BACKQUOTE);
     r.drive(&["say", "Again?"]);
     c.until(
         &mut r,
-        "the say's card over the minimized drawer",
-        "!layout.drawer_open && layout.said && !acts.length \
+        "the say's card beside the collapsed shell",
+        "layout.said && !acts.length \
          && document.getElementById('reply').checkVisibility()",
     );
     c.press(ESCAPE);
@@ -2244,7 +2316,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
 }
 
 /// #297: `Esc` in the Reply field folds the say and gives the keystrokes back to the focused
-/// pane, here the shell under the minimized drawer.
+/// pane, here the collapsed shell.
 #[test]
 fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -2257,12 +2329,13 @@ fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
         "the canvas",
         "!document.getElementById('canvas').hidden",
     );
+    c.press(CTRL_BACKQUOTE);
     r.drive(&["say", "Reply or not?"]);
     let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
     let field = xy(c.until(
         &mut r,
-        "the Reply field over the minimized drawer",
-        "!layout.drawer_open && layout.said && !acts.length \
+        "the Reply field over the collapsed shell",
+        "layout.said && !acts.length \
          && document.getElementById('reply').checkVisibility() \
          && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
     ));
@@ -2284,9 +2357,9 @@ fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
     c.press(ENTER);
     c.until(
         &mut r,
-        "the open drawer and the echo",
+        "the open shell and the echo",
         &format!(
-            "layout.drawer_open && {SHELL_LINES}.some(l => l.trim() === 'back') \
+            "!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'back') \
              && !{SHELL_LINES}.some(l => l.includes('never mind'))"
         ),
     );
@@ -2294,23 +2367,16 @@ fn esc_in_the_reply_field_gives_the_keystrokes_back() -> Result<()> {
     Ok(())
 }
 
-/// #325: while the shell is a pane, the shell button stays on the bottom line and shows a say, and
-/// a click on it goes to the shell, then back to the panes. While the shell has the focus, the say
-/// and its Reply field hide, as in the open drawer.
+/// #325, #455: the shell button shows a say while the user works in a pane, and a click on it goes
+/// to the shell, then collapses the shell and goes back to the pane. While the user sees the shell,
+/// the say and its Reply field hide.
 #[test]
-fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
+fn the_shell_button_goes_to_the_shell_and_collapses_it() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(
-        &mut r,
-        "the docked shell",
-        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
-    );
     let _dir = file_focused(&mut r, &c)?;
     r.drive(&["say", "pane-say"]);
     let at = c.until(
@@ -2326,9 +2392,9 @@ fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
     c.click(x, y);
     let at = c.until(
         &mut r,
-        "the docked shell's focus",
+        "the shell's focus",
         "layout.focus === 0 && !acts.length \
-         && document.getElementById('sbtn').dataset.tip.startsWith('Back to the panes') \
+         && document.getElementById('sbtn').dataset.tip.startsWith('Collapse the shell') \
          && !document.querySelector('#sbtn .said').checkVisibility() \
          && !document.querySelector('#sayc .reply').checkVisibility() \
          && (b => [b.x + b.width / 2, b.y + b.height / 2])(document.getElementById('sbtn').getBoundingClientRect())",
@@ -2337,40 +2403,38 @@ fn the_shell_button_shows_a_say_while_the_shell_is_a_pane() -> Result<()> {
     c.click(x, y);
     c.until(
         &mut r,
-        "the file pane again",
-        "layout.focus === 1 && !acts.length \
-         && document.querySelector('#sbtn .said').checkVisibility() \
-         && document.querySelector('#sbtn .said').textContent.includes('pane-say')",
+        "the file pane beside the collapsed shell",
+        &format!(
+            "layout.focus === 1 && {COLLAPSED} && !acts.length \
+             && document.querySelector('#sbtn .said').checkVisibility() \
+             && document.querySelector('#sbtn .said').textContent.includes('pane-say')"
+        ),
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
-/// #325: `Ctrl+`` from the Reply field to the docked shell hides the field, and the shell takes the
-/// keystrokes, as from the field to the open drawer.
+/// #325: `Ctrl+`` from the Reply field opens the collapsed shell and hides the field, and the shell
+/// takes the keystrokes.
 #[test]
-fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
+fn the_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
     let Some((path, _one)) = chrome() else {
         return Ok(());
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(
-        &mut r,
-        "the docked shell",
-        "!layout.panes.find(p => p.id === 0).drawer && !acts.length",
-    );
     let _dir = file_focused(&mut r, &c)?;
+    c.press(CTRL_BACKQUOTE);
     r.drive(&["say", "dock-reply"]);
     let xy = |v: Value| (v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0));
     let field = xy(c.until(
         &mut r,
-        "the Reply field beside the docked shell",
-        "layout.said && layout.focus === 1 && !acts.length \
-         && document.getElementById('reply').checkVisibility() \
-         && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())",
+        "the Reply field beside the collapsed shell",
+        &format!(
+            "{COLLAPSED} && layout.said && layout.focus === 1 && !acts.length \
+             && document.getElementById('reply').checkVisibility() \
+             && (b => [b.x + 20, b.y + b.height / 2])(document.getElementById('reply').getBoundingClientRect())"
+        ),
     ));
     c.click(field.0, field.1);
     c.until(
@@ -2381,63 +2445,22 @@ fn the_docked_shell_takes_the_focus_from_the_reply_field() -> Result<()> {
     c.press(CTRL_BACKQUOTE);
     c.until(
         &mut r,
-        "the docked shell's focus, with no field",
-        "layout.focus === 0 && !acts.length \
-         && !document.getElementById('reply').checkVisibility() \
-         && !!document.activeElement.closest('#p0 .term')",
+        "the shell's focus, with no field",
+        &format!(
+            "!{COLLAPSED} && layout.focus === 0 && !acts.length \
+             && !document.getElementById('reply').checkVisibility() \
+             && !!document.activeElement.closest('#p0 .term')"
+        ),
     );
+    // A real keystroke first: xterm.js drops an inserted text while it waits for the keyup of the
+    // pane selector's `Ctrl+P`, which went to the selector.
+    c.press(ENTER);
     c.type_text("echo at-shell");
     c.press(ENTER);
     c.until(
         &mut r,
         "the echo in the shell",
         &format!("{SHELL_LINES}.some(l => l.includes('echo at-shell'))"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #325: beside the start canvas, the docked shell holds the focus, and the shell button hides: it
-/// has no pane to go back to. The agent's pane takes the canvas's place, and the button shows again.
-/// When the canvas comes back, the say's card hides with the button.
-#[test]
-fn the_shell_button_hides_beside_the_docked_shell_over_the_canvas() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.until(&mut r, "the start canvas", "layout.canvas");
-    c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-        .map_err(anyhow::Error::msg)?;
-    c.until(
-        &mut r,
-        "the docked shell over the canvas, with no shell button",
-        "layout.canvas && layout.focus === 0 && !acts.length \
-         && !layout.panes.find(p => p.id === 0).drawer \
-         && !document.getElementById('sbtn').checkVisibility()",
-    );
-    let _dir = file_focused(&mut r, &c)?;
-    c.until(
-        &mut r,
-        "the shell button beside the agent's pane",
-        "!layout.canvas && document.getElementById('sbtn').checkVisibility()",
-    );
-    r.drive(&["say", "dock-card"]);
-    c.until(
-        &mut r,
-        "the say's card beside the agent's pane",
-        "layout.said && layout.focus === 1 && !acts.length \
-         && document.getElementById('reply').checkVisibility()",
-    );
-    r.drive(&["close", "--all"]);
-    c.until(
-        &mut r,
-        "the canvas, with no shell button and no card",
-        "layout.canvas && layout.focus === 0 && !acts.length \
-         && !document.getElementById('sbtn').checkVisibility() \
-         && !document.getElementById('reply').checkVisibility() \
-         && !document.querySelector('#sayc .long')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2451,7 +2474,7 @@ fn a_click_on_the_canvas_keeps_the_shell() -> Result<()> {
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    // The center of the canvas's visible heading, which the drawer doesn't cover.
+    // The center of the canvas's visible heading.
     let at = c.until(
         &mut r,
         "the canvas's heading",
@@ -2473,41 +2496,6 @@ fn a_click_on_the_canvas_keeps_the_shell() -> Result<()> {
         &mut r,
         "the echo in the shell",
         &format!("{SHELL_LINES}.some(l => l.trim() === 'canvas-click')"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// #213: a drawer step while the web app reconnects keeps its height. Until the new connection's
-/// layout, the old layout's start height must not take the drawer back.
-#[test]
-fn a_drawer_step_holds_while_the_web_app_reconnects() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.resize(1280, 1100);
-    c.until(&mut r, "the start height", &drawer_at(1100, ">= 18"));
-    let drawer = "parseFloat(document.getElementById('ws').style.getPropertyValue('--drawer'))";
-    let shown = c
-        .eval(&format!("Math.round({drawer})"))
-        .map_err(anyhow::Error::msg)?;
-    // Laura is out of reach, as in a network outage: the reconnect's socket never opens, so a slow
-    // runner can't reach the new connection before the check. `close` puts the socket in CLOSING.
-    c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
-        .map_err(anyhow::Error::msg)?;
-    c.press(CTRL_SHIFT_UP);
-    // A turn of the shell's `ResizeObserver`.
-    let after = c
-        .eval(&format!(
-            "new Promise(r => setTimeout(() => r({drawer}), 100))"
-        ))
-        .map_err(anyhow::Error::msg)?;
-    assert_eq!(
-        after.as_f64(),
-        shown.as_f64().map(|h| h + 5.0),
-        "{shown} → {after}"
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -2621,6 +2609,7 @@ fn a_drag_on_a_split_resizes_the_panes() -> Result<()> {
     let b = dir.path().join("b.txt");
     std::fs::write(&b, "b\n")?;
     r.drive(&["open", &b.to_string_lossy(), "--split", "1", "--dir", "h"]);
+    collapse(&mut r, 2);
     let c = Client::open(&mut r, &path);
     // Ratios, not widths: the first layout can come before the page's size.
     c.until(&mut r, "one split at 50%", "layout.splits[0]?.ratio === 50");
@@ -2659,6 +2648,7 @@ fn the_keyboard_moves_the_line_between_panes() -> Result<()> {
     let b = dir.path().join("b.txt");
     std::fs::write(&b, "b\n")?;
     r.drive(&["open", &b.to_string_lossy(), "--split", "1", "--dir", "h"]);
+    collapse(&mut r, 2);
     let c = Client::open(&mut r, &path);
     c.until(
         &mut r,
@@ -2704,6 +2694,7 @@ fn a_pane_that_closes_during_a_drag_ends_the_drag() -> Result<()> {
     let b = dir.path().join("b.txt");
     std::fs::write(&b, "b\n")?;
     r.drive(&["open", &b.to_string_lossy(), "--split", "1", "--dir", "h"]);
+    collapse(&mut r, 2);
     let c = Client::open(&mut r, &path);
     c.until(&mut r, "one split at 50%", "layout.splits[0]?.ratio === 50");
     let (x, y) = split_center(&mut r, &c);
@@ -2739,6 +2730,7 @@ fn editor_beside(
         "--dir",
         "h",
     ]);
+    collapse(r, 1);
     let c = Client::open(r, chrome);
     // A layout from before the page's size (`--cols`) would resize the xterm after this returns.
     let cols = c.until(
@@ -2916,7 +2908,7 @@ fn ctrl_enter_sends_and_stays_on_the_pane() -> Result<()> {
     };
     let stayed = |what: &str| {
         format!(
-            "layout.focus === 1 && !layout.drawer_open && !acts.length \
+            "layout.focus === 1 && !acts.length \
              && {SHELL_LINES}.some(l => l.includes('{what}'))"
         )
     };
@@ -3233,7 +3225,7 @@ fn the_shell_button_shows_the_agents_turn() -> Result<()> {
         &mut r,
         "the shell button's Waiting for you, without Working…",
         &format!(
-            "layout.focus === 1 && !layout.drawer_open && !acts.length \
+            "layout.focus === 1 && !acts.length \
              && document.getElementById('sbtn').checkVisibility() && !({WORKING}) \
              && !document.querySelector('#sbtn .tl').checkVisibility() \
              && document.getElementById('sbtn').innerText.includes('Waiting for you')"
@@ -3447,21 +3439,28 @@ mod os {
         Ok(c)
     }
 
-    /// #258: the glance shows README, Latest (or Changes) and Recently in this folder side by side, as
-    /// tall as the room above the drawer at its least height. The drawer covers the cards' lower part;
-    /// the user drags the drawer to its least height and sees each card in full, while the canvas holds
-    /// still. The crate's README is long, so the README card scrolls inside itself.
+    /// #258, #455: beside the collapsed shell, the glance shows README, Latest (or Changes) and
+    /// Recently in this folder side by side, each card in full. The crate's README is long, so the
+    /// README card scrolls inside itself.
     #[test]
-    fn the_glance_shows_in_full_over_the_least_drawer() -> Result<()> {
+    fn the_glance_shows_side_by_side_beside_a_collapsed_shell() -> Result<()> {
         let Some((path, _one)) = chrome() else {
             return Ok(());
         };
         let mut r = bare()?;
         let c = open_glance(&mut r, &path)?;
+        c.press(CTRL_BACKQUOTE);
+        c.until(
+            &mut r,
+            "the canvas over the whole workspace",
+            &format!(
+                "{COLLAPSED} && !document.getElementById('canvas').classList.contains('beside')"
+            ),
+        );
         let measure = "(() => { const c = document.getElementById('canvas'), \
            cards = [...c.querySelectorAll('.gcard')], box = e => e.getBoundingClientRect(); \
          return { rects: cards.map(g => [box(g).left, box(g).top, box(g).width, box(g).height].map(Math.round)), \
-           bottom: Math.max(...cards.map(g => box(g).bottom)), drawer: box(document.getElementById('p0')).top, \
+           bottom: Math.max(...cards.map(g => box(g).bottom)), end: box(c).bottom, \
            scrolls: c.scrollHeight > c.clientHeight + 1, \
            spill: cards.filter(g => [...g.children].some(k => box(k).bottom > box(g).bottom + 1)).length, \
            short: [...c.querySelectorAll('.md, .files, .sess')].filter(l => l.clientHeight < 20).map(l => l.className) }; })()";
@@ -3486,28 +3485,10 @@ mod os {
         let borders = "(rs => rs.length > 0 && rs.every(e => getComputedStyle(e).borderLeftWidth === '0px')) \
             ([...document.querySelectorAll('#canvas .sess .srec')])";
         assert_eq!(c.eval(borders), Ok(json!(true)));
-        let num = |v: &Value, k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+        let num = |k: &str| before[k].as_f64().unwrap_or(f64::NAN);
         assert!(
-            num(&before, "drawer") < num(&before, "bottom"),
-            "the drawer covers the cards: {before}"
-        );
-        // As in `a_drawer_step_holds_while_the_web_app_reconnects`: no socket, so the steps change the
-        // drawer and save no height to the shared home.
-        c.eval("WebSocket = function () { return { readyState: 0 }; }; ws.close()")
-            .map_err(anyhow::Error::msg)?;
-        for _ in 0..10 {
-            c.press(CTRL_SHIFT_DOWN);
-        }
-        // A turn of the shell's `ResizeObserver`.
-        let after = c
-            .eval(&format!(
-                "new Promise(r => setTimeout(() => r({measure}), 100))"
-            ))
-            .map_err(anyhow::Error::msg)?;
-        assert_eq!(after["rects"], before["rects"], "the canvas holds still");
-        assert!(
-            num(&after, "bottom") <= num(&after, "drawer") + 1.0,
-            "the whole glance shows: {after}"
+            num("bottom") <= num("end") + 1.0,
+            "the whole glance shows: {before}"
         );
         assert_eq!(c.errors(), json!([]));
         Ok(())
@@ -3547,21 +3528,19 @@ mod os {
         Ok(())
     }
 
-    /// #258: beside the docked shell, the glance stacks its cards in line with the shell's card. The
-    /// README card takes half of the height, and the two lists share the rest.
+    /// #258: beside the shell, the glance stacks its cards in line with the shell's card. The README
+    /// card takes half of the height, and the two lists share the rest.
     #[test]
-    fn the_glance_stacks_beside_the_docked_shell() -> Result<()> {
+    fn the_glance_stacks_beside_the_shell() -> Result<()> {
         let Some((path, _one)) = chrome() else {
             return Ok(());
         };
         let mut r = bare()?;
         let c = open_glance(&mut r, &path)?;
-        c.eval("document.querySelector('#p0 [data-act=dock]').click()")
-            .map_err(anyhow::Error::msg)?;
         c.until(
             &mut r,
-            "the canvas beside the docked shell",
-            "document.getElementById('canvas').classList.contains('docked')",
+            "the canvas beside the shell",
+            "document.getElementById('canvas').classList.contains('beside')",
         );
         for _ in 0..10 {
             r.pump();

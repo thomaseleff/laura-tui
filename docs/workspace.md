@@ -32,13 +32,13 @@ The agent runs in the shell, pane `0`. Laura shows the shell in white, with Laur
 
 The pane header names the shell after the agent: the name that the agent gives with `laura ready --agent`, such as `claude`. Before the agent runs `laura ready`, the pane header shows `shell`. The pane selector shows the same name, also in the TUI.
 
-Laura shows the shell in a drawer. To read what the agent did through Laura in a session, open [Sessions](#read-past-sessions) on the Laura server's page. Before the agent opens a pane, Laura shows a start canvas above the drawer. When the agent opens a pane, the panes fill the workspace, and the drawer floats over the panes. Press ``Ctrl+` `` to open or close the drawer. To keep the shell beside the panes, click **Show the shell as a pane** in the drawer. See [The drawer](navigation.md#the-drawer).
+Laura shows the shell at the left of the workspace. Before the agent opens a pane, Laura shows a start canvas beside the shell. When the agent opens a pane, the pane takes the start canvas's place. Press ``Ctrl+` `` to collapse the shell, so the panes fill the workspace, and press ``Ctrl+` `` again to open it. See [The shell](navigation.md#the-shell). To read what the agent did through Laura in a session, open [Sessions](#read-past-sessions) on the Laura server's page.
 
 ## Know when the agent waits
 
 When the agent waits for you, for example at a permission prompt or after you interrupt its turn, Laura marks the workspace as waiting:
 
-- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The drawer](navigation.md#the-drawer).
+- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The shell button](navigation.md#the-shell-button).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
 - The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed or while the page shows Sessions. See [Open a running workspace](#open-a-running-workspace).

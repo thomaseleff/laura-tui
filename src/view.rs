@@ -507,17 +507,16 @@ fn editor_hint() -> Vec<(&'static str, &'static str)> {
 fn shell_hint(tab: &Tab) -> Vec<(&'static str, &'static str)> {
     [
         when(
-            tab.drawer_in_use(),
+            tab.web,
             vec![(
                 "Ctrl+`",
-                if tab.drawer_open() {
-                    "hide the drawer"
+                if tab.collapsed() {
+                    "open the shell"
                 } else {
-                    "show the drawer"
+                    "collapse the shell"
                 },
             )],
         ),
-        when(tab.drawer_open(), vec![("Ctrl+Shift+↑ ↓", "drawer height")]),
         vec![("Ctrl+P", "find a pane"), ("Ctrl+H", "keystrokes")],
     ]
     .concat()
@@ -646,13 +645,12 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
         ("Typing a comment or review body", typing),
     ];
     if web {
-        groups[0].1.insert(1, ("Ctrl+`", "Show or hide the drawer"));
         groups[0]
             .1
-            .insert(2, ("Ctrl+Shift+↑ ↓", "Make the drawer taller or shorter"));
+            .insert(1, ("Ctrl+`", "Collapse or open the shell"));
         // After the line between panes.
         groups[0].1.insert(
-            7,
+            6,
             (
                 "← → ↑ ↓ Home",
                 "On a focused line: move the line 5%, or give the size back to Laura",

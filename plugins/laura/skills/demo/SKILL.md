@@ -149,9 +149,9 @@ _Keep `$D` for later beats. Note whether `git` committed the tutorial, whether `
 
 _If port 8000 is in use, or Python isn't installed, step 3 doesn't run: count to 2 (`[1 / 2]`, `[2 / 2]`)._
 
-_Your partner answers each say in the say's Reply field, under the shell button. If you run in Claude Code with the `laura` plugin, the plugin's hooks tell Laura your turn, and the Reply field offers `Ctrl+Enter`, which sends the reply and keeps the drawer closed. In the TUI, your partner types `Next` in the chat._
+_Your partner answers each say in the say's Reply field, under the shell button. If you run in Claude Code with the `laura` plugin, the plugin's hooks tell Laura your turn, and the Reply field offers `Ctrl+Enter`, which sends the reply and keeps the focus on the pane. In the TUI, your partner types `Next` in the chat._
 
-_Keep the drawer closed between beats, so that your partner stays on the panes. `Ctrl+Enter` in the review body submits the inline review and keeps the focus on the pane. Don't run `laura close --all` between beats: it moves the focus to the shell, and the web app opens the drawer. Open the next beat's pane, then close the last pane by its id._
+_Keep the focus on the panes between beats. `Ctrl+Enter` in the review body submits the inline review and keeps the focus on the pane. Don't run `laura close --all` between beats: it moves the focus to the shell, and your partner sees the start canvas. Open the next beat's pane, then close the last pane by its id._
 
 ---
 
