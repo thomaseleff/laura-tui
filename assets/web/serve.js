@@ -45,6 +45,8 @@ function paintView() {
   const signed = !$("rail").hidden;
   $("signed").hidden = $("footline").hidden = !signed || sview;
   $("snav").hidden = $("sessions").hidden = !signed || !sview;
+  // The folder popover sits in the top layer, outside `#snav`, so it hides with Sessions here.
+  if ($("snav").hidden) $("sfpop").hidePopover();
   document.body.classList.toggle("sessions", sview);
   $("sstab").classList.toggle("on", sview);
   $("wstab").classList.toggle("on", !sview);
@@ -373,7 +375,6 @@ function paintSessions() {
   if (!rows.some(s => s.id === scur)) scur = rows[0]?.id ?? null;
   const q = $("sq").value.trim();
   $("scount").textContent = q ? `${rows.length} found` : String(rows.length);
-  paintFolders();
   const filter = sfolder === null ? "Filter by folder" : `Filter by folder: ${sfolder}`;
   $("sfbtn").classList.toggle("on", sfolder !== null);
   $("sfbtn").title = filter;
@@ -398,7 +399,8 @@ function paintSessions() {
   if (scur !== (sshown?.id ?? null)) openSession(scur);
 }
 
-// The folder filter's list: All folders, then each folder, newest session first, with the chosen
+// The folder filter's list, painted when the popover opens and when the user types in it, so a
+// new list keeps the marked folder: All folders, then each folder, newest session first, with the chosen
 // folder also at 0. A session with no folder shows only in All folders. The search keeps the
 // folders whose path holds its text, in ASCII case as the sessions' search.
 function paintFolders() {

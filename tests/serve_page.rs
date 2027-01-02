@@ -1075,21 +1075,27 @@ fn set_hidden(c: &client_rig::Client, hidden: bool) -> Result<()> {
     Ok(())
 }
 
-/// Hold the body of the page's next `/workspaces` reply: `__hold()` releases the body, and
-/// `__held` settles once the page has the body.
-const HOLD: &str = "(() => {
+/// Hold the body of the page's next reply to `path`: `__hold()` releases the body, and `__held`
+/// settles once the page has the body.
+fn hold(path: &str) -> String {
+    format!(
+        "(() => {{
     const fetch = window.fetch;
     window.__hold = null;
-    window.fetch = async (...args) => {
+    window.fetch = async (...args) => {{
         const res = await fetch(...args);
-        if (new URL(res.url).pathname !== '/workspaces') return res;
+        if (new URL(res.url).pathname !== {path:?}) return res;
         window.fetch = fetch;
-        const text = res.text.bind(res);
         const gate = new Promise(r => (window.__hold = r));
-        res.text = () => (window.__held = gate.then(text));
+        for (const k of ['text', 'json']) {{
+            const read = res[k].bind(res);
+            res[k] = () => (window.__held = gate.then(read));
+        }}
         return res;
-    };
-})()";
+    }};
+}})()"
+    )
+}
 
 /// Release the held body, and wait until the page's `load` has used the body.
 const RELEASE: &str = "(async () => {
@@ -1118,7 +1124,7 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
     assert_eq!(c.eval(waits), Ok(json!(false)));
 
     // The user clicks the Laura logo: the page reads the list, before the bell.
-    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    c.eval(&hold("/workspaces")).map_err(anyhow::Error::msg)?;
     c.eval("document.getElementById('home').click()")
         .map_err(anyhow::Error::msg)?;
     c.wait("the held list read", "window.__hold !== null", || {});
@@ -1136,7 +1142,7 @@ fn an_older_list_read_keeps_a_newer_wait() -> Result<()> {
 
     // The page shows again: its list read comes, and only then its stream.
     set_hidden(&c, true)?;
-    c.eval(HOLD).map_err(anyhow::Error::msg)?;
+    c.eval(&hold("/workspaces")).map_err(anyhow::Error::msg)?;
     set_hidden(&c, false)?;
     c.wait("the held list read", "window.__hold !== null", || {});
     assert_eq!(
@@ -1278,9 +1284,31 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         && !document.getElementById('sfbtn').classList.contains('on')";
     c.wait("the session that holds the word", found, || {});
 
-    click_on(&c, "#wstab")?;
+    // A list that comes while the popover is open keeps the folder that `↓` marked.
+    c.eval(&hold("/sessions")).map_err(anyhow::Error::msg)?;
+    click_on(&c, "#sq")?;
+    c.type_text(" ");
+    c.wait("the held search", "window.__hold !== null", || {});
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    const ARROW_DOWN: browser_rig::Keystroke = ("ArrowDown", "ArrowDown", 40, 0, "");
+    c.press(ARROW_DOWN);
+    c.press(ARROW_DOWN);
+    c.eval(RELEASE).map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
+    let beta = "document.getElementById('sfbtn').classList.contains('on') \
+        && document.getElementById('sfbtn').getAttribute('aria-label') === 'Filter by folder: ~/beta'";
+    c.wait("the marked folder", beta, || {});
+
+    // **Workspaces** by keyboard closes the popover with Sessions.
+    click_on(&c, "#sfbtn")?;
+    c.wait("the folder popover", open, || {});
+    c.eval("document.getElementById('wstab').focus()")
+        .map_err(anyhow::Error::msg)?;
+    c.press(client_rig::ENTER);
     let list = "!document.getElementById('signed').hidden && document.getElementById('snav').hidden \
-        && document.getElementById('sessions').hidden";
+        && document.getElementById('sessions').hidden \
+        && !document.getElementById('sfpop').matches(':popover-open')";
     c.wait("the list of the workspaces", list, || {});
     assert_eq!(c.errors(), json!([]));
     Ok(())
