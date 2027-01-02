@@ -27,7 +27,7 @@ const I = {
   fwd: '<path d="M5 12h14M12 5l7 7-7 7"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
-  collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>',
+  collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="12" width="10" height="5" rx="1"/>',
 };
 
 // A pane type's icon (`type` in the layout frame). The tile's class is the type. The shell has no type.
