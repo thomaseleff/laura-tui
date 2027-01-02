@@ -262,7 +262,7 @@ struct View {
     glance: Option<String>,
     /// The last `files` frame, while the pane selector is open.
     files: Option<Arc<str>>,
-    /// The History's count (`Tab::history`) at the last `history` frame, and the rows the view holds.
+    /// The says' count (`Tab::history`) at the last `history` frame, and the says the view holds.
     history: Option<(u64, usize)>,
     focus: PaneId,
     area: Rect,
@@ -715,7 +715,7 @@ impl WebServer {
         // Before `layout`, so the canvas shows with its cards once Laura has read them.
         send_canvas(v, canvas, self.canvas.frame());
         send_files(v, self.folder.pick(tab, &self.root));
-        // Before `layout`, so the drawer that turns to the History shows its rows.
+        // Before `layout`, so the shell button that the layout shows has its say.
         send_history(v, tab);
         let drawer = drawer_frame(self.drawer, canvas);
         let layout = layout_json(tab, &rects, area, &self.bases, canvas, drawer);

@@ -55,7 +55,7 @@ impl Wait {
         self.said = true;
     }
 
-    /// A new session of the agent: its History holds no say, so the wait stays and the say ends.
+    /// A new session of the agent: it has no say yet, so the wait stays and the say ends.
     pub(super) fn unsay(&mut self) {
         self.said = false;
     }

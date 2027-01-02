@@ -167,8 +167,7 @@ fn an_enter_at_a_prompt_keeps_the_say() -> Result<()> {
     Ok(())
 }
 
-/// A plan's "Yes, clear context" keeps the say at the prompt, but the new session's History holds
-/// no say, so the new session ends the say (#383).
+/// A plan's "Yes, clear context" keeps the say at the prompt, but the new session holds no say, so the new session ends the say (#383).
 #[test]
 fn a_plan_approval_with_a_clear_ends_the_say() -> Result<()> {
     let (mut rig, mut ws, name, _dir) = commented("turn-clear-say")?;
@@ -187,7 +186,7 @@ fn a_plan_approval_with_a_clear_ends_the_say() -> Result<()> {
     Ok(())
 }
 
-/// A `ready` from another session starts a new History, which holds no say (#383).
+/// A `ready` from another session holds no say (#383).
 #[test]
 fn a_ready_from_another_session_ends_the_say() -> Result<()> {
     let (mut rig, mut ws, _name, _dir) = commented("turn-ready-say")?;

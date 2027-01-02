@@ -338,7 +338,7 @@ impl Tui {
             let secs = if text == laura::tab::THEME_SET { 10 } else { 5 };
             self.notice(text, secs);
         }
-        // The TUI has no History: each new say shows in the toast, over this frame's other notice. The
+        // The TUI has no shell button: each new say shows in the toast, over this frame's other notice. The
         // toast is one row, so it shows the say's first line of plain text, whole: the terminal's
         // width clips it. A say with only a code block shows its first raw line.
         let say = self.tab.latest_say().filter(|(n, _)| *n != self.said);

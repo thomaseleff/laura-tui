@@ -87,7 +87,6 @@ pub(super) fn layout_json(
            "modes": tab.modes(), "draft": draft_json(tab),
            // The saved screen's grid, so a new view's xterm parses the replay at its own size.
            "shell": {"cols": cols, "rows": rows},
-           "drawer_view": if tab.drawer_shows_shell() { "shell" } else { "history" },
            "drawer_open": tab.drawer_open(),
            "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(), "tool": tab.turn().tool(),
            // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
@@ -177,9 +176,9 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
            "unsaved": editor.is_some_and(|e| e.modified())})
 }
 
-/// Send the History's rows when they changed since the view last saw them: only the new rows,
-/// from `from`, when the History only grew since; else all of them, from 0. A say's `html` is
-/// Laura's, as a `pane` frame's rows.
+/// Send the says when they changed since the view last saw them: only the new ones, from `from`,
+/// when the says only grew since; else all of them, from 0. A say's `html` is Laura's, as a `pane`
+/// frame's rows.
 pub(super) fn send_history(v: &mut View, tab: &Tab) {
     let (rows, seq, full) = tab.history();
     let from = match v.history {

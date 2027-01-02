@@ -13,7 +13,6 @@ import { dropPage, frameOf, lineAt, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
-import { historyClick, focusHistory, paintHistory } from "./history.js";
 
 // The focus that DOM focus last followed (`followFocus`).
 let focusKey = "";
@@ -69,7 +68,7 @@ function makePane(p) {
     if (layout?.focus === p.id) followFocus(true);
     show(p.id);
   }).observe(el.querySelector(".narrow"));
-  if (p.id === 0) grip(el), historyList(el);
+  if (p.id === 0) grip(el);
   pointer(el, p.id);
   // The address field: a click selects the URL, Enter goes there (the keydown listener), and
   // leaving it puts the pane's URL back.
@@ -114,26 +113,6 @@ function rowsPointer(el, id) {
     const a = e.target.closest("a[data-href]");
     if (a) act({ act: "open_link", pane: id, href: a.dataset.href });
   });
-}
-
-// The shell's pane holds the History beside the shell's xterm; `drawer_view` shows one of them.
-function historyList(el) {
-  const c = document.createElement("div");
-  c.className = "history";
-  c.innerHTML = '<div class="list" tabindex="-1"></div>';
-  c.addEventListener("click", historyClick);
-  // A focused row takes `Enter` and `Space` as a click, and the keydown listener doesn't see them.
-  // A mode, such as the quit question, takes them first, from the keydown listener.
-  c.addEventListener("keydown", e => {
-    if (mode()) return;
-    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".te.hr[data-i]")) {
-      e.preventDefault();
-      e.stopPropagation();
-      historyClick(e);
-    }
-  });
-  el.append(c);
-  paintHistory(c.querySelector(".list"));
 }
 
 // A resize handle: `move(e)` while the user drags `el` with the left button, `done()` on release.
@@ -411,7 +390,7 @@ export function onLayout(m) {
       el.querySelector(".dlgwrap")?.remove();
     }
     el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
-      + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
+      + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "")
       + (unseen.has(p.id) ? " unseen" : "") + (ui.commentMode === p.id ? " comment-mode" : "");
     paintHead(el, p);
     // The focus, the diff view and a freeze change how threads show.
@@ -637,7 +616,7 @@ export function focusPane(id) {
 // take focus from anything else.
 export function followFocus(force) {
   const f = focused();
-  const key = `${layout?.focus}:${f?.kind}:${on("locked")}:${!!draft()}:${layout?.drawer_view}:${layout?.drawer_open}`;
+  const key = `${layout?.focus}:${f?.kind}:${on("locked")}:${!!draft()}:${layout?.drawer_open}`;
   if (!f || (key === focusKey && !force)) return;
   focusKey = key;
   // A frame that moves the focus doesn't take the keystrokes from the pane selector.
@@ -649,8 +628,6 @@ export function followFocus(force) {
   if (document.activeElement?.closest?.(`#p${f.id} :is(.head .url, .dlg input)`)) return;
   // The Reply field keeps its focus while the say shows, which the user at the shell ends.
   if (document.activeElement?.id === "reply" && !shellSeen()) return;
-  // The History's list takes the DOM focus while the drawer shows it; the lock's keystrokes go to the shell.
-  if (f.id === 0 && layout.drawer_view === "history" && !on("locked")) return focusHistory();
   const t = toShell() ? terms.get(0) : f.kind !== "file" ? terms.get(f.id) : null;
   if (t) return t.focus();
   for (const t of terms.values()) t.blur();

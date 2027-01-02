@@ -517,19 +517,6 @@ fn shell_hint(tab: &Tab) -> Vec<(&'static str, &'static str)> {
                 },
             )],
         ),
-        // The web app's shell holds the History too. Minimized, `Ctrl+.` opens the drawer, as
-        // `Ctrl+`` says.
-        when(
-            tab.web && !(tab.drawer_in_use() && !tab.drawer_open()),
-            vec![(
-                "Ctrl+.",
-                if tab.drawer_shows_shell() {
-                    "the history"
-                } else {
-                    "the shell"
-                },
-            )],
-        ),
         when(tab.drawer_open(), vec![("Ctrl+Shift+↑ ↓", "drawer height")]),
         vec![("Ctrl+P", "find a pane"), ("Ctrl+H", "keystrokes")],
     ]
@@ -660,19 +647,12 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
     ];
     if web {
         groups[0].1.insert(1, ("Ctrl+`", "Show or hide the drawer"));
-        groups[0].1.insert(
-            2,
-            (
-                "Ctrl+.",
-                "Flip the drawer between the History and the shell",
-            ),
-        );
         groups[0]
             .1
-            .insert(3, ("Ctrl+Shift+↑ ↓", "Make the drawer taller or shorter"));
+            .insert(2, ("Ctrl+Shift+↑ ↓", "Make the drawer taller or shorter"));
         // After the line between panes.
         groups[0].1.insert(
-            8,
+            7,
             (
                 "← → ↑ ↓ Home",
                 "On a focused line: move the line 5%, or give the size back to Laura",

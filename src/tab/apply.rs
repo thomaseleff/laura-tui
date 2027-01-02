@@ -363,7 +363,7 @@ impl Tab {
             replaced: false,
             edit,
         });
-        // The History shows only a highlight that the pane took.
+        // The journal holds only a highlight that the pane took.
         if let Some((start, end)) = highlight.filter(|_| self.panels[&new].highlight.is_some()) {
             self.log_event(Event::Highlight {
                 pane: new,
@@ -776,7 +776,7 @@ impl Tab {
         Response::Ok
     }
 
-    /// `say`: journal the agent's words to the user, which the History shows.
+    /// `say`: journal the agent's words to the user, which the shell button shows.
     fn say(&mut self, body: String) -> Response {
         if body.trim().is_empty() {
             return Response::Error {
@@ -816,13 +816,13 @@ impl Tab {
                 .and_then(Journal::agent)
         });
         let journal = Journal::open(&session, agent);
-        // A new session, also the chat after a context clear, starts a new journal and an empty
-        // History; the first `ready` and a re-`ready` of the same session keep it.
+        // A new session, also the chat after a context clear, starts a new journal and drops the
+        // says; the first `ready` and a re-`ready` of the same session keep them.
         let new_session = self
             .journal
             .as_ref()
             .is_some_and(|j| j.path() != journal.path());
-        self.history.ready(title.clone(), new_session);
+        self.history.ready(new_session);
         if new_session {
             self.turn = Turn::default();
             self.wait.unsay();

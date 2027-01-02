@@ -97,11 +97,6 @@ fn a_pane_fills_the_workspace_and_the_shell_floats_in_the_drawer() -> Result<()>
     );
     assert_eq!(
         open["hints"]["pane"][1],
-        json!(["Ctrl+.", "the history"]),
-        "{open}"
-    );
-    assert_eq!(
-        open["hints"]["pane"][2],
         json!(["Ctrl+Shift+↑ ↓", "drawer height"]),
         "{open}"
     );
@@ -806,7 +801,7 @@ fn a_focused_panes_hint_lists_keystrokes_only() -> Result<()> {
 }
 
 /// #289: over the start canvas, a say (#293) or `Ctrl+`` minimizes the drawer to the shell button
-/// while the shell keeps the focus. A keystroke for the shell, `Ctrl+``, `Ctrl+.`, or the agent's first pane opens it,
+/// while the shell keeps the focus. A keystroke for the shell, `Ctrl+``, or the agent's first pane opens it,
 /// and the start canvas comes back with the drawer open.
 #[test]
 fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
@@ -826,17 +821,6 @@ fn the_drawer_minimizes_over_the_start_canvas() -> Result<()> {
         !pairs(&min["hints"]["pane"]).contains("drawer height"),
         "{min}"
     );
-    assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
-
-    // `Ctrl+.` opens the minimized drawer as `Ctrl+`` does.
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    layout_when(&mut rig, &mut ws, "flipped open", |l| {
-        l["drawer_open"] == true
-    });
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    layout_when(&mut rig, &mut ws, "minimized to type", |l| {
-        l["drawer_open"] == false
-    });
 
     type_in(&mut ws, 0, b"\r")?;
     let open = layout_when(&mut rig, &mut ws, "sent", |l| l["drawer_open"] == true);

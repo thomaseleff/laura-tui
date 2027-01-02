@@ -124,9 +124,7 @@ impl Tab {
             A::Unpin { a, b } => self.resize(a, b, None)?,
             A::DrawerHeight { .. } => {} // the web server saves it
             A::Seen { wait } => self.seen(wait),
-            A::FlipDrawer => self.flip_drawer(),
             A::ToggleDrawer { to } => self.toggle_drawer(to),
-            A::Replay { row, at } => self.replay(row, at)?,
             A::Input { pane, bytes } => self.input(pane, &bytes)?,
             A::Paste { pane, text } => {
                 let bells = self.pty.bells();

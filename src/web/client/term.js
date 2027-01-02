@@ -116,7 +116,7 @@ function termKeys(id, term, e) {
   const m = mode();
   if (m) return m === "locked";
   // `code`, so a layout that types another character on that key still shows or hides the shell.
-  if (e.ctrlKey && !e.altKey && (e.code === "Backquote" || e.code === "Period")) return false;
+  if (e.ctrlKey && !e.altKey && e.code === "Backquote") return false;
   if (id === 0 && e.ctrlKey && e.shiftKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pane(0)?.drawer) return false;
   if (e.key === "Escape" && (ui.listOpen ?? ui.moreOpen) !== null) return false;
   if (e.ctrlKey && !e.altKey && "pPhHqQ".includes(e.key) && e.key.length === 1) return false;

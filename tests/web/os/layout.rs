@@ -149,7 +149,7 @@ fn a_new_workspace_starts_in_the_drawer_over_the_start_canvas() -> Result<()> {
     assert_eq!(first["drawer_open"], true, "{first}");
     assert_eq!(
         pairs(&first["hints"]["pane"]),
-        "Ctrl+` hide the drawer · Ctrl+. the history · Ctrl+Shift+↑ ↓ drawer height · \
+        "Ctrl+` hide the drawer · Ctrl+Shift+↑ ↓ drawer height · \
          Ctrl+P find a pane · Ctrl+H keystrokes",
         "{first}"
     );

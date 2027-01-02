@@ -13,7 +13,6 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 |---|---|
 | `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
 | ``Ctrl+` `` | Opens or closes the [drawer](#the-drawer). While the shell is a pane, Laura moves the focus to the shell, and back to the pane that you used last. |
-| `Ctrl+.` | Flips the [drawer](#the-drawer) between the History and the shell. From another pane, or while the drawer is minimized, Laura opens the drawer as it was, or on the shell while the shell button shows a say. While the shell is a pane, Laura moves the focus from another pane to the shell, and shows the shell while the shell button shows a say. |
 | `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Makes the [drawer](#the-drawer) taller or shorter by 5% of the workspace while the drawer is open. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -46,7 +45,7 @@ When the shell exits while Neovim has unsaved edits, Laura stays open:
 
 ## The drawer
 
-Laura shows the History and the shell in the drawer. The drawer floats above the bottom line, over the panes, while the shell has focus. File panes, browser panes and editor panes fill the workspace.
+Laura shows the shell in the drawer. The drawer floats above the bottom line, over the panes, while the shell has focus. File panes, browser panes and editor panes fill the workspace.
 
 When the web app starts, no pane is open yet. Laura shows a start canvas above the drawer:
 
@@ -93,7 +92,7 @@ To open the drawer, do one of these:
 
 - Press ``Ctrl+` `` or click the shell button.
 - Press `Esc` in a pane.
-- Type, or press `Esc` or `Ctrl+.`, while the drawer is minimized.
+- Type, or press `Esc`, while the drawer is minimized.
 - Submit an inline review with `Enter`. Laura opens the drawer, so you see the agent read the inline review.
 - Reply to a say in the shell button's Reply field with `Enter`.
 
@@ -109,47 +108,7 @@ While the shell is a pane, the shell button stays on the bottom line. While anot
 
 When a pane can't fit beside the shell, Laura shows the notice `⚠ The shell doesn't fit as a pane. Close a pane or make the window larger.` and keeps the shell in the drawer.
 
-### The History and the shell
-
-The drawer shows the History or the shell. The drawer shows the shell until you flip it, and keeps the view that you left it on. A say or a wait doesn't flip the drawer.
-
-While the shell button shows a say, Laura opens the drawer on the shell when you move from a pane to the shell, so you can answer the agent: with ``Ctrl+` ``, the shell button, `Esc` in a pane or `Ctrl+.`. After you send a message to the agent, the drawer keeps the view that you left it on again. While the shell is a pane, Laura shows the shell, not the History, when you go to the shell with ``Ctrl+` ``, the shell button, `Ctrl+.` or `Enter` in the Reply field.
-
-When you show the shell as a pane, the pane keeps the view that you left it on.
-
-To flip the drawer, press `Ctrl+.`, or click **History** or **Shell** in the drawer's pane header. When you show the shell as a pane, the pane flips the same way.
-
-The History lists what the agent did through Laura in its session, one row for each event, with its time:
-
-- `ready`, with the session label, when the agent starts the session. The History keeps the rows of the commands that the agent ran before its first `ready`. When the agent then starts another session with `laura ready --session`, or the user clears the agent's context, Laura starts an empty History.
-- One row for each `laura` command that the agent ran: `open`, `close`, `focus`, `highlight`, `diff` and `comment`, with the file and its lines or its element. `laura open --highlight` gives an `open` row and a `highlight` row. A command that returned an error, `laura layout` and `laura feedback` give no row.
-- `say`, with each text that the agent sends with [`laura say`](cli.md#commands). Laura shows the text as markdown. Click a file path in the text, such as `src/profile.ts:41`, to open the file, as in the shell. Click a link to a file, such as `[the CLI](docs/cli.md#commands)`, to open the file at the link's heading. Laura reads the link's path from the folder Laura started in.
-- `review`, with the file and its count of threads, for each inline review that you submit.
-- `reply`, with your text, for each reply that you submit in the shell button's Reply field.
-
-A blue row with a chevron shows its command again when you click the row. Laura never runs the command again, and doesn't add a row for the click. Laura finds the pane by the row's file, not by its pane number, except for a row of a page whose browser pane moved to another page of the same site (below), and that pane takes the focus, which closes the drawer. The drawer keeps the History, so ``Ctrl+` `` opens the History again, unless the shell button shows a say.
-
-To show a command again from the keyboard, press `Tab` in the History until a blue row has the focus, then press `Enter` or `Space`. Laura does the same as for a click.
-
-- An `open` row focuses the pane that shows the file or the page, or opens the file or the page again. Laura opens the file in a plain file pane, without the editor of `--edit`, the diff view of `--diff` or the autoscroll of `--follow`.
-- When the browser pane of an `open`, `highlight` or `comment` row moved to another page of the same site, Laura uses that browser pane: Laura focuses the pane, and highlights the element again for a `highlight` or `comment` row.
-- A `highlight` row highlights the lines or the element again.
-- A `diff` row that turned the diff view on turns the diff view on again.
-- A `comment` row moves the cursor to the comment's line, and Laura flashes the line once in green, or highlights the comment's element in a browser pane. Laura adds no comment.
-- A `focus` row focuses the pane again.
-
-A `ready`, `close`, `say` or `review` row, the `open` row of `laura tail`, a `highlight` row that cleared the highlight, a `diff` row that turned the diff view off and a `focus` row on the shell show nothing again.
-
-When Laura can't show a command again, Laura changes nothing and shows one of these notices in the drawer:
-
-- `⚠ No pane shows <name>. Open it again to show this row.` when no pane shows the row's file.
-- `⚠ <path> no longer exists.` when an `open` row's file is gone.
-- `⚠ No element matches <selector> in pane #<n>.` when the element is gone from the page.
-- `⚠ The page in pane #<n> isn't ready. Try again once it has loaded.` while the page loads or shows a dialog.
-- `⚠ Pane #<n> is frozen. Submit or refresh its inline review first.` when the pane is frozen.
-- `⚠ Pane #<n> shows nothing on line <n> now.` when the file changed and a `highlight` row's lines now show nothing, such as a blank line between two blocks. For more than one line, the notice names the range, such as `lines 12–13`.
-- `⚠ Pane #<n> is an editor pane, which shows no highlight or diff.` when an editor pane shows the file of a `highlight` row of lines or a `diff` row.
-- `⚠ To start Laura's browser again, press Ctrl+R in a browser pane.` when Laura's browser exited.
+### Open a file from the shell
 
 To open a file that the agent names in the chat, click the file's path in the shell, such as `src/profile.ts:41`. Laura opens the file in a pane, or focuses the pane that shows the file, and puts the cursor on line 41, in the middle of the pane. When line 41 is already on screen, Laura moves only the cursor. Laura flashes line 41 once in green, so that you can find it. In an editor pane, Laura puts the cursor of the file view on line 41. The pane takes the focus, so Laura closes the drawer.
 

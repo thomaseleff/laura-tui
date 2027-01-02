@@ -166,8 +166,8 @@ pub enum Message {
         #[serde(default)]
         body: Option<String>,
     },
-    /// The agent's words to the user, in markdown. Laura journals them and shows them in the
-    /// History; the TUI shows their first line as a notice.
+    /// The agent's words to the user, in markdown. Laura journals them and shows them on the
+    /// shell button; the TUI shows their first line as a notice.
     Say { body: String },
     /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
     /// `session_id`, `source` a `SessionStart`'s `source`, `reason` a `SessionEnd`'s `reason`,

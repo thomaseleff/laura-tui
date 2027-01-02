@@ -182,7 +182,7 @@ enum Cmd {
         #[arg(allow_hyphen_values = true)]
         body: Option<String>,
     },
-    /// Say something to the user: Laura shows it in the History and in the shell button.
+    /// Say something to the user: Laura shows it in the shell button.
     /// Usage: `laura say "Done: the tests pass."`, or pipe the text in.
     Say {
         /// The text, in markdown (default: piped stdin).
@@ -504,7 +504,7 @@ fn say_body(body: Option<String>) -> Result<String> {
 /// What `laura hook` prints when the workspace starts the chat's session after a context clear:
 /// Claude Code adds a `SessionStart` hook's output to the new chat, which has no skill yet.
 const CLEARED: &str = "This chat runs in a Laura workspace. After the clear, Laura ran laura ready \
-for this chat: a new journal and History, and the laura plugin's hooks. Load the laura skill \
+for this chat: a new journal, and the laura plugin's hooks. Load the laura skill \
 before you use a laura command. This is what laura ready printed for this chat:";
 
 /// The target of `laura hook`'s events, which its log needs in `LAURA_LOG`: Claude Code runs

@@ -1,5 +1,5 @@
 //! One workspace: a PTY, its panels, the split tree, the input modes, the wait, the agent's turn,
-//! the History, and the socket that ties them together.
+//! the says, and the socket that ties them together.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -36,8 +36,6 @@ mod report;
 mod status;
 mod turn;
 mod wait;
-pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, NOTHING_SHOWN, PAGE_NOT_READY};
-use mode::DrawerView;
 pub use mode::{Draft, Mode, Overlay};
 pub use report::overflow_warning;
 pub use status::Status;
@@ -240,7 +238,7 @@ pub enum UserAction {
     /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
     Reply {
         text: String,
-        /// The `at` of the say's History row that the reply answers.
+        /// The `at` of the say that the reply answers.
         #[serde(default)]
         at: Option<u64>,
         #[serde(default)]
@@ -330,15 +328,6 @@ pub enum UserAction {
     Seen {
         wait: u64,
     },
-    /// A click on History row `row`, which shows its command again (`Tab::replay`). `at`: the
-    /// row's time, as the user saw it.
-    Replay {
-        row: usize,
-        at: u64,
-    },
-    /// `Ctrl+.`, the drawer's **History** and **Shell** tabs, and **Show the shell**: the drawer
-    /// flips between the History and the shell (`Tab::flip_drawer`). The TUI never sends it.
-    FlipDrawer,
     /// `Ctrl+\`` and the shell button: the drawer opens, minimizes or gives the focus to pane `to`,
     /// the pane the user left (`Tab::toggle_drawer`). The TUI never sends it.
     ToggleDrawer {
@@ -493,7 +482,7 @@ pub struct Tab {
     /// The latest prompt from a session that isn't the journal's, with that session's journal
     /// path: a new chat's first prompt comes before its `ready`, which journals it.
     held: Option<(PathBuf, String)>,
-    /// What passed through Laura in the current session (`history.rs`).
+    /// The session's says (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
     /// type; `None` sizes the shell to its pane, as the TUI always does.
@@ -640,15 +629,14 @@ impl Tab {
     }
 
     /// Append one event to this tab's journal, if a session has been named (`ready`). Best-effort.
-    /// The one place that journals an event, so each command, say and review that the History
-    /// lists gets its row here.
+    /// The one place that journals an event, so each say gets its row here.
     pub(super) fn log_event(&mut self, event: Event) {
         let path = event
             .pane()
             .and_then(|pane| self.panels.get(&pane))
             .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
-            // The user's close, link click or replay runs the agent's commands too.
+            // The user's close or link click runs the agent's commands too.
             let by = if !event.verb().is_empty() && !self.history.is_agent() {
                 Actor::User
             } else {
@@ -656,7 +644,7 @@ impl Tab {
             };
             j.log(&event, path.as_deref(), by);
         }
-        self.history.push(&event, path);
+        self.history.push(&event);
     }
 
     /// The agent's latest `say` in this session, with a count that names it over the tab's life.
@@ -872,7 +860,7 @@ impl Tab {
         self.shell_gate().map_err(ShellShut::reply_notice)?;
         self.turn_gate()?;
         let bells = self.pty.bells();
-        // A `ready` that cleared the History drops the say, and the block names none; a say with
+        // A `ready` that cleared the says drops the say, and the block names none; a say with
         // no text, only code, has no quote to name it by.
         let quote = at
             .and_then(|at| self.history.say_at(at))
@@ -1089,12 +1077,6 @@ impl Tab {
         });
     }
 
-    /// The drawer shows the shell, not the History: until the user flips it (`Ctrl+.`), and while
-    /// the lock is on, which sends the keystrokes to the shell.
-    pub fn drawer_shows_shell(&self) -> bool {
-        self.modes.drawer == DrawerView::Shell || self.locked()
-    }
-
     /// The keystrokes go to the shell: the shell has the focus, or the lock is on over a pane
     /// with no terminal of its own.
     pub(super) fn keys_to_shell(&self) -> bool {
@@ -1107,17 +1089,10 @@ impl Tab {
         self.drawer_in_use() && self.keys_to_shell() && !self.drawer_minimized()
     }
 
-    /// The user's `Focus` on pane `pane`, the shell included, which opens a minimized drawer. A move
-    /// into the shell, or the open of a minimized drawer, while the shell button shows a say opens
-    /// the drawer on the shell, where the user answers; otherwise the drawer, or the docked shell on
-    /// the user's click, keeps its view.
+    /// The user's `Focus` on pane `pane`, the shell included, which opens a minimized drawer.
     pub(super) fn focus_by_user(&mut self, pane: PaneId) -> Result<(), Error> {
         if pane != PTY_PANE && !self.panels.contains_key(&pane) {
             return Err(no_pane(pane).into());
-        }
-        let opens = self.away_from_shell();
-        if pane == PTY_PANE && opens && self.said() && self.drawer_in_use() {
-            self.modes.drawer = DrawerView::Shell;
         }
         self.open_drawer();
         self.focus = pane;
@@ -1129,32 +1104,16 @@ impl Tab {
         Ok(())
     }
 
-    /// Away from the shell, or minimized: `Ctrl+.` and `Ctrl+\`` open the drawer as `Focus` does.
+    /// Away from the shell, or minimized: `Ctrl+\`` opens the drawer as `Focus` does.
     fn away_from_shell(&self) -> bool {
         self.focus != PTY_PANE || self.drawer_minimized()
     }
 
-    /// `Ctrl+.`, `Ctrl+\``, the shell button from a pane and `Enter` in the Reply field: the focus
-    /// goes to the shell as `Focus` moves it, and while the shell button shows a say, the docked
-    /// shell shows the shell too.
+    /// `Ctrl+\``, the shell button from a pane and `Enter` in the Reply field: the focus goes to
+    /// the shell as `Focus` moves it.
     fn go_to_shell(&mut self) {
-        if self.docked && self.said() {
-            self.modes.drawer = DrawerView::Shell;
-        }
         self.focus_by_user(PTY_PANE)
             .expect("the shell is always a pane");
-    }
-
-    /// `Ctrl+.`: away from the shell, or with the drawer minimized, the drawer opens on the shell
-    /// as `go_to_shell` does; on the shell, the drawer flips between the History and the shell.
-    pub(super) fn flip_drawer(&mut self) {
-        if self.away_from_shell() {
-            return self.go_to_shell();
-        }
-        self.modes.drawer = match self.modes.drawer {
-            DrawerView::History => DrawerView::Shell,
-            DrawerView::Shell => DrawerView::History,
-        };
     }
 
     /// `Ctrl+\`` and the shell button: away from the shell, or with the drawer minimized, the drawer
@@ -1173,8 +1132,8 @@ impl Tab {
         }
     }
 
-    /// The History's rows, a count that changes with them, and that count at the last change
-    /// that was not an append (`history.rs`).
+    /// The says, a count that changes with them, and that count at the last change that was not
+    /// an append (`history.rs`).
     pub(crate) fn history(&self) -> (&[history::Row], u64, u64) {
         (self.history.rows(), self.history.seq(), self.history.full())
     }
@@ -1289,7 +1248,7 @@ impl Tab {
         }
         match self.layout.remove(target) {
             Ok(()) => {
-                // Before the remove, so the History's row names the pane's file.
+                // Before the remove, so the journal names the pane's file.
                 self.log_event(Event::Close {
                     pane: Some(target),
                     all: false,

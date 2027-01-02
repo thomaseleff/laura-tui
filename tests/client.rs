@@ -407,62 +407,7 @@ fn ctrl_backquote_focuses_the_shell() -> Result<()> {
     Ok(())
 }
 
-/// The drawer stays on the shell through a say, minimized (#293), and its xterm takes the
-/// keystrokes; `Ctrl+.` opens it, then flips the drawer to the History, which takes them, and back.
-#[test]
-fn ctrl_period_flips_the_drawer() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    r.drive(&["ready", "--agent", "claude"]);
-    const SHELL: &str = concat!(
-        "layout.drawer_view === 'shell' && !acts.length",
-        " && !document.querySelector('#p0 .history').checkVisibility()",
-        " && document.querySelector('#p0 .term').checkVisibility({visibilityProperty: true})",
-        " && !!document.activeElement.closest('#p0 .term')"
-    );
-    r.drive(&["say", "hello from the agent"]);
-    c.until(
-        &mut r,
-        "the say",
-        "!!document.querySelector('#p0 .history .te.say')",
-    );
-    c.until(
-        &mut r,
-        "the minimized shell",
-        &format!("{SHELL} && !layout.drawer_open"),
-    );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the open shell",
-        &format!("{SHELL} && layout.drawer_open"),
-    );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History",
-        concat!(
-            "layout.drawer_view === 'history' && !acts.length",
-            " && document.querySelector('#p0 .history').checkVisibility()",
-            " && !document.querySelector('#p0 .term').checkVisibility({visibilityProperty: true})",
-            " && document.activeElement === document.querySelector('#p0 .history .list')",
-            // The History keeps the shell's icon and the agent's name (#326).
-            " && document.querySelector('#p0 .head > .ic').checkVisibility()",
-            " && document.querySelector('#p0 .head .nm').textContent === 'claude'"
-        ),
-    );
-    assert!(!r.tab.drawer_shows_shell(), "Laura's drawer view");
-    c.press(CTRL_PERIOD);
-    c.until(&mut r, "the shell again", SHELL);
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A `>` quote in a markdown file pane and in a say in the History ends with its text, with no
-/// empty band under it (#454).
+/// A `>` quote in a markdown file pane ends with its text, with no empty band under it (#454).
 #[test]
 fn a_quote_ends_with_its_text() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -475,118 +420,13 @@ fn a_quote_ends_with_its_text() -> Result<()> {
     let q = dir.path().join("q.md");
     std::fs::write(&q, "# Q\n\n> A quote.\n")?;
     r.drive(&["open", "--no-focus", &q.to_string_lossy()]);
-    r.drive(&["say", "> A quoted say."]);
+    let sel = "#p1 .md blockquote";
     c.until(
         &mut r,
-        "the say",
-        "!!document.querySelector('#p0 .history .te.hr .body blockquote')",
+        "the quote in view",
+        &format!("!acts.length && !!document.querySelector({sel:?})?.checkVisibility()"),
     );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the open shell",
-        "layout.drawer_open && !acts.length",
-    );
-    c.press(CTRL_PERIOD);
-    let sel = "#p1 .md blockquote, #p0 .te.hr .body blockquote";
-    c.until(
-        &mut r,
-        "both quotes in view",
-        &format!(
-            "layout.drawer_view === 'history' && !acts.length \
-             && [...document.querySelectorAll({sel:?})].filter(q => q.checkVisibility()).length === 2"
-        ),
-    );
-    assert_eq!(
-        c.eval(&format!("{QUOTE_BANDS}({sel:?})")),
-        Ok(json!([0, 0]))
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A say that comes while the drawer shows the shell is in view once the History shows: the client
-/// scrolls the History to its last row.
-#[test]
-fn a_say_while_the_shell_shows_is_in_view() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let tall = (1..=40)
-        .map(|i| format!("p{i}"))
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    r.drive(&["say", &tall]);
-    c.until(
-        &mut r,
-        "the tall say's row",
-        "document.querySelector('#p0 .history .list').textContent.includes('p40') && layout.focus === 0 && !acts.length",
-    );
-    r.drive(&["say", "the-last-say"]);
-    c.until(
-        &mut r,
-        "the last say's row",
-        "document.querySelector('#p0 .history .list').textContent.includes('the-last-say')",
-    );
-    // The say minimized the drawer (#293): the first `Ctrl+.` opens it on the shell, the second
-    // shows the History.
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the open drawer",
-        "layout.drawer_open && !acts.length",
-    );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the last say in view",
-        concat!(
-            "layout.drawer_view === 'history' && !acts.length",
-            " && (l => l.textContent.includes('the-last-say') && l.scrollHeight > l.clientHeight",
-            " && l.scrollTop + l.clientHeight >= l.scrollHeight - 1)(document.querySelector('#p0 .history .list'))"
-        ),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// `F12` over the History shows the shell, which takes the keystrokes, until the second `F12`
-/// brings the History back.
-#[test]
-fn f12_shows_the_shell_until_the_unlock() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.until(&mut r, "the shell", "layout.focus === 0 && !acts.length");
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History",
-        "layout.drawer_view === 'history' && !acts.length",
-    );
-    c.press(F12);
-    c.until(
-        &mut r,
-        "the shell, with the keystrokes",
-        "layout.drawer_view === 'shell' && !acts.length && !!document.activeElement.closest('#p0 .term')",
-    );
-    c.type_text("echo locked-key");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the echo in the shell",
-        &format!("{SHELL_LINES}.some(l => l.trim() === 'locked-key')"),
-    );
-    c.press(F12);
-    c.until(
-        &mut r,
-        "the History again",
-        "layout.drawer_view === 'history' && !acts.length",
-    );
+    assert_eq!(c.eval(&format!("{QUOTE_BANDS}({sel:?})")), Ok(json!([0])));
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -730,56 +570,6 @@ fn a_click_in_an_html_page_folds_the_shell_buttons_say() -> Result<()> {
     Ok(())
 }
 
-/// The centre of the History's first row, once the drawer shows the History.
-const ROW_AT: &str = "layout.drawer_view === 'history' && !acts.length && (() => { \
-    const b = document.querySelector('#p0 .te.hr[data-i=\"0\"]')?.getBoundingClientRect(); \
-    return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()";
-
-/// A click on a History row shows its command again: its pane takes the focus, which closes the
-/// drawer, and `` Ctrl+` `` opens the drawer on the History again, with no say on the shell button.
-/// A row whose file is gone shows its notice in the drawer.
-#[test]
-fn a_click_on_a_history_row_shows_its_command_again() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let dir = tempfile::tempdir()?;
-    let a = dir.path().join("a.md");
-    std::fs::write(&a, "# A\n\none\n")?;
-    let a = a.to_string_lossy().into_owned();
-    r.drive(&["open", &a, "--no-focus"]);
-    r.drive(&["close", "1"]);
-    c.until(&mut r, "the shell", "layout.focus === 0 && !acts.length");
-    c.press(CTRL_PERIOD);
-    let at = c.until(&mut r, "the open row", ROW_AT);
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "a.md focused, the drawer closed",
-        "layout.focus === 2 && !acts.length && !document.getElementById('p0').classList.contains('open')",
-    );
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the drawer on the History",
-        "layout.focus === 0 && layout.drawer_view === 'history' && !acts.length \
-         && document.getElementById('p0').classList.contains('open')",
-    );
-    r.drive(&["close", "2"]);
-    std::fs::remove_file(&a)?;
-    let at = c.until(&mut r, "the open row", ROW_AT);
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "the notice in the drawer",
-        "document.querySelector('#p0 #notice.on')?.textContent.endsWith('a.md no longer exists.')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
 /// The diff view shows each thread's card below its line's own row: below `keep`, and below `+new`,
 /// not below the `-old` row before it, which carries the same line. The last line's card follows the
 /// deleted end of the file, `-gone`.
@@ -915,7 +705,7 @@ fn a_markdown_panes_margin_grows_with_the_pane() -> Result<()> {
 }
 
 /// A click on the shell button while it shows a say opens the drawer on the shell, where the user
-/// answers, though the drawer last showed the History.
+/// answers.
 #[test]
 fn a_click_on_the_shell_buttons_say_opens_the_drawer_on_the_shell() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -923,13 +713,6 @@ fn a_click_on_the_shell_buttons_say_opens_the_drawer_on_the_shell() -> Result<()
     };
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
-    c.until(&mut r, "the shell", "layout.focus === 0 && !acts.length");
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History",
-        "layout.drawer_view === 'history' && !acts.length",
-    );
     let _dir = file_focused(&mut r, &c)?;
     r.drive(&["say", "Run the tests?"]);
     let at = c.until(
@@ -942,149 +725,14 @@ fn a_click_on_the_shell_buttons_say_opens_the_drawer_on_the_shell() -> Result<()
     c.until(
         &mut r,
         "the drawer on the shell",
-        "layout.focus === 0 && layout.drawer_view === 'shell' && !acts.length \
+        "layout.focus === 0 && !acts.length \
          && document.getElementById('p0').classList.contains('open')",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
 
-/// The History's first row keeps its time on one line in a 12-hour clock: the time fits its column,
-/// and in a narrow window the long target ends in `…` instead.
-#[test]
-fn a_history_rows_time_stays_on_one_line() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.set_locale("en-US");
-    let dir = tempfile::tempdir()?;
-    let a = dir.path().join(format!("{}.md", "long-name-".repeat(12)));
-    std::fs::write(&a, "# A\n")?;
-    r.drive(&["open", &a.to_string_lossy(), "--no-focus"]);
-    c.until(&mut r, "the shell", "layout.focus === 0 && !acts.length");
-    c.press(CTRL_PERIOD);
-    // Row `i`'s time ends in `clock`, on one line in its column. A text takes one rect for each line;
-    // a target that doesn't wrap overflows its column.
-    let one_line = |i: u32, clock: &str| {
-        format!(
-            "layout.drawer_view === 'history' && !acts.length && (row => {{ \
-            if (!row) return false; \
-            const lines = el => {{ const g = document.createRange(); g.selectNodeContents(el.firstChild); \
-                return g.getClientRects().length; }}; \
-            const tm = row.querySelector('.tm'), tg = row.querySelector('.tg'); \
-            return {clock}.test(tm.textContent) && lines(tm) === 1 && tm.scrollWidth <= tm.clientWidth \
-                && tg.scrollWidth > tg.clientWidth; \
-            }})(document.querySelector('#p0 .te.hr[data-i=\"{i}\"]'))"
-        )
-    };
-    c.until(&mut r, "the time on one line", &one_line(0, "/[AP]M$/"));
-    c.resize(420, 800);
-    c.until(
-        &mut r,
-        "the time on one line, narrow",
-        &one_line(0, "/[AP]M$/"),
-    );
-    // A clock that is wider than "12:59 PM" widens the time column.
-    c.set_locale("en-CA");
-    let b = dir.path().join(format!("{}.md", "other-name-".repeat(12)));
-    std::fs::write(&b, "# B\n")?;
-    r.drive(&["open", &b.to_string_lossy(), "--no-focus"]);
-    c.until(
-        &mut r,
-        "the en-CA time on one line",
-        &one_line(1, "/[ap]\\.m\\.$/"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// `Tab` from the History's list focuses a row that a click shows again, and `Enter` on the row
-/// shows its command again.
-#[test]
-fn enter_on_a_focused_history_row_shows_its_command_again() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let dir = tempfile::tempdir()?;
-    let a = dir.path().join("a.md");
-    std::fs::write(&a, "# A\n\none\n")?;
-    r.drive(&["open", &a.to_string_lossy(), "--no-focus"]);
-    c.until(
-        &mut r,
-        "the open row",
-        "layout.focus === 0 && !acts.length && !!document.querySelector('#p0 .te.hr[data-i]')",
-    );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History's list focused",
-        "layout.drawer_view === 'history' && !acts.length \
-         && document.activeElement === document.querySelector('#p0 .history .list')",
-    );
-    c.press(TAB);
-    c.until(
-        &mut r,
-        "the open row focused",
-        "document.activeElement.matches('#p0 .te.hr[data-i]')",
-    );
-    c.press(ENTER);
-    c.until(&mut r, "a.md focused", "layout.focus === 1 && !acts.length");
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A mode takes `Enter` before a focused History row: under the quit question, `Enter` closes the
-/// question and shows no command again.
-#[test]
-fn the_quit_question_takes_enter_from_a_focused_history_row() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    let dir = tempfile::tempdir()?;
-    let a = dir.path().join("a.md");
-    std::fs::write(&a, "# A\n\none\n")?;
-    r.drive(&["open", &a.to_string_lossy(), "--no-focus"]);
-    c.until(
-        &mut r,
-        "the open row",
-        "layout.focus === 0 && !acts.length && !!document.querySelector('#p0 .te.hr[data-i]')",
-    );
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History's list focused",
-        "layout.drawer_view === 'history' && !acts.length \
-         && document.activeElement === document.querySelector('#p0 .history .list')",
-    );
-    c.press(TAB);
-    c.until(
-        &mut r,
-        "the open row focused",
-        "document.activeElement.matches('#p0 .te.hr[data-i]')",
-    );
-    c.press(CTRL_Q);
-    c.until(
-        &mut r,
-        "the quit question",
-        &format!("{QUIT} && !acts.length"),
-    );
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the quit question closes, the shell keeps the focus",
-        &format!("!({QUIT}) && !acts.length && layout.focus === 0"),
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// A view that opens after the agent's say shows the say in the History and in the shell button.
+/// A view that opens after the agent's say shows the say in the shell button.
 /// A screen reader reads only a say that comes while the page is open.
 #[test]
 fn a_view_that_opens_after_a_say_shows_it() -> Result<()> {
@@ -1096,8 +744,8 @@ fn a_view_that_opens_after_a_say_shows_it() -> Result<()> {
     let c = Client::open(&mut r, &path);
     c.until(
         &mut r,
-        "the say in the History, not read out",
-        "document.querySelector('#p0 .history .te.say')?.textContent.includes('said before the view') \
+        "the say on the shell button, not read out",
+        "document.querySelector('#sbtn .said')?.textContent.includes('said before the view') \
          && document.getElementById('saylive').textContent === ''",
     );
     r.drive(&["say", "said after"]);
@@ -1110,48 +758,7 @@ fn a_view_that_opens_after_a_say_shows_it() -> Result<()> {
     Ok(())
 }
 
-/// A click on a markdown link in a say opens its file, from the folder Laura started in (the
-/// crate, the rig's folder).
-#[test]
-fn a_link_in_a_say_opens_its_file() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    r.drive(&["say", "Read [the CLI](docs/cli.md#commands)"]);
-    c.until(
-        &mut r,
-        "the say's row",
-        "!!document.querySelector('#p0 .history a[data-href]') && layout.focus === 0 && !acts.length",
-    );
-    // The say minimized the drawer (#293): the first `Ctrl+.` opens it on the shell, the second
-    // shows the History.
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the open drawer",
-        "layout.drawer_open && !acts.length",
-    );
-    c.press(CTRL_PERIOD);
-    let at = c.until(
-        &mut r,
-        "the say's link",
-        "(() => { \
-           const b = document.querySelector('#p0 .history a[data-href]')?.getBoundingClientRect(); \
-           return b?.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
-    );
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    c.until(
-        &mut r,
-        "cli.md in a focused file pane",
-        "layout.panes.some(p => p.id === layout.focus && p.kind === 'file' && p.name === 'cli.md')",
-    );
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
-/// `Enter` under the help closes the help over the History, and writes nothing into the shell.
+/// `Enter` under the help closes the help.
 #[test]
 fn enter_under_the_help_closes_the_help() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -1160,12 +767,6 @@ fn enter_under_the_help_closes_the_help() -> Result<()> {
     let mut r = bare()?;
     let c = Client::open(&mut r, &path);
     c.until(&mut r, "the shell", "layout.focus === 0 && !acts.length");
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History's focus",
-        "layout.drawer_view === 'history' && !acts.length && document.activeElement === document.querySelector('#p0 .history .list')",
-    );
     c.press(CTRL_H);
     c.until(
         &mut r,
@@ -1177,11 +778,6 @@ fn enter_under_the_help_closes_the_help() -> Result<()> {
         &mut r,
         "no help",
         "!layout.modes.includes('help') && !acts.length",
-    );
-    assert_eq!(
-        c.eval("layout.drawer_view"),
-        Ok(json!("history")),
-        "Enter flipped the drawer"
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())
@@ -1433,11 +1029,6 @@ fn ctrl_enter_submits_the_comment_at_once() -> Result<()> {
             "!document.querySelector('.draft textarea') \
              && {SHELL_LINES}.some(l => l.includes('[user] Fix this now'))"
         ),
-    );
-    c.until(
-        &mut r,
-        "the History's review row counts one thread",
-        "document.querySelector('#p0 .history .te.review')?.textContent.includes('1 thread')",
     );
     assert_eq!(r.tab.panels[&1].thread_count(), 0);
     assert_eq!(c.errors(), json!([]));
@@ -2193,51 +1784,6 @@ fn ctrl_p_to_a_file_pane_keeps_the_wait() -> Result<()> {
     Ok(())
 }
 
-/// A click in the History during a wait with no say keeps the wait: only the shell's own view ends it.
-#[test]
-fn a_click_in_the_history_keeps_the_wait() -> Result<()> {
-    let Some((path, _one)) = chrome() else {
-        return Ok(());
-    };
-    if !cfg!(unix) {
-        return Ok(()); // the shell rings the bell only on unix, as in `ring`
-    }
-    let mut r = bare()?;
-    let c = Client::open(&mut r, &path);
-    c.until(
-        &mut r,
-        "the shell",
-        "layout.drawer_view === 'shell' && !acts.length && !!document.activeElement.closest('#p0 .term')",
-    );
-    // No say came, so the bell begins a wait with no say.
-    c.type_text("printf '\\007'");
-    c.press(ENTER);
-    c.until(
-        &mut r,
-        "the wait with no say",
-        "layout.waiting && layout.unsaid && layout.drawer_view === 'shell'",
-    );
-    c.press(CTRL_PERIOD);
-    let at = c.until(
-        &mut r,
-        "the History",
-        "layout.drawer_view === 'history' && !acts.length && (() => { \
-           const b = document.querySelector('#p0 .history').getBoundingClientRect(); \
-           return b.width && [b.x + b.width / 2, b.y + b.height / 2]; })()",
-    );
-    c.click(at[0].as_f64().unwrap_or(0.0), at[1].as_f64().unwrap_or(0.0));
-    // A round trip after the click's `seen`, if any.
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the shell again",
-        "layout.drawer_view === 'shell' && !acts.length",
-    );
-    assert!(r.tab.waiting(), "the wait");
-    assert_eq!(c.errors(), json!([]));
-    Ok(())
-}
-
 /// #354: in a frame on the Laura server's page, the page shows the other workspaces, so the top bar
 /// shows the session label without the Laura logo and the workspace switcher's menu.
 #[test]
@@ -2592,26 +2138,6 @@ fn a_minimized_drawer_shows_the_say_and_opens_on_a_keystroke() -> Result<()> {
         "the echo from the button",
         &format!("{SHELL_LINES}.some(l => l.trim() === 'button')"),
     );
-    // On the History, the History's list has the keystrokes: a keystroke there opens the drawer too.
-    c.press(CTRL_PERIOD);
-    c.until(
-        &mut r,
-        "the History",
-        "layout.drawer_view === 'history' && !acts.length",
-    );
-    c.press(CTRL_BACKQUOTE);
-    c.until(
-        &mut r,
-        "the minimized History",
-        "!layout.drawer_open && !acts.length \
-         && document.activeElement === document.querySelector('#p0 .history .list')",
-    );
-    c.press(N);
-    c.until(
-        &mut r,
-        "the open History",
-        "layout.drawer_open && layout.drawer_view === 'history' && !acts.length",
-    );
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
@@ -2651,7 +2177,7 @@ fn the_reply_field_answers_a_say() -> Result<()> {
         &mut r,
         "the reply in the shell and the open drawer",
         &format!(
-            "layout.drawer_open && layout.focus === 0 && layout.drawer_view === 'shell' && !acts.length \
+            "layout.drawer_open && layout.focus === 0 && !acts.length \
              && document.getElementById('reply').value === '' \
              && {SHELL_LINES}.some(l => l.includes('x yes')) \
              && {SHELL_LINES}.some(l => l.includes('[laura reply · re: \"Run the tests?\"]'))"
