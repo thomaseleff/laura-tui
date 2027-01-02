@@ -1201,7 +1201,8 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         "old",
         &[
             json!({"type": "ready", "ts": 1_000, "pid": 1, "title": old_title, "root": format!("{home}/{alpha}/{alpha}")}),
-            json!({"type": "say", "ts": 2_000, "body": "The giraffe is done."}),
+            json!({"type": "prompt", "ts": 1_500, "body": "See:\n<pasted_content id=\"1\">\nline one\nline two\n</pasted_content id=\"1\">"}),
+            json!({"type": "say", "ts": 2_000, "body": "> The giraffe is done."}),
         ],
     )?;
     write(
@@ -1251,6 +1252,9 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     );
     c.wait("the mark on the chosen row alone", &marked, || {});
     assert_eq!(c.eval(CUT), Ok(json!([])), "a long title and folder");
+    // A paste and a `>` quote end with their text, with no empty band under it.
+    let bands = format!("{}('#sessions blockquote')", client_rig::QUOTE_BANDS);
+    assert_eq!(c.eval(&bands), Ok(json!([0, 0])), "the paste and the quote");
 
     // The filter button opens the folders: name, parent and count, newest first.
     click_on(&c, "#sfbtn")?;

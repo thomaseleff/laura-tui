@@ -689,6 +689,8 @@ kbd {
 .md ul, .md ol { padding-left: 1.5em; }
 /* A callout: a tint and a thin border, with no left bar, so the cursor's bar stays the only one. */
 .md blockquote { padding: 8px 12px; background: #448aff12; border: 1px solid #448aff4d; border-radius: 8px; }
+/* The quote's padding holds its last child's margin, which `.md > :last-child` resets only at the top. */
+.md blockquote > :last-child { margin-bottom: 0; }
 .md pre, .md table { overflow-x: auto; }
 .md img { max-width: 100%; }
 .md pre, .md code { font-family: var(--mono); }

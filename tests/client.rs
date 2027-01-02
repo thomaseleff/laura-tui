@@ -461,6 +461,50 @@ fn ctrl_period_flips_the_drawer() -> Result<()> {
     Ok(())
 }
 
+/// A `>` quote in a markdown file pane and in a say in the History ends with its text, with no
+/// empty band under it (#454).
+#[test]
+fn a_quote_ends_with_its_text() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    r.drive(&["ready", "--agent", "claude"]);
+    let dir = tempfile::tempdir()?;
+    let q = dir.path().join("q.md");
+    std::fs::write(&q, "# Q\n\n> A quote.\n")?;
+    r.drive(&["open", "--no-focus", &q.to_string_lossy()]);
+    r.drive(&["say", "> A quoted say."]);
+    c.until(
+        &mut r,
+        "the say",
+        "!!document.querySelector('#p0 .history .te.hr .body blockquote')",
+    );
+    c.press(CTRL_PERIOD);
+    c.until(
+        &mut r,
+        "the open shell",
+        "layout.drawer_open && !acts.length",
+    );
+    c.press(CTRL_PERIOD);
+    let sel = "#p1 .md blockquote, #p0 .te.hr .body blockquote";
+    c.until(
+        &mut r,
+        "both quotes in view",
+        &format!(
+            "layout.drawer_view === 'history' && !acts.length \
+             && [...document.querySelectorAll({sel:?})].filter(q => q.checkVisibility()).length === 2"
+        ),
+    );
+    assert_eq!(
+        c.eval(&format!("{QUOTE_BANDS}({sel:?})")),
+        Ok(json!([0, 0]))
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// A say that comes while the drawer shows the shell is in view once the History shows: the client
 /// scrolls the History to its last row.
 #[test]
