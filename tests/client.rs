@@ -1805,6 +1805,42 @@ fn a_stale_layout_leaves_the_closed_pane_selector_closed() -> Result<()> {
     Ok(())
 }
 
+/// #455: the user presses F12 in a pane beside the collapsed shell. Laura's frame from before it
+/// read the lock doesn't take the DOM focus from the shell, so the keystrokes go to the shell.
+#[test]
+fn a_stale_layout_keeps_the_locks_keystrokes_in_the_collapsed_shell() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    collapse(&mut r, 1);
+    c.until(
+        &mut r,
+        "the collapsed shell",
+        &format!("{COLLAPSED} && layout.focus === 1 && !acts.length"),
+    );
+    c.eval("window.staleLayout = JSON.stringify({ ...layout, t: 'layout' })")?;
+    // No `until` between the keystroke and the replay: Laura reads the lock only at the next pump.
+    c.press(F12);
+    let js = "(async () => {
+        ws.onmessage({ data: staleLayout });
+        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+        return !!document.activeElement.closest('#p0 .term');
+    })()";
+    assert_eq!(c.eval(js), Ok(json!(true)));
+    c.type_text("echo lock-key");
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "the open shell and the echo",
+        &format!("!{COLLAPSED} && {SHELL_LINES}.some(l => l.trim() === 'lock-key')"),
+    );
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// #272: the user cancels the comment before Laura's reply to `Esc`. Laura's frame from before it
 /// read the cancel doesn't open the comment's box again.
 #[test]

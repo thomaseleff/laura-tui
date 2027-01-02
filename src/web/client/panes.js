@@ -286,7 +286,10 @@ export function onLayout(m) {
       el.querySelector(".view").classList.remove("emu");
       el.querySelector(".dlgwrap")?.remove();
     }
-    el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
+    // A frame from before Laura read the lock still focuses the pane: while the lock sends the
+    // keystrokes to the collapsed shell, the shell keeps its `focused` class (`lockKey`).
+    const focus = p.id === m.focus || (p.id === 0 && p.collapsed && toShell());
+    el.className = `pane ${p.kind}${focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
       + (p.collapsed ? " collapsed" : "")
       + (unseen.has(p.id) ? " unseen" : "") + (ui.commentMode === p.id ? " comment-mode" : "");
     paintHead(el, p);
