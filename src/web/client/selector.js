@@ -1,7 +1,7 @@
 // The pane selector (`Ctrl+P`) and the help (`Ctrl+H`).
 
 import { $, act, draft, layout, on, setOverlay, ui } from "./state.js";
-import { ic } from "./head.js";
+import { ic, paneIcon } from "./head.js";
 import { focusPane, followFocus, steps, unseen } from "./panes.js";
 import { kbds, paintHint } from "./bottom.js";
 import { authors, avs } from "./review.js";
@@ -59,7 +59,7 @@ function paneRow(p) {
   const b = document.createElement("button");
   b.className = "prow";
   b.dataset.id = p.id;
-  b.innerHTML = `<span class="pid"></span>${ic(p.id === 0 ? "term" : p.icon ?? "file")}`
+  b.innerHTML = `<span class="pid"></span>${ic(paneIcon(p))}`
     + '<span class="name"></span><span class="mute"></span><span class="grow"></span>';
   b.querySelector(".pid").textContent = p.id;
   b.querySelector(".name").textContent = p.name;
@@ -183,9 +183,20 @@ export function pickRow(b, tab) {
 
 $("prows").addEventListener("click", e => pickRow(e.target.closest(".prow"), e.ctrlKey || e.metaKey));
 
-$("findbtn").addEventListener("mousedown", e => e.preventDefault());
+// The spotlight's search field is the pane selector's input. While the selector is closed, a press on
+// the field opens it, as `Ctrl+P` does; an open draft keeps the keystrokes. While it is open, the
+// press places the caret.
+$("spot").querySelector(".find").addEventListener("mousedown", e => {
+  if (on("selector")) return;
+  e.preventDefault();
+  draft() ? followFocus(true) : openSelector();
+});
 
-$("findbtn").addEventListener("click", () => (draft() ? followFocus(true) : openSelector()));
+// `Tab` into the closed field opens the selector too, so the field never holds the keystrokes alone.
+pq.addEventListener("focus", () => on("selector") || (draft() ? followFocus(true) : openSelector()));
+
+// The spotlight sits over the veil, so a press on it outside the field closes the list as the veil's does.
+$("spot").addEventListener("mousedown", e => on("selector") && !e.target.closest(".find") && closeSelector());
 
 export function toggleHelp() {
   setOverlay(on("help") ? null : "help");
@@ -194,14 +205,20 @@ export function toggleHelp() {
   followFocus(true);
 }
 
-// The help and the pane selector show while Laura holds them open.
+// The help and the pane selector's list show while Laura holds them open. A closed selector leaves
+// the search field empty, and without the focus.
 export function paintOverlays() {
   $("help").hidden = !on("help");
   $("popup").hidden = !on("selector");
   veil.hidden = $("help").hidden && $("popup").hidden;
-  // A `layout` frame that Laura sent before it read `Ctrl+P` hides the input for a frame (#272),
-  // and a hidden input loses the focus.
-  if (!$("popup").hidden && document.activeElement !== pq) pq.focus();
+  if (!$("popup").hidden) {
+    // A `layout` frame that Laura sent before it read `Ctrl+P` closes the selector for a frame
+    // (#272), which takes the field's focus.
+    if (document.activeElement !== pq) pq.focus();
+    return;
+  }
+  pq.value = "";
+  if (document.activeElement === pq) followFocus(true);
 }
 
 $("helpbtn").addEventListener("mousedown", e => e.preventDefault());

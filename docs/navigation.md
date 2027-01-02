@@ -11,7 +11,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 | Keystroke | What Laura does |
 |---|---|
-| `Ctrl+P` | Opens the pane selector. Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
+| `Ctrl+P` | Opens the pane selector: Laura puts the focus in the [search field](#the-search-field). Type part of a file name or a pane id, then press `Enter`. A pane id that only one pane matches focuses that pane at once, and `0` focuses the shell. The pane selector also finds a file in the workspace's folder (see [Open a file from the pane selector](#open-a-file-from-the-pane-selector)) and a workspace (see [Switch workspaces](#switch-workspaces)). |
 | ``Ctrl+` `` | Collapses or opens [the shell](#the-shell). A collapse from the shell moves the focus to the pane that you used last, and an open moves the focus to the shell. |
 | `Ctrl+H` | Shows the keystrokes. |
 | `Ctrl+Q` | Quits, after you press `y`. While Neovim has unsaved edits, Laura shows a notice that names the pane instead. |
@@ -26,7 +26,7 @@ Laura passes the keystrokes that it doesn't use to the shell, or to Neovim in an
 
 The pane selector finds a file in the folder that Laura started in, also a file that no pane shows. To open the file:
 
-1. Press `Ctrl+P`.
+1. Click the search field, or press `Ctrl+P`.
 2. Type part of the file's path, such as `navig` for `docs/navigation.md`. Laura lists the panes first, then the files under **Files**.
 3. Select the file with `↑` and `↓`, and press `Enter`. Laura opens the file in a new pane, as `laura open` does.
 
@@ -115,6 +115,38 @@ When the file doesn't exist, or the path names a folder, Laura shows `⚠ The li
 
 When the workspace has no room for another pane, Laura shows `⚠ No room for another pane. Close a pane, then click the link again.` in the shell.
 
+## The spotlight
+
+The spotlight is the white bar below the panes. It holds the search field and one tile for each pane type that is open. The hint line and the [status bar](#status-bar) are on the row below the spotlight.
+
+### The search field
+
+The search field is the input of the pane selector. To find a pane, a file or a workspace:
+
+1. Click the search field, or press `Ctrl+P`.
+2. Type part of a name, a path or a pane id. Laura lists the panes, the files and the workspaces that match above the spotlight.
+3. Press `↑` and `↓` to select a row, then press `Enter`. Laura focuses the pane, opens the file, or switches to the workspace.
+
+To close the list, press `Esc` or click outside the list. Laura empties the search field.
+
+### The tiles
+
+Laura shows one tile for each pane type, in the order of the first pane of each type:
+
+| Tile | Pane type |
+|---|---|
+| Doc | A `.md`, `.markdown` or `.txt` file |
+| Code | Any other file |
+| Log | A tail pane, or a `.log` file |
+| Page | An HTML page |
+| Browser | A browser pane |
+
+- Point at a tile of one pane to see the pane's name and id. Click the tile to focus the pane.
+- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu, with the name and the id of each pane. Click a row to focus that pane.
+- A short blue line under a tile marks the tile of the focused pane.
+
+The pane header and the pane selector show the same icon as the pane's tile.
+
 ## Resize panes
 
 To make a pane larger, drag the line between that pane and the pane beside it. While you drag, Laura shows each side's share of the space, such as `Pane 1 · 60%   Panes 2, 3 · 40%`. Laura stops the line where a pane would get too small. While you drag, the shell and editor panes keep their size. Laura fits them when you stop.
@@ -156,7 +188,7 @@ While another workspace waits for you, the workspace switcher shows an amber dot
 - To close the list, press `Esc` or click outside the list.
 - While a comment box is open, the browser asks before it leaves the workspace, so you do not lose the comment.
 
-The pane selector finds a workspace too. Press `Ctrl+P` and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
+The pane selector finds a workspace too. Click the search field, or press `Ctrl+P`, and type part of a session label or a folder. Laura lists the panes under **Panes**, the files under **Files**, and the other workspaces under **Workspaces**, in the order of the workspace switcher. Press `Enter` to switch to the selected workspace, or `Ctrl+Enter` to open the workspace in a new browser tab.
 
 What Laura shows depends on [the Laura server](workspace.md#the-laura-server):
 
@@ -265,14 +297,14 @@ When a pane is narrower than 160 pixels or shorter than 100 pixels, Laura shows 
 
 ## Status bar
 
-The status bar on the right of the hint line lists what waits on you. Click an item to focus its pane.
+The status bar on the right of the hint line, on the bottom row, lists what waits on you. Click an item to focus its pane.
 
 - `<file> · unsubmitted inline review`: the pane has an unsubmitted inline review. After a failed submit, the item's dot turns red.
 - `<file> · unsaved Neovim edits`: the editor pane has unsaved edits.
 
 ## Notices
 
-Laura shows a notice in the bottom-right corner of its pane, or of the workspace when the notice is for no pane.
+Laura shows a notice in the bottom-right corner of its pane, or of the workspace, above the spotlight, when the notice is for no pane.
 
 | Notice | What to do |
 |---|---|

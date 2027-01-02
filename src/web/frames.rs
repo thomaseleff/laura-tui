@@ -143,14 +143,22 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
         },
     );
     let (added, removed) = p.map_or((0, 0), |p| p.diff_stat);
-    let icon = match p {
-        Some(p) if p.browser => Some("globe"),
-        Some(p) if is_page(p) => Some("page"),
-        Some(p) if p.tail => Some("log"),
-        _ => None,
-    };
+    // The pane's type, which gives its icon and its tile in the spotlight. The shell has none.
+    let ty = p.map(|p| {
+        let ext = Path::new(&p.path)
+            .extension()
+            .map(|e| e.to_string_lossy().to_ascii_lowercase());
+        match ext.as_deref() {
+            _ if p.browser => "browser",
+            _ if is_page(p) => "page",
+            _ if p.tail => "log",
+            Some("log") => "log",
+            Some("md" | "markdown" | "txt") => "doc",
+            _ => "code",
+        }
+    });
     json!({"id": id, "x": r.x, "y": r.y, "w": r.width, "h": r.height,
-           "kind": kind, "pty": pty, "name": name, "icon": icon,
+           "kind": kind, "pty": pty, "name": name, "type": ty,
            // The web app hides a collapsed shell by CSS, and sends no size for it.
            "collapsed": id == PTY_PANE && tab.collapsed(),
            "path": p.map(|p| view::display_path(&p.path)),

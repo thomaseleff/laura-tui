@@ -8,11 +8,12 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 
 - `state.js`: Laura's layout, the socket, `send` and `act`, the wait rule, `esc`, `ui`, and the modes with `mode()`. Every module imports `state.js`, and `state.js` imports nothing.
 - `term.js`: the shell's and each editor pane's xterm.js, `termKeys`, the shell's links (`PATH`), and the grid's cell.
-- `head.js`: the pane header.
+- `head.js`: the pane header, and each pane type's icon.
 - `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the collapsed shell, a browser pane's pointer, `focusPane` and `followFocus`.
 - `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
 - `comment.js`: what a file pane's lines, an HTML page and a browser pane share: the outlines, tags and pins, the place of a page's cursor thread, comment mode, and what `c` comments on.
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
+- `spotlight.js`: the spotlight's tiles and tile menus. Its search field is the pane selector's input (`selector.js`).
 - `history.js`: the says from the `history` frame, whose latest the shell button shows, until #456.
 - `review.js`: threads, the comment's box, the popovers and the draft.
 - `pages.js`: a file pane's rows and pages, and what a pane scrolls to.

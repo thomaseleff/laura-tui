@@ -161,7 +161,7 @@ fn a_browser_pane_shows_the_page() -> Result<()> {
         .and_then(|ps| ps.iter().find(|p| p["id"] == id))
         .expect("the pane");
     assert_eq!(p["kind"], "browser");
-    assert_eq!(p["icon"], "globe");
+    assert_eq!(p["type"], "browser");
     assert!(
         !seen
             .iter()

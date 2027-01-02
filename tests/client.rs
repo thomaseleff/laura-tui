@@ -476,6 +476,171 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
     Ok(())
 }
 
+/// The center of the first element that `sel` finds, as the pointer clicks it.
+#[track_caller]
+fn center(c: &Client, sel: &str) -> (f64, f64) {
+    let js = format!(
+        "(b => [b.x + b.width / 2, b.y + b.height / 2])(document.querySelector({sel:?}).getBoundingClientRect())"
+    );
+    let at = c.eval(&js).unwrap();
+    (at[0].as_f64().unwrap(), at[1].as_f64().unwrap())
+}
+
+/// #456: the spotlight sits 6px below the grid's last row and above the hint line, which sits at
+/// the body's bottom edge, at each window size, with the shell open and collapsed.
+#[test]
+fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    let placed = "(() => {
+        const at = id => document.getElementById(id).getBoundingClientRect();
+        const g = at('grid'), s = at('spot'), h = at('status');
+        return Math.abs(s.top - g.bottom - 6) < 0.5 && s.bottom <= h.top
+            && Math.abs(h.bottom - document.body.clientHeight) < 0.5 && !acts.length;
+    })()";
+    for collapsed in [false, true] {
+        if collapsed {
+            c.press(CTRL_BACKQUOTE);
+            c.until(&mut r, "the collapsed shell", COLLAPSED);
+        }
+        for (w, h) in [(900, 600), (1280, 800), (1517, 911)] {
+            c.resize(w, h);
+            c.until(
+                &mut r,
+                &format!("the spotlight at {w}x{h}, collapsed: {collapsed}"),
+                placed,
+            );
+        }
+    }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: two markdown files and a code file show a doc tile with its count 2 and a code tile. A
+/// click on the doc tile shows its tile menu, a menu row focuses its pane, a click on the code tile
+/// focuses its pane, and the focused pane's tile shows its mark.
+#[test]
+fn two_markdown_files_and_a_code_file_show_two_tiles() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    for (name, body) in [
+        ("a.md", "# A\n"),
+        ("b.md", "# B\n"),
+        ("c.rs", "fn c() {}\n"),
+    ] {
+        let p = dir.path().join(name);
+        std::fs::write(&p, body)?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    let tiles = "[...document.querySelectorAll('#tiles .tile')].map(t => [t.classList[1], t.querySelector('.n')?.textContent ?? null])";
+    c.until(
+        &mut r,
+        "a doc tile of 2 and a code tile",
+        &format!("JSON.stringify({tiles}) === JSON.stringify([['doc', '2'], ['code', null]])"),
+    );
+    let at = center(&c, "[data-type=doc] .tile");
+    c.click(at.0, at.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu",
+        "getComputedStyle(document.querySelector('[data-type=doc] .tmenu')).display === 'block' \
+         && document.querySelectorAll('[data-type=doc] .tmi').length === 2",
+    );
+    let row = center(&c, "[data-type=doc] .tmi[data-id='1']");
+    c.click(row.0, row.1);
+    c.until(
+        &mut r,
+        "pane 1 focused from the menu",
+        "layout.focus === 1 && !acts.length && document.querySelector('[data-type=doc] .tile').matches('.on') \
+         && !document.querySelector('#tiles [data-id=\"3\"]').matches('.on') && !document.querySelector('.tw.open')",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
+    let code = center(&c, "#tiles [data-id='3']");
+    c.click(code.0, code.1);
+    c.until(
+        &mut r,
+        "pane 3 focused from its tile",
+        "layout.focus === 3 && !acts.length && document.querySelector('#tiles [data-id=\"3\"]').matches('.on')",
+    );
+    assert_eq!(r.tab.focus, 3, "Laura's focus");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: a click on the search field and `Ctrl+P` put the focus in the field. A query lists the
+/// matching rows above the spotlight, centered over the workspace, with the shell open and
+/// collapsed. `Enter` focuses the pane, and `Esc` closes the list and empties the field.
+#[test]
+fn the_search_field_lists_the_matches_above_the_spotlight() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let _dir = file_focused(&mut r, &c)?;
+    assert_eq!(
+        c.eval(
+            "[!document.getElementById('findbtn'), document.querySelector('#top .find') === null]"
+        ),
+        Ok(json!([true, true]))
+    );
+    let listed = "(() => {
+        const at = id => document.getElementById(id).getBoundingClientRect();
+        const p = at('popup'), s = at('spot'), g = at('grid');
+        return !document.getElementById('popup').hidden && document.activeElement?.id === 'pq'
+            && p.bottom <= s.top && Math.abs((p.left + p.right) / 2 - (g.left + g.right) / 2) < 1
+            && document.querySelector('#prows .prow.on')?.dataset.id === '1';
+    })()";
+    for collapsed in [false, true] {
+        if collapsed {
+            c.press(CTRL_BACKQUOTE);
+            c.until(&mut r, "the collapsed shell", COLLAPSED);
+        }
+        let field = center(&c, "#spot .find");
+        c.click(field.0, field.1);
+        c.until(
+            &mut r,
+            "the field's focus from a click",
+            "document.activeElement?.id === 'pq' && !document.getElementById('popup').hidden",
+        );
+        c.type_text("five");
+        c.until(&mut r, "the rows above the spotlight", listed);
+        c.press(ESCAPE);
+        c.until(
+            &mut r,
+            "the closed list",
+            "document.getElementById('popup').hidden && document.getElementById('pq').value === '' \
+             && document.activeElement?.id !== 'pq' && !acts.length",
+        );
+    }
+    c.press(CTRL_P);
+    c.until(
+        &mut r,
+        "the field's focus from Ctrl+P",
+        "document.activeElement?.id === 'pq' && !document.getElementById('popup').hidden",
+    );
+    c.type_text("five");
+    c.until(&mut r, "the rows from Ctrl+P", listed);
+    c.press(ENTER);
+    c.until(
+        &mut r,
+        "pane 1 focused",
+        "document.getElementById('popup').hidden && layout.focus === 1 && !acts.length \
+         && document.getElementById('pq').value === ''",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
 /// A `>` quote in a markdown file pane ends with its text, with no empty band under it (#454).
 #[test]
 fn a_quote_ends_with_its_text() -> Result<()> {

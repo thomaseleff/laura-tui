@@ -54,15 +54,16 @@ export function measure() {
 // Cells kept clear left and right of the grid, so the borders don't touch the window's edges.
 const MARGIN = 0.5;
 
-// The bottom line's height (`#status`), below the grid.
-const STATUS = 34;
+// The band below the grid: the spotlight 6px below the grid's last row, and the hint line at the
+// body's bottom edge. The height that the grid's whole rows leave goes between them (style.css).
+const BAND = 76;
 
 export function report() {
   measure();
   // The body, not the window: the body keeps the workspace's minimum size (style.css).
   const { clientWidth: w, clientHeight: h } = document.body;
   const cols = Math.floor(w / cw - 2 * MARGIN);
-  const rows = Math.floor((h - $("top").offsetHeight - STATUS) / ch);
+  const rows = Math.floor((h - $("top").offsetHeight - BAND) / ch);
   const style = document.documentElement.style;
   style.setProperty("--cols", cols);
   style.setProperty("--rows", rows);

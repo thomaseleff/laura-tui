@@ -10,6 +10,7 @@ import { paintHint, paintNotice, paintStatus } from "./bottom.js";
 import { begin, cardClick, draftBox, followDraft, paintThreads } from "./review.js";
 import { dropPage, frameOf, lineAt, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
+import { paintSpotlight } from "./spotlight.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
 
@@ -312,6 +313,7 @@ export function onLayout(m) {
   followFocus();
   paintHint();
   paintStatus();
+  paintSpotlight();
   paintTitle();
   paintNotice();
   // A pane that closes or freezes changes the pane selector's rows.

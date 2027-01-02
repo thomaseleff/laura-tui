@@ -87,6 +87,11 @@ pub(crate) const ASSETS: &[(&str, &str, &[u8])] = &[
         include_bytes!("client/bottom.js"),
     ),
     (
+        "/spotlight.js",
+        "text/javascript",
+        include_bytes!("client/spotlight.js"),
+    ),
+    (
         "/history.js",
         "text/javascript",
         include_bytes!("client/history.js"),

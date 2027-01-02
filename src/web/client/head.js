@@ -13,6 +13,8 @@ const I = {
   file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
   page: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
   log: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  doc: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h4"/>',
+  code: '<path d="m8 8-4 4 4 4"/><path d="m16 8 4 4-4 4"/><path d="m13.5 5-3 14"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   comment: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v6M9 10h6"/>',
   diff: '<path d="M12 4v9M7.5 8.5h9M7.5 19h9"/>',
@@ -27,6 +29,12 @@ const I = {
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>',
 };
+
+// A pane type's icon (`type` in the layout frame). The tile's class is the type. The shell has no type.
+export const TYPES = { browser: "globe", page: "page", log: "log", doc: "doc", code: "code" };
+
+// The icon of pane `p`, in its pane header, its pane selector row and its tile.
+export const paneIcon = p => (p.id === 0 ? "term" : TYPES[p.type]);
 
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
 
@@ -106,8 +114,7 @@ export function paintHead(el, p) {
   const q = s => el.querySelector(".head " + s);
   const show = (s, on) => (q(s).hidden = !on);
   q(".pid").textContent = p.id;
-  // `open --panel` can show a page or a log in a file's pane.
-  q("> .ic").innerHTML = I[p.id === 0 ? "term" : p.icon ?? "file"];
+  q("> .ic").innerHTML = I[paneIcon(p)];
   q(".nm").textContent = p.name;
   // The shell has no path, and an empty `data-tip` would show an empty box.
   if (p.path) paintName(el, p);

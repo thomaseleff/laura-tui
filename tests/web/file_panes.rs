@@ -346,41 +346,58 @@ fn a_diff_hunk_shows_blue_in_light_colors() -> Result<()> {
 }
 
 #[test]
-fn the_layout_names_each_panes_icon() -> Result<()> {
+fn the_layout_names_each_panes_type() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
-    let (_p, page) = file("p.html", "<p>hi</p>\n")?;
-    let (_m, md) = file("m.md", "# hi\n")?;
-    rig.drive(&["open", &page]);
-    rig.drive(&["open", &md]);
+    let files = [
+        ("p.html", "<p>hi</p>\n"),
+        ("m.md", "# hi\n"),
+        ("n.TXT", "hi\n"),
+        ("a.rs", "fn main() {}\n"),
+        ("b.log", "one\n"),
+    ];
+    let mut dirs = Vec::new();
+    for (name, body) in files {
+        let (dir, path) = file(name, body)?;
+        rig.drive(&["open", &path]);
+        dirs.push(dir);
+    }
     let out = rig.run(&["tail", "--title", "t"]);
     assert!(out.status.success());
     let layout = rig
-        .until(&mut ws, "four panes", |f| {
-            matches!(f, Frame::Json(v) if v["t"] == "layout" && v["panes"].as_array().is_some_and(|p| p.len() == 4))
+        .until(&mut ws, "seven panes", |f| {
+            matches!(f, Frame::Json(v) if v["t"] == "layout" && v["panes"].as_array().is_some_and(|p| p.len() == 7))
         })
         .json();
-    let icons: Vec<_> = layout["panes"]
+    let types: Vec<(String, Value)> = layout["panes"]
         .as_array()
         .into_iter()
         .flatten()
         .map(|p| {
             (
                 p["name"].as_str().unwrap_or("").to_string(),
-                p["icon"].clone(),
+                p["type"].clone(),
             )
         })
         .collect();
-    let icon = |name: &str| {
-        icons
+    let ty = |name: &str| {
+        types
             .iter()
-            .find(|(n, _)| n.as_str() == name)
-            .map(|(_, i)| i.clone())
+            .find(|(n, _)| n == name)
+            .map(|(_, t)| t.clone())
     };
-    assert_eq!(icon("p.html"), Some(json!("page")), "{icons:?}");
-    assert_eq!(icon("m.md"), Some(Value::Null), "{icons:?}");
-    assert_eq!(icon("shell"), Some(Value::Null), "{icons:?}");
-    assert!(icons.iter().any(|(_, i)| i == "log"), "{icons:?}");
+    assert_eq!(ty("p.html"), Some(json!("page")), "{types:?}");
+    assert_eq!(ty("m.md"), Some(json!("doc")), "{types:?}");
+    assert_eq!(ty("n.TXT"), Some(json!("doc")), "{types:?}");
+    assert_eq!(ty("a.rs"), Some(json!("code")), "{types:?}");
+    assert_eq!(ty("b.log"), Some(json!("log")), "{types:?}");
+    assert_eq!(ty("shell"), Some(Value::Null), "{types:?}");
+    // b.log and the tail pane.
+    assert_eq!(
+        types.iter().filter(|(_, t)| t == "log").count(),
+        2,
+        "{types:?}"
+    );
     Ok(())
 }
 
