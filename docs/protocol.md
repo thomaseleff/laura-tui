@@ -34,7 +34,7 @@ Split a pane and render a file in the new pane, or show a page from a URL in a b
 <dl>
 <dt><code>path</code> · string · <strong>required</strong></dt>
 <dd>File to render, or an <code>http://</code> or <code>https://</code> URL for a <a href="workspace.md#show-a-web-app-in-a-browser-pane">browser pane</a>. With a URL, Laura returns <code>error</code> with <code>highlight</code>, <code>diff</code> or <code>edit</code>, and ignores <code>follow</code>. With <code>panel</code> on a browser pane, Laura loads the URL in the same pane.</dd>
-<dt><code>split</code> · integer · <em>default: focused pane</em></dt>
+<dt><code>split</code> · integer · <em>default: focused pane, or the first other pane while the shell has the focus</em></dt>
 <dd>Pane to split.</dd>
 <dt><code>dir</code> · string · <em>optional — absent → inferred</em></dt>
 <dd><code>horizontal</code> or <code>vertical</code>.</dd>
@@ -106,6 +106,8 @@ With `dry_run`, Laura returns a `report` instead of `opened`.
 - In a side-by-side split, the new pane gets 50%.
 - In a stacked split, the new pane gets the rows of its file, up to 50%.
 - With `follow`, `edit` or `diff`, or for an HTML page or a markdown file in the web app, the new pane gets 50%.
+
+When the newest pane has no room, Laura splits the focused pane in half, or the first other pane while the shell has the focus, so that the shell keeps its width.
 
 Setting any one of those fields turns inference off. When a split would shrink a pane below the minimum size Laura can render, Laura returns `error`.
 
@@ -410,9 +412,11 @@ Return the current layout without changing anything.
 
 The report has one entry per pane, with `rect`, `content_rows`, `visible_rows`, `overflow_rows`, and `clipped`, so a client can check whether the content overflows the pane. In the web app, a pane's border takes three rows, so `visible_rows` is the pane's height minus three. For the shell in the web app, `visible_rows` is the shell's row count, the same as `stty size` prints. `kind` is `pty` (the shell), `panel` (a file pane), `editor` (an editor pane, with its `path`), or `browser` (a browser pane, with its URL as `path` and the page's `title`). A pane that the user paused also has `"paused": true`. A pane that a line the user [dragged](navigation.md#resize-panes) sizes also has `"pinned": true`: an `open` doesn't move that line, and `--ratio` sizes only the new split. Editor panes and browser panes report `content_rows: null`, because Neovim and Laura's browser size their own content.
 
-While the web app shows the shell in the [drawer](navigation.md#the-drawer), the shell also has `"drawer": true`, and the shell's `rect` is the whole `area`, because the drawer floats over the panes. The other panes tile the whole `area` without the shell. In this state, a split of the shell splits the first other pane instead, so an `open` with `split: 0` or with the shell focused tiles the panes that the user sees. With no other pane open, the shell also has `"drawer": true`, and the first pane takes the whole `area`.
+In the web app, the shell starts at the left of `area`. While no other pane is open, the shell's `rect` is the left 40% of `area`, and an `open` without split flags gives the new pane the right 60%.
 
-When the user shows the shell as a pane while no other pane is open, the shell's `rect` is the left 40% of `area`. An `open` without split flags then gives the new pane the right 60%.
+While the user [collapsed](navigation.md#collapse-the-shell) the shell in the web app, the shell also has `"collapsed": true`, and the shell's `rect` is the whole `area`, because the user doesn't see the shell. The other panes tile the whole `area` without the shell. In this state, a split of the shell splits the first other pane instead, so an `open` with `split: 0` or with the shell focused tiles the panes that the user sees. With no other pane open, the first pane takes the whole `area`.
+
+An `open` with `focus` moves the focus to the new pane, except while the shell has the focus and the user sees it: then the focus stays in the shell, in the web app and the TUI.
 
 ### `ready`
 
@@ -462,11 +466,11 @@ Mark the workspace as hosting an agent, which enables commenting and submitting 
 
 `journal` is the path to the session's journal. `experimental` lists the experimental features enabled in the workspace (`editor`: editor panes; see the [CLI reference](cli.md#experimental-features)), and is empty when none are enabled. `web_app` is `true` when the user uses the web app, and `false` in the TUI. `browser_url` is the shell's `LAURA_BROWSER_URL`, where the agent's browser tools connect to Laura's browser (see [Work on a page with the agent](workspace.md#work-on-a-page-with-the-agent)). `browser_url` is set only when the web app runs and Laura found Chrome or Edge, and is `null` otherwise. `layout` is the same report that [`layout`](#layout) returns. `layout` is `null` when the running Laura is older than the `laura` CLI and doesn't send the field.
 
-A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal. After a context clear, Laura starts the new chat's session itself (see [`hook`](#hook)). The new chat's `ready` with that `session` keeps the journal and the History, as for any `ready` with the same `session`.
+A `ready` without `title`, or with a blank `title`, keeps the workspace's session label. Laura removes the spaces at the start and end of `title`. A `ready` without `agent` for the same `session` keeps the session's agent name. A `ready` with a new `session` starts a new journal, and Laura writes the later events to the new journal. After a context clear, Laura starts the new chat's session itself (see [`hook`](#hook)). The new chat's `ready` with that `session` keeps the journal and its says, as for any `ready` with the same `session`.
 
 ### `say`
 
-Say something to the user. Laura journals the text as a `say` event, and the web app shows the text in the History and in the shell button (see [The History and the shell](navigation.md#the-history-and-the-shell)). The TUI shows the first line of the text as a notice.
+Say something to the user. Laura journals the text as a `say` event, and the web app shows the text in the shell button (see [The shell button](navigation.md#the-shell-button)). The TUI shows the first line of the text as a notice.
 
 <table class="proto">
 <tr>
@@ -548,7 +552,7 @@ Report a Claude Code hook. The `laura` plugin's hooks run `laura hook`, which se
 </tr>
 </table>
 
-Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-drawer), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
+Laura keeps the agent's turn from the hooks, and uses the turn only for what the user sees: the [shell button](navigation.md#the-shell-button), the workspace's [wait](workspace.md#know-when-the-agent-waits) while a permission prompt or a question waits, and the hold on an inline review or a reply while a permission prompt waits (see [Notices](navigation.md#notices)). Laura never answers a prompt. Laura takes a `hook` only from the agent's session: the `session` of the latest [`ready`](#ready), or of the chat that Laura started after a context clear. A `claude` that the agent runs in the shell doesn't change the turn.
 
 Laura journals the agent's chat from the hooks of the agent's session:
 
@@ -582,7 +586,7 @@ A `ready` with a new `session` also makes the turn unknown until the next hook.
 
 After `/clear`, or after the user approves a plan with "Yes, clear context", Claude Code goes on in a new session. Its `SessionStart` hook comes with `source` `clear` and the new `session`. While the agent's chat runs, Laura then starts the new chat's session:
 
-- Laura does what a `ready` with the new `session`, the old chat's agent name and the workspace's session label does: Laura starts a new journal and an empty History with its `ready` row, and the turn is unknown until the next hook.
+- Laura does what a `ready` with the new `session`, the old chat's agent name and the workspace's session label does: Laura starts a new journal with no say, and the turn is unknown until the next hook.
 - Laura takes the hooks of the new chat, and ignores the hooks of the old chat.
 - Laura answers with `ready` for the new chat, and `laura hook` prints a paragraph that tells the new chat that it runs in Laura, then the JSON that `laura ready` prints for the new chat.
 - The old chat's `SessionEnd` can come before or after the new chat's `SessionStart`. Before it, `SessionEnd` makes the turn unknown until the next hook. After it, Laura ignores the old chat's `SessionEnd`.

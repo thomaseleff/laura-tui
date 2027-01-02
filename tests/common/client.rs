@@ -27,9 +27,6 @@ pub const TAB: Keystroke = ("Tab", "Tab", 9, 0, "");
 pub const ESCAPE: Keystroke = ("Escape", "Escape", 27, 0, "");
 pub const CTRL_H: Keystroke = ("h", "KeyH", 72, 2, "");
 pub const CTRL_BACKQUOTE: Keystroke = ("`", "Backquote", 192, 2, "");
-pub const CTRL_PERIOD: Keystroke = (".", "Period", 190, 2, "");
-pub const CTRL_SHIFT_UP: Keystroke = ("ArrowUp", "ArrowUp", 38, 10, "");
-pub const CTRL_SHIFT_DOWN: Keystroke = ("ArrowDown", "ArrowDown", 40, 10, "");
 pub const CTRL_R: Keystroke = ("r", "KeyR", 82, 2, "");
 pub const CTRL_P: Keystroke = ("p", "KeyP", 80, 2, "");
 pub const CTRL_Q: Keystroke = ("q", "KeyQ", 81, 2, "");
@@ -708,11 +705,6 @@ impl Client {
         // check under load; that step runs before the second frame's callbacks.
         let frames = "new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))";
         self.eval(frames).expect("the page's resize");
-    }
-
-    /// The page's locale, as the user's system sets it: the clock and the date formats follow it.
-    pub fn set_locale(&self, locale: &str) {
-        self.call("Emulation.setLocaleOverride", json!({ "locale": locale }));
     }
 
     /// `s`, typed into the focused element as an input method types it.

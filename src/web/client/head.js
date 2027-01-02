@@ -1,9 +1,10 @@
 // The pane header: its icons, its buttons and chips, and its fit in a narrow pane.
 
-import { $, act, draft, layout, pane, terms, ui } from "./state.js";
+import { $, act, draft, pane, terms, ui } from "./state.js";
 import { focusPane, followFocus } from "./panes.js";
 import { begin, confirmDraft, paintPops } from "./review.js";
 import { commentKey, setCommentMode } from "./comment.js";
+import { toggleShell } from "./bottom.js";
 import { strings } from "./main.js";
 
 // The pane header's icons, from the mockup (plans/web-tui/web-workspace.html).
@@ -24,8 +25,7 @@ const I = {
   fwd: '<path d="M5 12h14M12 5l7 7-7 7"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
-  dock: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
-  drawer: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="7" y="12" width="10" height="5" rx="1"/>',
+  collapse: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/>',
 };
 
 export const ic = n => `<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
@@ -49,7 +49,6 @@ export const head = () => `<div class="head"><span class="pid"></span>`
   + `${ic("file")}<span class="name tip-l"><i class="dot"></i><span class="nm"></span></span><input class="url" spellcheck="false" aria-label="Address">`
   + '<span class="delta"><span class="add"></span><span class="del"></span></span>'
   + `<span class="seg tip-c" ${tip("Flip the view  Ctrl+L")}><button data-act="editor">E<span class="tl">ditor</span></button><button data-act="file">F<span class="tl">ile</span></button></span>`
-  + `<span class="seg dview tip-c" ${tip("Flip the drawer  Ctrl+.")}><button data-act="history">History</button><button data-act="shell">Shell</button></span>`
   + '<span class="chips"><span class="chip warn unsaved">● Unsaved</span><span class="chip ok reloaded" hidden>Reloaded</span>'
   + '<span class="chip paused">Paused</span><span class="chip warn frozen">Frozen</span><span class="chip diffc">Diff view</span>'
   + `<button class="chip hlc tip-l" data-act="highlight" data-tip="Scroll to the highlight">${ic("target")}<span class="l"></span>`
@@ -62,8 +61,7 @@ export const head = () => `<div class="head"><span class="pid"></span>`
   + '<i class="cdot" role="img"></i><span class="grow"></span><span class="spin" hidden></span><span class="live tip-c" hidden></span>'
   + `<button class="threads" data-act="list" ${tip("All threads  n / N")}><span class="avs"></span><span class="tn"></span><span class="tl"></span></button>`
   + `<button class="submit" data-act="review" ${tip("Submit the inline review  Shift+S")}></button>`
-  + `<button class="tool" data-act="dock" ${tip("Show the shell as a pane")}>${ic("dock")}</button>`
-  + `<button class="tool" data-act="drawer" ${tip("Show the shell in a drawer")}>${ic("drawer")}</button>`
+  + `<button class="tool" data-act="collapse" ${tip("Collapse  Ctrl+`")}>${ic("collapse")}</button>`
   + `<span class="tools">${TOOLS.map(([a, i, t]) => `<button class="tool" data-act="${a}" ${tip(t)}>${ic(i)}</button>`).join("")}</span>`
   + `<button class="tool more" data-act="more" ${tip("More")}>${ic("more")}</button></div>`;
 
@@ -119,9 +117,6 @@ export function paintHead(el, p) {
   show(".add", p.added);
   show(".del", p.removed);
   show(".seg", p.pty && p.id !== 0);
-  show(".dview", p.id === 0);
-  q(".dview [data-act=history]").classList.toggle("on", layout.drawer_view === "history");
-  q(".dview [data-act=shell]").classList.toggle("on", layout.drawer_view !== "history");
   q("[data-act=editor]").classList.toggle("on", p.kind === "editor");
   q("[data-act=file]").classList.toggle("on", p.kind !== "editor");
   show(".unsaved", p.unsaved);
@@ -148,9 +143,7 @@ export function paintHead(el, p) {
   show(".shot", browser && !!el.shot);
   show(".rec", browser && !!el.recording);
   show(".more", p.id !== 0);
-  show("[data-act=dock]", p.drawer);
-  // In the web app, the shell leaves the drawer only when the user docks it, also over the canvas.
-  show("[data-act=drawer]", p.id === 0 && !p.drawer);
+  show("[data-act=collapse]", p.id === 0);
   // An editor pane has no diff view (NO_DIFF_IN_EDITOR), and nor does a file with no changes.
   show(".tools [data-act=toggle_diff]", !p.pty && (p.added || p.removed || p.diff));
   q(".tools [data-act=toggle_diff]").classList.toggle("on", p.diff);
@@ -197,15 +190,11 @@ export function headClick(id, e) {
     ui.listOpen = ui.listOpen === id ? null : id;
     return paintPops();
   }
-  // The drawer's tabs: the one that isn't on flips the drawer.
-  if (a === "history" || a === "shell") {
-    if (layout.drawer_view !== a) act({ act: "flip_drawer" });
-    return;
-  }
   if (a === "editor" || a === "file") {
     if ((pane(id)?.kind === "editor") !== (a === "editor")) act({ act: "toggle_editor_view", pane: id });
     return;
   }
+  if (a === "collapse") return toggleShell();
   if (a !== "close") focusPane(id);
   if (a === "back" || a === "fwd") return act({ act: "browser_history", pane: id, delta: a === "back" ? -1 : 1 });
   if (a === "cm" && pane(id)?.takes_comment) return setCommentMode(ui.commentMode === id ? null : id);

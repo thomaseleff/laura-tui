@@ -1,11 +1,11 @@
 // The keystrokes that Laura takes: one function for each mode (`mode`) and for each kind of
 // focused pane, the keystrokes for a browser pane's page, and the window's paste, copy and resize.
 
-import { $, act, drawerMinimized, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, ui } from "./state.js";
+import { $, act, focused, layout, mode, MODIFIERS, on, pane, patchModes, root, send, setOverlay, terms, toShell, ui } from "./state.js";
 import { fitShell, report } from "./term.js";
-import { focusPane, followFocus, saveDrawer, sizeView, splitKey, stepDrawer } from "./panes.js";
+import { focusPane, followFocus, sizeView, splitKey } from "./panes.js";
 import { answer } from "./browser-pane.js";
-import { foldSay, paintHint, paintShellButton, sendReply, toggleShell } from "./bottom.js";
+import { foldSay, paintHint, sendReply, toggleShell } from "./bottom.js";
 import { begin, closeDraft, confirmDraft, draftBox, paintPops, units } from "./review.js";
 import { commentKey, jump, setCommentMode } from "./comment.js";
 import { frameOf } from "./pages.js";
@@ -46,12 +46,13 @@ function take(e) {
 }
 
 // F12 turns the lock on or off, and Laura moves the focus (`Tab::toggle_lock`). The lock's
-// keystrokes go to the shell at once; the drawer and the shell button repaint before the reply.
+// keystrokes go to the shell at once: a collapsed shell takes the DOM focus before the reply, as
+// its `focused` class lets it (style.css).
 function lockKey(e) {
   take(e);
   const unlock = on("locked");
   act({ act: "lock" }, undefined, [unlock ? null : "locked", "locked"]);
-  if (pane(0)?.drawer) $("p0").classList.toggle("open", layout.drawer_open), paintShellButton();
+  if (!unlock && toShell()) $("p0")?.classList.add("focused");
   // The unlock can give the focus back to a pane: until Laura's reply, no terminal takes the keystrokes.
   // shortcut: F12 F12 within one round trip leaves no terminal focused until the next layout frame; follow the focus in the reply if users hit it.
   if (unlock) {
@@ -122,8 +123,8 @@ function urlKey(e, ctrl, k, url) {
   return !toLaura(e, ctrl, k);
 }
 
-// Ctrl+P, Ctrl+Q, Ctrl+` and Ctrl+. go on to Laura from a field that keeps the other keystrokes.
-const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquote" || e.code === "Period");
+// Ctrl+P, Ctrl+Q and Ctrl+` go on to Laura from a field that keeps the other keystrokes.
+const toLaura = (e, ctrl, k) => ctrl && ("pq".includes(k) || e.code === "Backquote");
 
 // The Reply field under the say: Enter sends the reply, Ctrl+Enter sends it and stays on the panes,
 // Shift+Enter falls through as a newline, Esc folds the say and gives the keystrokes back. True when
@@ -153,15 +154,6 @@ function paneKey(e, ctrl, k) {
   if (e.key === "Escape" && ui.commentMode !== null && (f?.kind === "file" || b) && !b?.dialog && !b?.typing) return take(e), setCommentMode(null);
   if (ctrl && k === "p") return take(e), openSelector();
   if (ctrl && e.code === "Backquote") return take(e), toggleShell();
-  if (ctrl && e.code === "Period") return take(e), act({ act: "flip_drawer" });
-  if (ctrl && e.shiftKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && layout.drawer_open) {
-    return take(e), stepDrawer(e.key === "ArrowUp" ? 5 : -5);
-  }
-  // The focused grip: ↑ ↓ step the drawer's height, and Home resets it.
-  if (document.activeElement?.matches?.("#p0 .grip") && !e.ctrlKey && !e.altKey && !e.metaKey) {
-    if (e.key === "ArrowUp" || e.key === "ArrowDown") return take(e), stepDrawer(e.key === "ArrowUp" ? 5 : -5);
-    if (e.key === "Home") return take(e), saveDrawer();
-  }
   if (splitKey(e)) return take(e);
   if (ctrl && k === "q") {
     take(e);
@@ -172,8 +164,6 @@ function paneKey(e, ctrl, k) {
     take(e);
     return act({ act: "toggle_editor_view", pane: f.id });
   }
-  // The History's list has the keystrokes of a minimized drawer, which a keystroke opens.
-  if (drawerMinimized() && layout.drawer_view === "history") return act({ act: "focus", pane: 0 });
   if (f?.kind === "browser") return browserPaneKey(e, ctrl, k, f.id);
   if (f?.kind === "file") filePaneKey(e, ctrl, k, f.id);
 }

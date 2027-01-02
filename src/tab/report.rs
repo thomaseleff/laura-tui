@@ -15,14 +15,14 @@ use super::Tab;
 /// `LayoutReport`. `panels` may hold a probe pane the tab doesn't have yet (`dry_run_open`).
 /// In the web app the border takes three rows (see [`Tab::inner`]), and the gutter's blank cell
 /// takes a column (`web::html::GAP`). The shell's own rows from the web app differ from its rect
-/// while the shell is in the drawer.
+/// while the shell is collapsed.
 pub(super) fn build_report(
     tab: &Tab,
     layout: &Layout,
     panels: &HashMap<PaneId, &Panel>,
     area: Rect,
 ) -> LayoutReport {
-    let (web, drawer) = (tab.web, tab.drawer_in_use());
+    let (web, collapsed) = (tab.web, tab.collapsed());
     let shell_rows = tab.shell_size.map(|(rows, _)| rows);
     let pinned = tab.shown(layout).pinned_panes();
     let mut panes: Vec<PaneReport> = tab
@@ -67,7 +67,7 @@ pub(super) fn build_report(
                 clipped: overflow_rows > 0 || too_small,
                 title,
                 paused: panels.get(&id).is_some_and(|p| p.paused),
-                drawer: drawer && id == PTY_PANE,
+                collapsed: collapsed && id == PTY_PANE,
                 pinned: pinned.contains(&id),
             }
         })

@@ -273,20 +273,15 @@ impl Tab {
         }
         // Open the page before the split, so a page that won't open adds no pane.
         let page = url.then(|| self.open_page(new, &path)).transpose()?;
-        // The agent's first pane takes the start canvas's place: a minimized drawer opens over it.
-        let off_canvas = self.canvas_shown();
         self.layout.split(target, dir, ratio, side, new)?;
-        if off_canvas {
-            self.open_drawer();
-        }
         self.next_pane += 1;
         if edit && let Err(e) = self.attach_editor(new, &path, area) {
             let _ = self.layout.remove(new);
             return Ok(e);
         }
         let warnings = self.install_new(new, path, follow, tail, highlight, diff, edit, page, area);
-        // An editor pane never takes focus: typing into the drawer mustn't land in Neovim.
-        if focus && !edit {
+        // An editor pane never takes focus: typing into the shell mustn't land in Neovim.
+        if focus && !edit && self.open_focuses() {
             self.pending_focus = Some(new);
         }
         Ok(Response::Opened {
@@ -363,7 +358,7 @@ impl Tab {
             replaced: false,
             edit,
         });
-        // The History shows only a highlight that the pane took.
+        // The journal holds only a highlight that the pane took.
         if let Some((start, end)) = highlight.filter(|_| self.panels[&new].highlight.is_some()) {
             self.log_event(Event::Highlight {
                 pane: new,
@@ -390,8 +385,8 @@ impl Tab {
         let new = self.next_pane;
         let inferred = (dir.is_none() && ratio.is_none() && side.is_none() && split.is_none())
             .then(|| {
-                if self.docked && self.canvas_shown() {
-                    // A docked shell alone: the new pane takes the canvas's place.
+                if self.canvas_shown() {
+                    // The shell alone: the new pane takes the canvas's place.
                     Some((PTY_PANE, Dir::Horizontal, 100 - DOCK, Side::Second))
                 } else {
                     infer_split(&self.shown(&self.layout), area, new)
@@ -401,14 +396,18 @@ impl Tab {
         let (target, dir, ratio, side) = match inferred {
             Some(t) => t,
             None => (
-                split.unwrap_or(self.focus),
+                // Only an open that names the shell splits it, so the open shell keeps its width.
+                split.unwrap_or(match self.focus {
+                    PTY_PANE => self.first_pane().unwrap_or(PTY_PANE),
+                    focus => focus,
+                }),
                 dir.unwrap_or_default(),
                 ratio.unwrap_or(50),
                 side.unwrap_or_default(),
             ),
         };
-        // A split never targets the hidden shell: the focus there is the open drawer.
-        let target = if target == PTY_PANE && self.drawer_in_use() {
+        // A split never targets the collapsed shell, which the user doesn't see.
+        let target = if target == PTY_PANE && self.collapsed() {
             self.fallback_focus()
         } else {
             target
@@ -520,7 +519,6 @@ impl Tab {
         self.browsers.clear();
         self.browser_sizes.clear();
         self.focus = PTY_PANE;
-        self.open_drawer(); // the start canvas comes back with the drawer open
         self.log_event(Event::Close {
             pane: None,
             all: true,
@@ -580,7 +578,7 @@ impl Tab {
     }
 
     /// Highlight the element `sel` in browser pane `target`.
-    pub(super) fn highlight_element(&mut self, target: PaneId, sel: &str) -> Result<(), Error> {
+    fn highlight_element(&mut self, target: PaneId, sel: &str) -> Result<(), Error> {
         let (s, q, u) = self.element(target, sel)?;
         if let Some(p) = self.panels.get_mut(&target) {
             // Not `set_highlight`: the cursor stays where the user left it.
@@ -599,11 +597,7 @@ impl Tab {
     }
 
     /// Highlight lines `range` of pane `target`, or clear its highlight with `None`.
-    pub(super) fn highlight_range(
-        &mut self,
-        target: PaneId,
-        range: Option<(u32, u32)>,
-    ) -> Response {
+    fn highlight_range(&mut self, target: PaneId, range: Option<(u32, u32)>) -> Response {
         let Some(panel) = self.panels.get_mut(&target) else {
             return Response::Error {
                 message: format!("no pane #{target}"),
@@ -776,7 +770,7 @@ impl Tab {
         Response::Ok
     }
 
-    /// `say`: journal the agent's words to the user, which the History shows.
+    /// `say`: journal the agent's words to the user, which the shell button shows.
     fn say(&mut self, body: String) -> Response {
         if body.trim().is_empty() {
             return Response::Error {
@@ -784,11 +778,6 @@ impl Tab {
             };
         }
         self.wait.say();
-        // The shell button shows the say only while the user doesn't see the shell: the drawer
-        // minimizes.
-        if self.drawer_in_use() && self.focus == PTY_PANE {
-            self.minimize_drawer();
-        }
         self.log_event(Event::Say { body });
         Response::Ok
     }
@@ -816,13 +805,13 @@ impl Tab {
                 .and_then(Journal::agent)
         });
         let journal = Journal::open(&session, agent);
-        // A new session, also the chat after a context clear, starts a new journal and an empty
-        // History; the first `ready` and a re-`ready` of the same session keep it.
+        // A new session, also the chat after a context clear, starts a new journal and drops the
+        // says; the first `ready` and a re-`ready` of the same session keep them.
         let new_session = self
             .journal
             .as_ref()
             .is_some_and(|j| j.path() != journal.path());
-        self.history.ready(title.clone(), new_session);
+        self.history.ready(new_session);
         if new_session {
             self.turn = Turn::default();
             self.wait.unsay();
@@ -921,7 +910,7 @@ fn shows_nothing(pane: PaneId, start: u32, end: u32) -> String {
 }
 
 /// `line 12`, or `lines 12–13` for a range, which the agent can give in either order.
-pub(super) fn line_words(start: u32, end: u32) -> String {
+fn line_words(start: u32, end: u32) -> String {
     let (lo, hi) = (start.min(end), start.max(end));
     if lo == hi {
         format!("line {lo}")

@@ -1,8 +1,7 @@
 // The terminals: the shell's and each editor pane's xterm.js, their themes and keystrokes, the
 // shell's links, and the grid's cell, which the probe measures.
 
-import { $, act, frame, layout, mode, pane, root, send, terms, ui } from "./state.js";
-import { fitDrawer } from "./panes.js";
+import { $, act, frame, layout, mode, pane, send, terms, ui } from "./state.js";
 
 const css = getComputedStyle(document.documentElement);
 const v = name => css.getPropertyValue(name).trim();
@@ -82,29 +81,18 @@ export function makeProbe() {
   probe.onRender(report);
 }
 
-// The shell's row height and its box's top in the drawer, which `fitShell` measures.
-let shellRow = 0, shellTop = 0;
-
-// The drawer's height in px that shows `n` rows of the shell: the header, the body's inset and
-// padding, and the rows. 0 before `fitShell` measures the shell.
-export const rowsPx = n => shellRow && Math.ceil(shellTop + 6 + 32 + n * shellRow);
-
 // The shell's size from its own cell, in its box less the padding (style.css) and the scrollbar.
 // `force` sends the size to a new connection.
 export function fitShell(force) {
-  // While the user drags a size, the agent redraws once, on release.
-  if (ui.resizing) return;
+  // While the user drags a size, the agent redraws once, on release. A collapsed shell keeps its
+  // size, so the agent doesn't redraw.
+  if (ui.resizing || pane(0)?.collapsed) return;
   const t = terms.get(0), box = $("p0")?.querySelector(".term");
   const r = t?.element?.querySelector(".xterm-screen")?.getBoundingClientRect();
   if (!r?.width || !box.clientWidth) return;
   // Laura's minimum (`cells` in src/web.rs), so xterm and the shell use one grid.
   const cols = Math.max(20, Math.floor((box.clientWidth - 40 - 10) / (r.width / t.cols)));
   const rows = Math.max(5, Math.floor((box.clientHeight - 32) / (r.height / t.rows)));
-  [shellRow, shellTop] = [r.height / t.rows, box.offsetTop];
-  // The drawer's minimum shows those 5 rows.
-  root.style.setProperty("--drawer-min", rowsPx(5) + "px");
-  // The start height needs the row height.
-  fitDrawer();
   if (cols === t.cols && rows === t.rows && !force) return;
   t.resize(cols, rows);
   send({ shell: { cols, rows } });
@@ -115,9 +103,8 @@ function termKeys(id, term, e) {
   if (e.key === "F12") return false;
   const m = mode();
   if (m) return m === "locked";
-  // `code`, so a layout that types another character on that key still shows or hides the shell.
-  if (e.ctrlKey && !e.altKey && (e.code === "Backquote" || e.code === "Period")) return false;
-  if (id === 0 && e.ctrlKey && e.shiftKey && !e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && pane(0)?.drawer) return false;
+  // `code`, so a layout that types another character on that key still collapses or opens the shell.
+  if (e.ctrlKey && !e.altKey && e.code === "Backquote") return false;
   if (e.key === "Escape" && (ui.listOpen ?? ui.moreOpen) !== null) return false;
   if (e.ctrlKey && !e.altKey && "pPhHqQ".includes(e.key) && e.key.length === 1) return false;
   if (e.ctrlKey && !e.altKey && (e.key === "l" || e.key === "L") && id !== 0) return false;
@@ -214,7 +201,7 @@ export function makeTerm(id, el) {
         decorations: { underline: true, pointerCursor: true },
         activate: () => {
           const [, path, n] = m[0].match(/^(.*?)(?::(\d+))?$/);
-          // `pane` only routes an error to the drawer.
+          // `pane` only routes an error to the shell.
           act({ act: "open_path", pane: 0, path, line: n ? +n : undefined });
         },
       })));

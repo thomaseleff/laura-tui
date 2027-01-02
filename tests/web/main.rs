@@ -22,7 +22,7 @@ use anyhow::anyhow;
 use assert_cmd::Command;
 use common::Result;
 use laura::UserAction;
-use laura::tab::{NO_DIFF_IN_EDITOR, NO_ROOM_TO_DOCK, NO_ROOM_TO_RESIZE, NO_SPLIT, NO_THREADS};
+use laura::tab::{NO_DIFF_IN_EDITOR, NO_ROOM_TO_RESIZE, NO_SPLIT, NO_THREADS};
 use serde_json::{Value, json};
 use tungstenite::Message;
 

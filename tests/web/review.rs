@@ -417,6 +417,7 @@ fn a_draft_holds_the_agent() -> Result<()> {
     let (_dir_b, b) = file("b.rs", &five_lines())?;
     rig.drive(&["open", &a]);
     rig.drive(&["ready"]);
+    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
     let acted = rig.act(
         &mut ws,
         json!({"act": "begin_comment", "pane": 1, "at": "cursor"}),

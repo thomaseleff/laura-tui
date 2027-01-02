@@ -262,7 +262,7 @@ struct View {
     glance: Option<String>,
     /// The last `files` frame, while the pane selector is open.
     files: Option<Arc<str>>,
-    /// The History's count (`Tab::history`) at the last `history` frame, and the rows the view holds.
+    /// The says' count (`Tab::history`) at the last `history` frame, and the says the view holds.
     history: Option<(u64, usize)>,
     focus: PaneId,
     area: Rect,
@@ -354,9 +354,6 @@ pub struct WebServer {
     watch: Option<Receiver<String>>,
     poke: Option<Sender<()>>,
     workspaces: Option<String>,
-    /// The drawer's height that the user set, in % of the workspace's, from the settings at the
-    /// start; `None`: the start height on the canvas, else `DRAWER`.
-    drawer: Option<u8>,
     canvas: StartCanvas,
     /// The file route of Laura's folder, which the README on the canvas loads its images from.
     root_base: String,
@@ -410,10 +407,6 @@ impl WebServer {
             watch: None,
             poke: None,
             workspaces: None,
-            drawer: crate::settings::get("drawer")
-                .as_ref()
-                .and_then(Value::as_f64)
-                .map(drawer_pct),
             canvas: StartCanvas::default(),
             root_base,
             folder: FolderFiles::default(),
@@ -659,31 +652,10 @@ impl WebServer {
             }
             r => r.map_err(|e| crate::tab::Error::Text(e.to_string())),
         };
-        let res = res.and_then(|a| self.apply_act(v, tab, a));
+        let res = res.and_then(|a| tab.act(a));
         let ok = res.is_ok();
         v.text(act_reply(res));
         ok
-    }
-
-    /// Apply `a`, the web app's way where it has one: the seed of a comment's draft. The layout
-    /// frame's `draft` names its line and element.
-    fn apply_act(
-        &mut self,
-        v: &mut View,
-        tab: &mut Tab,
-        a: UserAction,
-    ) -> Result<Option<String>, Error> {
-        let handled = match a {
-            UserAction::DrawerHeight { percent } => {
-                self.drawer = save_drawer(percent);
-                // The web app showed the user's height before Laura took it: send the layout even
-                // when the height ends where it was, after a step and a reset in one loop.
-                v.layout.clear();
-                true
-            }
-            _ => false,
-        };
-        if handled { Ok(None) } else { tab.act(a) }
     }
 
     /// Back from another tab: that workspace's visit can be newer than the kept frame.
@@ -715,10 +687,9 @@ impl WebServer {
         // Before `layout`, so the canvas shows with its cards once Laura has read them.
         send_canvas(v, canvas, self.canvas.frame());
         send_files(v, self.folder.pick(tab, &self.root));
-        // Before `layout`, so the drawer that turns to the History shows its rows.
+        // Before `layout`, so the shell button that the layout shows has its say.
         send_history(v, tab);
-        let drawer = drawer_frame(self.drawer, canvas);
-        let layout = layout_json(tab, &rects, area, &self.bases, canvas, drawer);
+        let layout = layout_json(tab, &rects, area, &self.bases, canvas);
         if v.layout != layout {
             v.send(Outbound::Text(layout.clone()));
             v.layout = layout;
@@ -904,23 +875,6 @@ fn send_notices(v: &mut View, tab: &mut Tab) {
     }
 }
 
-/// The drawer's height before the user drags its grip, in % of the workspace's.
-const DRAWER: u8 = 54;
-
-/// The drawer's height over the canvas, before the user drags its grip: at least `START_ROWS` of
-/// the shell, which hold an agent CLI's start screen, and at most `DRAWER`.
-const START_DRAWER: u8 = 36;
-const START_ROWS: u8 = 18;
-
-/// The drawer's height for the layout frame, and the rows of the shell that the web app fits it to
-/// (`null`: none). Only the canvas with no height from the user gets the start height.
-fn drawer_frame(saved: Option<u8>, canvas: Option<Canvas>) -> (u8, Value) {
-    match (saved, canvas) {
-        (None, Some(_)) => (START_DRAWER, json!({"rows": START_ROWS, "max": DRAWER})),
-        (h, _) => (h.unwrap_or(DRAWER), Value::Null),
-    }
-}
-
 /// The canvas the view shows, which Laura picks again each time the canvas comes back, and the
 /// `glance` frame for `Canvas::Glance`. A thread reads the glance: git and the journals can take
 /// seconds in a big folder, and the workspace keeps running meanwhile.
@@ -1000,21 +954,6 @@ fn send_files(v: &mut View, files: Option<&Arc<str>>) {
         Some(_) => {}
         None => v.files = None,
     }
-}
-
-/// A drawer height from the user or the file, within 20–85%.
-fn drawer_pct(p: f64) -> u8 {
-    p.clamp(20.0, 85.0).round() as u8
-}
-
-/// Save the drawer's height, or remove it for `None`; the height the user set.
-fn save_drawer(percent: Option<f64>) -> Option<u8> {
-    let h = percent.map(drawer_pct);
-    // Best-effort: an unwritable file keeps the height for this workspace only.
-    if let Err(e) = crate::settings::set("drawer", h.map(Value::from)) {
-        tracing::warn!(error = %e, "the drawer's height isn't saved");
-    }
-    h
 }
 
 /// The time now, in Unix ms.

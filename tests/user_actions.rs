@@ -374,8 +374,10 @@ fn tick_follows_open_and_close() -> Result<()> {
     let mut tab = spawn_tab()?;
     drive(&mut tab, &["open", &path.to_string_lossy()]);
     let rects = tab.tick(area());
-    assert_eq!(tab.focus, 1);
     assert!(rects.contains_key(&0) && rects.contains_key(&1));
+    tab.act(UserAction::Focus { pane: 1 })?;
+    tab.tick(area());
+    assert_eq!(tab.focus, 1);
     drive(&mut tab, &["close", "1"]);
     tab.tick(area());
     assert_eq!(tab.focus, 0);
@@ -467,19 +469,32 @@ fn the_agent_cannot_act_as_the_user() -> Result<()> {
     Ok(())
 }
 
-/// #187: the TUI always shows the shell as a pane. `laura layout` has no `drawer`, and the web
-/// app's **Show the shell as a pane** and
-/// **Show the shell in a drawer** change nothing.
+/// #187, #455: the TUI always shows the shell as a pane. `laura layout` has no `collapsed`, and
+/// the web app's `toggle_shell` changes nothing.
 #[test]
-fn the_tui_has_no_drawer() -> Result<()> {
+fn the_tui_has_no_collapse() -> Result<()> {
     let (mut tab, _dir, _path) = tab_with("a.rs", &five_lines())?;
     let before = drive(&mut tab, &["layout"]);
-    assert!(!before.contains("drawer"), "{before}");
-    let layout = tab.layout.clone();
-    tab.act(UserAction::Dock)?;
-    tab.act(UserAction::Drawer)?;
-    assert_eq!(tab.layout, layout);
+    assert!(!before.contains("collapsed"), "{before}");
+    let (layout, focus) = (tab.layout.clone(), tab.focus);
+    tab.act(UserAction::ToggleShell { to: None })?;
+    assert_eq!((&tab.layout, tab.focus), (&layout, focus));
     assert_eq!(drive(&mut tab, &["layout"]), before);
+    Ok(())
+}
+
+/// #455: in the TUI as in the web app, the agent's `laura open` from the focused shell leaves the
+/// focus in the shell, and from a pane focuses the new pane.
+#[test]
+fn laura_open_from_the_shell_leaves_the_focus_there() -> Result<()> {
+    let (mut tab, _dir, path) = tab_with("a.rs", &five_lines())?;
+    assert_eq!(drive(&mut tab, &["open", &path]), "2");
+    tab.tick(area());
+    assert_eq!(tab.focus, 0);
+    tab.act(UserAction::Focus { pane: 1 })?;
+    assert_eq!(drive(&mut tab, &["open", &path]), "3");
+    tab.tick(area());
+    assert_eq!(tab.focus, 3);
     Ok(())
 }
 

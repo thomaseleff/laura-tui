@@ -31,7 +31,7 @@ Before composing a lesson:
 
 ## The four-phase loop
 
-- **Exposition** — teach in ordered steps. Open a markdown pane, and highlight the lines you're explaining with `laura highlight`. Close the previous pane with `laura close` as you open the next one with `laura open`. Teach each step with `laura say`. Pass `--no-focus` to `laura open`, so your partner keeps reading what you say. In the web app, Laura closes the drawer when a pane takes the focus. If `laura close` returns an error because an editor pane has unsaved edits, ask your partner to save (`:w`) or quit Neovim, and don't retry.
+- **Exposition** — teach in ordered steps. Open a markdown pane, and highlight the lines you're explaining with `laura highlight`. Close the previous pane with `laura close` as you open the next one with `laura open`. Teach each step with `laura say`. Pass `--no-focus` to `laura open`, so your partner's focus stays on the pane or in the shell. If `laura close` returns an error because an editor pane has unsaved edits, ask your partner to save (`:w`) or quit Neovim, and don't retry.
 - **Produce** — write a stub file for your partner to complete, then open the stub:
   - If `laura ready` listed `editor` under `experimental`, run `laura open <stub> --edit` to open an editor pane. Laura never focuses an editor pane, so tell your partner to press `Ctrl+P` then the pane id to edit, and `Ctrl+P 0` to return to the chat.
   - Otherwise, or if `--edit` returns an error, run `laura open <stub> --no-focus` and don't retry. Your partner edits the file in the shell (`vim`, `code .`), and Laura reloads the pane on save.

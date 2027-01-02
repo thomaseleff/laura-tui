@@ -1,7 +1,7 @@
 // The workspace's bottom line and corner: the notice, the hint line, the status bar and the shell
 // button.
 
-import { $, act, acts, draft, drawerMinimized, focused, layout, mode, modes, pane, send, shellSeen, ui } from "./state.js";
+import { $, act, acts, draft, focused, layout, mode, modes, pane, send, shellHidden, shellSeen, ui } from "./state.js";
 import { ch } from "./term.js";
 import { focusPane, followFocus, lastFocus, unseen } from "./panes.js";
 import { frameOf } from "./pages.js";
@@ -30,8 +30,8 @@ export function paintNotice() {
   noticeEl.classList.toggle("on", !!notice);
   if (notice) noticeEl.textContent = notice;
   const el = noticePane !== undefined && $("p" + noticePane);
-  // A closed drawer hides its notice, so the notice goes to the corner.
-  const wide = el && el.offsetWidth >= 300 && !el.matches(".drawer:not(.open)");
+  // A collapsed shell hides its notice, so the notice goes to the corner.
+  const wide = el && el.offsetWidth >= 300 && !el.matches(".collapsed");
   if (wide && noticeEl.parentNode !== el) el.appendChild(noticeEl);
   // The card fits below the pane header, else it goes to the workspace's corner.
   const fits = wide && noticeEl.offsetHeight <= el.offsetHeight - 3 * ch - 20;
@@ -156,8 +156,8 @@ const fold = on => {
   if (folded !== on) (folded = on), paintShellButton();
 };
 
-// The shell button, wherever the shell sits: the shell's name, and `open` while the drawer is. With
-// the drawer closed, or the shell a pane without the focus, and only while Laura's `said` holds,
+// The shell button: the shell's name, and `open` while the user sees the shell (`shellSeen`). While
+// the user doesn't see the shell, and only while Laura's `said` holds,
 // the agent's latest say: it grows upward as a card, with the Reply field, until the user folds it
 // to one line. While the shell waits with no say since the user last sent a message, `Waiting for
 // you` in its place. The agent's `turn` (`tab/turn.rs`): while it works, the dot pulses and
@@ -166,19 +166,17 @@ const fold = on => {
 // hides its Reply field, which keeps its text, so the user answers in the shell. A say's card tops
 // itself with the amber `Waiting for you` and `Go to the shell` while the turn asks or ended, or
 // while the shell waits and no hook tells the turn: with the hooks, a bell after `Stop` only ends
-// the turn (#295). Beside the start canvas, the docked shell holds the focus, so the button has
-// nothing to show.
+// the turn (#295). A click goes to the shell while the user doesn't see it, else collapses it.
 export function paintShellButton() {
   const b = $("sbtn"), s = pane(0);
-  b.hidden = !s || (!s.drawer && !!layout?.canvas);
+  b.hidden = !s;
   // `.sbtn.long` shows the button over `[hidden]`, so a hidden button folds its card too.
   if (b.hidden) {
     b.classList.remove("long");
     $("sayc").querySelector(".reply").hidden = true;
   }
   if (!layout || b.hidden) return;
-  const docked = !s.drawer, atShell = docked && layout.focus === 0;
-  const open = layout.drawer_open, seen = shellSeen(), ask = layout.turn === "asking" && !seen;
+  const seen = shellSeen(), ask = layout.turn === "asking" && !seen;
   const waits = ask || (layout.turn === "ended" && !seen);
   const say = latestSay();
   if (say && say.at !== sayAt) {
@@ -192,7 +190,9 @@ export function paintShellButton() {
   }
   said.hidden = !html;
   const waitSay = !!html && (waits || (layout.waiting && layout.turn === "unknown")), wait = layout.unsaid || (waits && !html);
-  const t = `${waits || waitSay || (docked && !atShell) ? "Go to the shell" : atShell ? "Back to the panes" : open ? "Hide the drawer" : "Show the drawer"}  Ctrl+\``;
+  // `Ctrl+\`` does the click's action, except on an open shell without the focus, which it collapses.
+  const key = seen || s.collapsed;
+  const t = (seen ? "Collapse the shell" : "Go to the shell") + (key ? "  Ctrl+`" : "");
   const working = layout.turn === "working", wk = working && !seen && !wait;
   b.classList.toggle("says", !!html);
   b.classList.toggle("long", !!html && !folded);
@@ -202,7 +202,8 @@ export function paintShellButton() {
   // `Ctrl+Enter` keeps the focus on the panes only while a hook tells the turn (`Tab::can_stay`).
   $("sayc").querySelector(".stay").hidden = !layout.stay;
   $("sayc").querySelector(".nostay").hidden = layout.stay;
-  b.classList.toggle("open", open);
+  b.classList.toggle("open", seen);
+  b.querySelector("kbd").hidden = !key;
   b.classList.toggle("wait", wait);
   b.querySelector(".say").hidden = !wait;
   b.querySelector(".wt").hidden = b.querySelector(".gt").hidden = !waitSay;
@@ -232,11 +233,11 @@ $("sbtn").addEventListener("keydown", e => {
 });
 // A click or a keystroke outside the say's card folds the say.
 addEventListener("pointerdown", e => !e.target.closest?.("#sayc") && fold(true), true);
-// `Esc` while the drawer is minimized never reaches the shell, where it interrupts the agent: it
-// folds an open say, else opens the drawer. Under the lock the shell takes every keystroke.
+// `Esc` on the collapsed shell never reaches the shell, where it interrupts the agent: it folds an
+// open say, else opens the shell. Under the lock the shell takes every keystroke.
 addEventListener("keydown", e => {
   if (e.target === $("sbtn") || e.target === $("reply")) return;
-  if (e.key === "Escape" && drawerMinimized() && !mode() && (ui.listOpen ?? ui.moreOpen) === null) {
+  if (e.key === "Escape" && shellHidden() && !mode() && (ui.listOpen ?? ui.moreOpen) === null) {
     e.preventDefault();
     e.stopPropagation(); // capture on the window: xterm.js never sees it
     return $("sbtn").classList.contains("long") ? fold(true) : toggleShell();
@@ -246,7 +247,8 @@ addEventListener("keydown", e => {
 // A page's frame sends its click as a message, which the window's `pointerdown` doesn't see.
 export const foldSay = () => fold(true);
 
-$("sbtn").addEventListener("click", () => (draft() ? followFocus(true) : toggleShell()));
+$("sbtn").addEventListener("click", () =>
+  draft() ? followFocus(true) : shellSeen() || pane(0)?.collapsed ? toggleShell() : focusPane(0));
 
 // The draft keeps the keystrokes: a click on the Reply field gives the draft's box its focus back.
 $("reply").addEventListener("mousedown", e => draft() && (e.preventDefault(), followFocus(true)));
@@ -257,7 +259,7 @@ $("reply").addEventListener("blur", () => paintHint());
 const fitReply = f => ((f.style.height = "auto"), (f.style.height = `${f.scrollHeight + f.offsetHeight - f.clientHeight}px`));
 $("reply").addEventListener("input", e => fitReply(e.target));
 
-// The Reply field's `Enter`: Laura writes the reply into the shell and opens the drawer on it;
+// The Reply field's `Enter`: Laura writes the reply into the shell and moves the focus to the open shell;
 // `stay` (`Ctrl+Enter`) keeps the focus on the panes. A failed write keeps the text, and an empty
 // field sends nothing. Until Laura answers a reply, a second `Enter` sends nothing; a close empties
 // `acts`, so a dropped reply doesn't lock the field.
@@ -287,10 +289,11 @@ export function shellBusy() {
   b.busyTimer = setTimeout(() => b.classList.remove("busy"), 1000);
 }
 
-// `Ctrl+\`` and the shell button: Laura opens the drawer, minimizes it over the start canvas, or
-// gives the focus back to the last pane that had it (`Tab::toggle_drawer`).
+// `Ctrl+\``, the shell's collapse button and the shell button on the shell: Laura collapses the
+// shell and gives its focus back to the last pane that had it, or opens the shell with the focus
+// (`Tab::toggle_shell`).
 export function toggleShell() {
-  act({ act: "toggle_drawer", to: lastFocus });
+  act({ act: "toggle_shell", to: lastFocus });
 }
 
 $("sbar").addEventListener("mousedown", e => e.preventDefault());

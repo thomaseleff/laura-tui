@@ -36,7 +36,9 @@ impl Wait {
     }
 
     /// The user sent the agent a message: an `Enter` in the shell, an inline review or a reply. The
-    /// wait ends, and a say must come again before the next wait counts as said.
+    /// wait ends, and a say must come again before the next wait counts as said. `bells` is the
+    /// count the answer covers, read before the write reaches the shell, so a bell after the answer
+    /// is a new wait.
     pub(super) fn answered(&mut self, bells: u64) {
         self.saw(bells);
         self.said = false;
@@ -55,7 +57,7 @@ impl Wait {
         self.said = true;
     }
 
-    /// A new session of the agent: its History holds no say, so the wait stays and the say ends.
+    /// A new session of the agent: it has no say yet, so the wait stays and the say ends.
     pub(super) fn unsay(&mut self) {
         self.said = false;
     }

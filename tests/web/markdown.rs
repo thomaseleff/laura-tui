@@ -852,6 +852,7 @@ fn the_cursor_on_a_blank_line_belongs_to_the_next_block() -> Result<()> {
     let mut ws = rig.connect();
     let (_dir, path) = file("doc.md", "one\n\ntwo\n\nthree\n\n[x]: y\n")?;
     rig.drive(&["open", &path]);
+    rig.drive(&["focus", "1"]);
     pane_frame(&mut rig, &mut ws, 1);
     for (line, unit) in [(2, 1), (4, 2), (1, 0), (7, 2)] {
         rig.act(

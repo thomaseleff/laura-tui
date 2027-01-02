@@ -414,7 +414,7 @@ impl Panel {
     /// (table/list/alert — many rows sharing one range) lights whole, not just its first row.
     /// A hidden fence at either end adds the code line beside it, and a request past the end of the
     /// file lights the last row.
-    pub(crate) fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
+    fn highlight_rows(&self, start: u32, end: u32) -> Result<(usize, usize), Error> {
         let s0 = start.min(end).saturating_sub(1) as usize;
         let s1 = start.max(end).saturating_sub(1) as usize;
         // First and last rows intersecting [s0, s1]. `position`/`rposition` (not a single lookup per
@@ -519,7 +519,7 @@ impl Panel {
         self.set_cursor(self.source_line_to_row(line));
     }
 
-    /// `set_cursor_line` for a link (a shell link, a heading link, a comment in the History): the view
+    /// `set_cursor_line` for a link (a shell link, a heading link): the view
     /// centers the line once, if it's off screen, and the web app flashes it.
     pub fn jump_to_line(&mut self, line: u32) {
         self.set_cursor_line(line);

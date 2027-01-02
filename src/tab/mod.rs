@@ -1,5 +1,5 @@
 //! One workspace: a PTY, its panels, the split tree, the input modes, the wait, the agent's turn,
-//! the History, and the socket that ties them together.
+//! the says, and the socket that ties them together.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -36,8 +36,6 @@ mod report;
 mod status;
 mod turn;
 mod wait;
-pub use history::{FROZEN, GONE, IN_EDITOR, NO_ELEMENT, NOT_OPEN, NOTHING_SHOWN, PAGE_NOT_READY};
-use mode::DrawerView;
 pub use mode::{Draft, Mode, Overlay};
 pub use report::overflow_warning;
 pub use status::Status;
@@ -57,9 +55,6 @@ pub const SUBMIT_FAILED: &str =
 /// `SUBMIT_FAILED` in the web app, whose review popover names the keystrokes on its buttons.
 pub const SUBMIT_FAILED_WEB: &str =
     "⚠ Laura did not submit the inline review, but kept its threads and review body.";
-/// **Show the shell as a pane** when a pane would get too small beside the shell.
-pub const NO_ROOM_TO_DOCK: &str =
-    "⚠ The shell doesn't fit as a pane. Close a pane or make the window larger.";
 /// A drag of the line between two panes would make a pane too small.
 pub const NO_ROOM_TO_RESIZE: &str = "⚠ A pane can't get any smaller.";
 /// A double-click on the line between two panes, when Laura's size would make a pane too small.
@@ -240,7 +235,7 @@ pub enum UserAction {
     /// The Reply field under the shell button's say (`Tab::reply`). The TUI never sends it.
     Reply {
         text: String,
-        /// The `at` of the say's History row that the reply answers.
+        /// The `at` of the say that the reply answers.
         #[serde(default)]
         at: Option<u64>,
         #[serde(default)]
@@ -302,10 +297,6 @@ pub enum UserAction {
         #[serde(default)]
         laura: Option<bool>,
     },
-    /// **Show the shell as a pane**: the shell as the left-most pane, at the full height. The TUI ignores it.
-    Dock,
-    /// **Show the shell in a drawer**: the shell back in the drawer.
-    Drawer,
     /// The user dragged the line between panes `a` and `b`: `ratio` percent for `a`'s side, which
     /// Laura keeps (pins) until the user unpins it.
     Resize {
@@ -318,30 +309,16 @@ pub enum UserAction {
         a: PaneId,
         b: PaneId,
     },
-    /// The drawer's height in % of the workspace's, which the web app saves for the user; `None`
-    /// resets it. The TUI ignores it.
-    DrawerHeight {
-        #[serde(default)]
-        percent: Option<f64>,
-    },
     /// What the web app keeps from the shell and sends no bytes for: a keystroke or a click after
     /// which the shell has the keystrokes, or a wheel step over the shell. `wait` is the layout
     /// frame's `wait` at the press, so a wait that began after the press stays. Focus stays where it is.
     Seen {
         wait: u64,
     },
-    /// A click on History row `row`, which shows its command again (`Tab::replay`). `at`: the
-    /// row's time, as the user saw it.
-    Replay {
-        row: usize,
-        at: u64,
-    },
-    /// `Ctrl+.`, the drawer's **History** and **Shell** tabs, and **Show the shell**: the drawer
-    /// flips between the History and the shell (`Tab::flip_drawer`). The TUI never sends it.
-    FlipDrawer,
-    /// `Ctrl+\`` and the shell button: the drawer opens, minimizes or gives the focus to pane `to`,
-    /// the pane the user left (`Tab::toggle_drawer`). The TUI never sends it.
-    ToggleDrawer {
+    /// `Ctrl+\``, the shell's collapse button, and the shell button while the user sees the shell:
+    /// the shell collapses or opens, and a collapse gives the shell's focus to pane `to`, the pane
+    /// the user left (`Tab::toggle_shell`). The TUI ignores it.
+    ToggleShell {
         #[serde(default)]
         to: Option<PaneId>,
     },
@@ -406,8 +383,17 @@ pub enum At {
     Point { x: f64, y: f64 },
 }
 
-/// The docked shell's share of the workspace's width, in %.
+/// The shell's share of the web app's width beside the other panes, in %.
 const DOCK: u16 = 40;
+
+/// Where the web app shows the shell: at the left of the other panes, or collapsed out of sight.
+/// Only the user changes it (`Tab::toggle_shell`, `Tab::open_shell`). The TUI's shell stays open.
+#[derive(Clone, Copy, Default, PartialEq)]
+enum Shell {
+    #[default]
+    Open,
+    Collapsed,
+}
 
 /// How long after the user's last drag step Laura fits the terminals to their panes.
 const RESIZE_SETTLE: Duration = Duration::from_millis(200);
@@ -493,13 +479,13 @@ pub struct Tab {
     /// The latest prompt from a session that isn't the journal's, with that session's journal
     /// path: a new chat's first prompt comes before its `ready`, which journals it.
     held: Option<(PathBuf, String)>,
-    /// What passed through Laura in the current session (`history.rs`).
+    /// The session's says (`history.rs`).
     history: history::History,
     /// The shell's size (rows, cols) from the web app, which fits xterm.js to the shell's own
     /// type; `None` sizes the shell to its pane, as the TUI always does.
     pub shell_size: Option<(u16, u16)>,
-    /// The user showed the shell as a pane (**Show the shell as a pane**) in the web app, in place of the drawer.
-    docked: bool,
+    /// Where the web app shows the shell.
+    shell: Shell,
     /// The overlay, the lock and the draft (`mode.rs`).
     modes: mode::Modes,
     /// Editor panes' Neovim, by pane id. Each also has its file panel in `panels`.
@@ -582,7 +568,7 @@ impl Tab {
             held: None,
             history: history::History::default(),
             shell_size: None,
-            docked: false,
+            shell: Shell::default(),
             modes: mode::Modes::default(),
             editors: HashMap::new(),
             editor: Err(editor::Error::FlagOff),
@@ -640,15 +626,14 @@ impl Tab {
     }
 
     /// Append one event to this tab's journal, if a session has been named (`ready`). Best-effort.
-    /// The one place that journals an event, so each command, say and review that the History
-    /// lists gets its row here.
+    /// The one place that journals an event, so each say gets its row here.
     pub(super) fn log_event(&mut self, event: Event) {
         let path = event
             .pane()
             .and_then(|pane| self.panels.get(&pane))
             .map(|p| p.path.clone());
         if let Some(j) = &self.journal {
-            // The user's close, link click or replay runs the agent's commands too.
+            // The user's close or link click runs the agent's commands too.
             let by = if !event.verb().is_empty() && !self.history.is_agent() {
                 Actor::User
             } else {
@@ -656,7 +641,7 @@ impl Tab {
             };
             j.log(&event, path.as_deref(), by);
         }
-        self.history.push(&event, path);
+        self.history.push(&event);
     }
 
     /// The agent's latest `say` in this session, with a count that names it over the tab's life.
@@ -863,8 +848,8 @@ impl Tab {
     /// The Reply field under a say: `text` written into the shell as an inline review is, under a
     /// `[laura reply]` block that quotes the say at `at`, and journaled. The block names the say,
     /// and keeps a reply that starts with `/` or `!` from running a command at the agent's prompt
-    /// (#328). A sent reply opens the drawer on the shell, where the agent answers, unless it stays
-    /// (`after`); an empty one writes nothing.
+    /// (#328). A sent reply moves the focus to the shell, where the agent answers, and opens the
+    /// shell, unless it stays (`after`); an empty one writes nothing.
     fn reply(&mut self, text: &str, at: Option<u64>, after: After) -> Result<(), Error> {
         if text.trim().is_empty() {
             return Ok(());
@@ -872,7 +857,7 @@ impl Tab {
         self.shell_gate().map_err(ShellShut::reply_notice)?;
         self.turn_gate()?;
         let bells = self.pty.bells();
-        // A `ready` that cleared the History drops the say, and the block names none; a say with
+        // A `ready` that cleared the says drops the say, and the block names none; a say with
         // no text, only code, has no quote to name it by.
         let quote = at
             .and_then(|at| self.history.say_at(at))
@@ -888,32 +873,26 @@ impl Tab {
             error: res.as_ref().err().map(|e| e.to_string()),
         });
         res.map_err(|_| REPLY_FAILED)?;
-        if self.stays(after) {
-            self.wait.answered(bells);
-            return Ok(());
+        if !self.stays(after) {
+            self.go_to_shell();
         }
-        // Before `answered`, which ends the say that opens the drawer on the shell.
-        self.go_to_shell();
-        self.answered(bells);
+        self.wait.answered(bells);
         Ok(())
     }
 
     /// After pane `pane`'s sent inline review: an editor pane back to its editor view once no
     /// thread is left, the draft closed, and the wait answered as of `bells`. Unless it stays
-    /// (`after`), the focus goes to the shell and the drawer opens.
+    /// (`after`), the focus goes to the shell, which stays collapsed until the user's keystroke.
     fn submitted(&mut self, pane: PaneId, bells: u64, after: After) {
         let left = self.panels.get(&pane).is_some_and(|p| p.thread_count() > 0);
         if let Some(e) = self.editors.get_mut(&pane).filter(|_| !left) {
             e.editor_view = true;
         }
         self.close_draft();
-        if self.stays(after) {
-            // The drawer stays as it is, also minimized over the start canvas.
-            self.wait.answered(bells);
-            return;
+        if !self.stays(after) {
+            self.focus = PTY_PANE;
         }
-        self.focus = PTY_PANE;
-        self.answered(bells);
+        self.wait.answered(bells);
     }
 
     /// A say came since the user last sent a message (`Wait::said`): the shell button shows it.
@@ -974,10 +953,10 @@ impl Tab {
         }
     }
 
-    /// The web app shows the shell in the drawer, over the other panes or the start canvas: the
-    /// user didn't dock it. The TUI always shows the shell as a pane.
-    pub fn drawer_in_use(&self) -> bool {
-        self.web && !self.docked
+    /// The web app hides the shell, and the other panes or the start canvas fill the workspace.
+    /// The TUI always shows the shell as a pane.
+    pub fn collapsed(&self) -> bool {
+        self.web && self.shell == Shell::Collapsed
     }
 
     /// The web app shows the start canvas: no pane but the shell is open. The TUI has no canvas.
@@ -990,19 +969,19 @@ impl Tab {
         self.web && *l == Layout::Pane(PTY_PANE)
     }
 
-    /// The tree that `l` draws: without the shell's leaf while the shell is in the drawer. The
+    /// The tree that `l` draws: without the shell's leaf while the shell is collapsed. The
     /// shell's leaf stays in `layout`, so its rules hold.
     fn shown<'a>(&self, l: &'a Layout) -> Cow<'a, Layout> {
-        match self.drawer_in_use().then(|| l.without(PTY_PANE)).flatten() {
+        match self.collapsed().then(|| l.without(PTY_PANE)).flatten() {
             Some(rest) => Cow::Owned(rest),
             None => Cow::Borrowed(l),
         }
     }
 
-    /// Each pane's rect in `l` at `area`. The drawer floats over the panes, so the shell gets the
-    /// whole area. A docked shell alone takes its left `DOCK`%, beside the canvas.
+    /// Each pane's rect in `l` at `area`. A collapsed shell gets the whole area, under the panes.
+    /// An open shell alone takes its left `DOCK`%, beside the canvas.
     fn tree_rects(&self, l: &Layout, area: Rect) -> HashMap<PaneId, Rect> {
-        if self.docked && self.canvas_in(l) {
+        if !self.collapsed() && self.canvas_in(l) {
             return HashMap::from([(PTY_PANE, split_rect(area, Dir::Horizontal, DOCK).0)]);
         }
         let mut map = rects(&self.shown(l), area);
@@ -1025,10 +1004,10 @@ impl Tab {
     }
 
     /// The pane that takes the focus when the focused pane goes: the first other pane while the
-    /// drawer is in use, so a close doesn't open the drawer, else the shell.
+    /// shell is collapsed, which the user sees, else the shell.
     fn fallback_focus(&self) -> PaneId {
         match self.first_pane() {
-            Some(id) if self.drawer_in_use() => id,
+            Some(id) if self.collapsed() => id,
             _ => PTY_PANE,
         }
     }
@@ -1056,23 +1035,9 @@ impl Tab {
             .and_then(|id| self.panels.get(&id))
     }
 
-    /// The user sent the agent a message (an `Enter` in the shell, an inline review, a reply): the
-    /// wait and the say end. `bells` is the count the answer covers, read before the write reaches
-    /// the shell, so a bell after the answer is a new wait.
-    fn answered(&mut self, bells: u64) {
-        self.wait.answered(bells);
-        self.open_drawer();
-    }
-
-    /// The user typed or pasted into the shell with no message yet: the wait ends, the say stays.
-    fn typed(&mut self, bells: u64) {
-        self.saw(bells);
-        self.open_drawer();
-    }
-
     /// The user saw the shell: a move into the shell (`Focus`, `Close`, the lock, an overlay's
-    /// close) or `Seen`, with `bells` read at arrival. The wait ends; a say since the user's last
-    /// message still counts.
+    /// close), a keystroke or paste with no message yet, or `Seen`, with `bells` read at arrival.
+    /// The wait ends; a say since the user's last message still counts.
     fn saw(&mut self, bells: u64) {
         self.wait.saw(bells);
     }
@@ -1082,17 +1047,11 @@ impl Tab {
         self.wait.seen(wait, self.pty.bells());
     }
 
-    /// A new wait began: Laura journals it. The drawer keeps its view.
+    /// A new wait began: Laura journals it.
     fn wait_began(&mut self) {
         self.log_event(Event::Wait {
             said: self.wait.said(),
         });
-    }
-
-    /// The drawer shows the shell, not the History: until the user flips it (`Ctrl+.`), and while
-    /// the lock is on, which sends the keystrokes to the shell.
-    pub fn drawer_shows_shell(&self) -> bool {
-        self.modes.drawer == DrawerView::Shell || self.locked()
     }
 
     /// The keystrokes go to the shell: the shell has the focus, or the lock is on over a pane
@@ -1101,71 +1060,52 @@ impl Tab {
         self.focus == PTY_PANE || (self.locked() && self.pane_pty(self.focus).is_none())
     }
 
-    /// The web app shows the drawer open, over the panes or the start canvas, unless the user
-    /// minimized it: the layout frame's `drawer_open`.
-    pub(crate) fn drawer_open(&self) -> bool {
-        self.drawer_in_use() && self.keys_to_shell() && !self.drawer_minimized()
-    }
-
-    /// The user's `Focus` on pane `pane`, the shell included, which opens a minimized drawer. A move
-    /// into the shell, or the open of a minimized drawer, while the shell button shows a say opens
-    /// the drawer on the shell, where the user answers; otherwise the drawer, or the docked shell on
-    /// the user's click, keeps its view.
+    /// The user's `Focus` on pane `pane`; on the shell, it opens a collapsed shell.
     pub(super) fn focus_by_user(&mut self, pane: PaneId) -> Result<(), Error> {
         if pane != PTY_PANE && !self.panels.contains_key(&pane) {
             return Err(no_pane(pane).into());
         }
-        let opens = self.away_from_shell();
-        if pane == PTY_PANE && opens && self.said() && self.drawer_in_use() {
-            self.modes.drawer = DrawerView::Shell;
-        }
-        self.open_drawer();
         self.focus = pane;
         self.left_shell();
         // The user's move into the shell: the user sees the agent.
         if pane == PTY_PANE {
+            self.open_shell();
             self.saw(self.pty.bells());
         }
         Ok(())
     }
 
-    /// Away from the shell, or minimized: `Ctrl+.` and `Ctrl+\`` open the drawer as `Focus` does.
-    fn away_from_shell(&self) -> bool {
-        self.focus != PTY_PANE || self.drawer_minimized()
-    }
-
-    /// `Ctrl+.`, `Ctrl+\``, the shell button from a pane and `Enter` in the Reply field: the focus
-    /// goes to the shell as `Focus` moves it, and while the shell button shows a say, the docked
-    /// shell shows the shell too.
+    /// The shell button from a pane, `Enter` in the Reply field, and `Ctrl+\`` on a collapsed
+    /// shell: the focus goes to the shell as `Focus` moves it.
     fn go_to_shell(&mut self) {
-        if self.docked && self.said() {
-            self.modes.drawer = DrawerView::Shell;
-        }
         self.focus_by_user(PTY_PANE)
             .expect("the shell is always a pane");
     }
 
-    /// `Ctrl+.`: away from the shell, or with the drawer minimized, the drawer opens on the shell
-    /// as `go_to_shell` does; on the shell, the drawer flips between the History and the shell.
-    pub(super) fn flip_drawer(&mut self) {
-        if self.away_from_shell() {
-            return self.go_to_shell();
+    /// The user opens a collapsed shell: at the left of the other panes again, where a line the
+    /// user dragged keeps its size. The other callers: `focus_by_user`, and a keystroke or a
+    /// paste into the shell (`act.rs`).
+    pub(super) fn open_shell(&mut self) {
+        if self.shell == Shell::Collapsed {
+            self.shell = Shell::Open;
+            self.layout.dock_left(PTY_PANE, DOCK);
         }
-        self.modes.drawer = match self.modes.drawer {
-            DrawerView::History => DrawerView::Shell,
-            DrawerView::Shell => DrawerView::History,
-        };
     }
 
-    /// `Ctrl+\`` and the shell button: away from the shell, or with the drawer minimized, the drawer
-    /// opens on the shell as `go_to_shell` does. On the shell over the start canvas, the drawer
-    /// minimizes; else the focus moves to pane `to`, the pane the user left, or the first pane.
-    pub(super) fn toggle_drawer(&mut self, to: Option<PaneId>) {
-        if self.away_from_shell() {
+    /// `Ctrl+\``, the shell's collapse button, and the shell button while the user sees the
+    /// shell: a collapsed shell opens with the focus (`go_to_shell`). An open shell collapses, and
+    /// its focus moves to pane `to`, the pane the user left, else the first pane, else stays on
+    /// the shell over the start canvas. The TUI has no collapse.
+    pub(super) fn toggle_shell(&mut self, to: Option<PaneId>) {
+        if !self.web {
+            return;
+        }
+        if self.shell == Shell::Collapsed {
             return self.go_to_shell();
         }
-        if self.drawer_in_use() && self.canvas_shown() {
-            return self.minimize_drawer();
+        self.shell = Shell::Collapsed;
+        if self.focus != PTY_PANE {
+            return;
         }
         let to = to.filter(|p| self.panels.contains_key(p));
         if let Some(p) = to.or_else(|| self.first_pane()) {
@@ -1173,8 +1113,14 @@ impl Tab {
         }
     }
 
-    /// The History's rows, a count that changes with them, and that count at the last change
-    /// that was not an append (`history.rs`).
+    /// Whether the agent's `open` focuses its new pane: not while the user works in the open
+    /// shell. The user's own opens (a link, a path, the pane selector) always do.
+    pub(super) fn open_focuses(&self) -> bool {
+        !(self.history.is_agent() && self.focus == PTY_PANE && !self.collapsed())
+    }
+
+    /// The says, a count that changes with them, and that count at the last change that was not
+    /// an append (`history.rs`).
     pub(crate) fn history(&self) -> (&[history::Row], u64, u64) {
         (self.history.rows(), self.history.seq(), self.history.full())
     }
@@ -1289,7 +1235,7 @@ impl Tab {
         }
         match self.layout.remove(target) {
             Ok(()) => {
-                // Before the remove, so the History's row names the pane's file.
+                // Before the remove, so the journal names the pane's file.
                 self.log_event(Event::Close {
                     pane: Some(target),
                     all: false,
@@ -1303,10 +1249,6 @@ impl Tab {
                 self.browser_sizes.remove(&target);
                 if self.focus == target {
                     self.focus = self.fallback_focus();
-                }
-                // The start canvas comes back with the drawer open, also after a say minimized it.
-                if self.canvas_shown() {
-                    self.open_drawer();
                 }
                 Response::Ok
             }

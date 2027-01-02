@@ -67,10 +67,10 @@ export function act(m, then, patch) {
 
 export const pane = id => layout?.panes.find(p => p.id === id);
 export const focused = () => pane(layout?.focus);
-// The shell has the focus, and the user or a say minimized the drawer to the shell button.
-export const drawerMinimized = () => { const f = focused(); return f?.id === 0 && !!f.drawer && !layout.drawer_open; };
-// The user sees the shell: in the open drawer, or as a pane with the focus.
-export const shellSeen = () => !!layout?.drawer_open || (layout?.focus === 0 && !pane(0)?.drawer);
+// The shell has the focus while the user collapsed it, so the user doesn't see it.
+export const shellHidden = () => layout?.focus === 0 && !!pane(0)?.collapsed;
+// The user sees the shell: open, with the focus.
+export const shellSeen = () => layout?.focus === 0 && !pane(0)?.collapsed;
 // A mode that Laura holds is on: "help", "selector", "quit", "locked" or "draft".
 export const on = m => !!layout?.modes.includes(m);
 // The open comment or review body that Laura holds: `{pane, kind, line, anchor}`, else null.
@@ -86,9 +86,6 @@ export function patchModes(add, ...drop) {
   if (add) now.add(add);
   layout.modes = ORDER.filter(m => now.has(m));
   if (!now.has("draft")) layout.draft = null;
-  // The lock opens the drawer when the shell takes its keystrokes (`Tab::drawer_open`): the shell's
-  // terminal shows, so it takes them before the reply.
-  if (add === "locked" && toShell()) layout.drawer_open = true;
 }
 // Open the help or the pane selector, or close the overlay (`null`).
 export function setOverlay(o) {
@@ -111,7 +108,7 @@ export const MODIFIERS = ["Control", "Shift", "Alt", "Meta"];
 // after the event's handlers, so the close of the pane selector, the help or the menu counts, and the
 // open doesn't. It runs on `click`, not on `mousedown`, which comes before the click that opens the
 // help. A click counts in the shell, or when an overlay was open at the press; then the shell's
-// terminal, not the History, must have the focus. An event that sends Laura an action or opens another
+// terminal must have the focus. An event that sends Laura an action or opens another
 // workspace leaves the wait to the server, which ends it on the
 // user's move to the shell: the focus moves only after the reply. `seen` names the wait shown at the
 // press, so a wait that began later stays. Not a focus listener: the agent's `laura focus` and a

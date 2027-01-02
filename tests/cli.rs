@@ -111,12 +111,9 @@ fn close_clears_the_panel() -> Result<()> {
 
     drive_tab(&mut tab, &["open", path]);
     assert!(!tab.panels.is_empty(), "open should have added a panel");
-    // The run loop applies pending focus; simulate it so a default `close` targets the panel.
-    if let Some(id) = tab.pending_focus.take() {
-        tab.focus = id;
-    }
 
-    drive_tab(&mut tab, &["close"]);
+    // The agent's open left the focus in the shell, so `close` names the pane.
+    drive_tab(&mut tab, &["close", "1"]);
     assert!(tab.panels.is_empty(), "close should remove the panel");
     Ok(())
 }

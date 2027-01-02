@@ -11,13 +11,13 @@ fn a_readme_link_opens_its_file_at_the_heading() -> Result<()> {
     let mut ws = rig.connect();
     let r = rig.act(
         &mut ws,
-        json!({"act": "open_link", "pane": 0, "href": "docs/navigation.md#the-drawer"}),
+        json!({"act": "open_link", "pane": 0, "href": "docs/navigation.md#the-shell"}),
     );
     assert_eq!(r["ok"], true, "{r}");
     let nav = std::fs::read_to_string("docs/navigation.md")?;
     let line = nav
         .lines()
-        .position(|l| l == "## The drawer")
+        .position(|l| l == "## The shell")
         .expect("the heading")
         + 1;
     assert_eq!(rig.tab.panels[&1].cursor_line() as usize, line);

@@ -1,9 +1,8 @@
 // The panes: each pane's element, the layout that places them, the lines between panes, the start
-// canvas, the drawer with its grip and start height, a browser pane's pointer, and the DOM focus, which
-// follows the workspace's focus.
+// canvas, a browser pane's pointer, and the DOM focus, which follows the workspace's focus.
 
-import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui, ws } from "./state.js";
-import { ch, cw, fitShell, makeTerm, rowsPx } from "./term.js";
+import { $, act, draft, esc, focused, layout, mode, on, pane, root, send, setLayout, shellSeen, terms, toShell, ui } from "./state.js";
+import { ch, cw, fitShell, makeTerm } from "./term.js";
 import { fitHead, fitNarrow, head, headClick, paintChipDot, paintHead, tooSmall } from "./head.js";
 import { drawFrame, pointOf } from "./browser-pane.js";
 import { paintMarks, place, setCommentMode } from "./comment.js";
@@ -13,7 +12,6 @@ import { dropPage, frameOf, lineAt, show } from "./pages.js";
 import { paintOverlays, paintSelector, pq } from "./selector.js";
 import { mods } from "./keys.js";
 import { paintTitle } from "./workspaces.js";
-import { historyClick, focusHistory, paintHistory } from "./history.js";
 
 // The focus that DOM focus last followed (`followFocus`).
 let focusKey = "";
@@ -69,7 +67,6 @@ function makePane(p) {
     if (layout?.focus === p.id) followFocus(true);
     show(p.id);
   }).observe(el.querySelector(".narrow"));
-  if (p.id === 0) grip(el), historyList(el);
   pointer(el, p.id);
   // The address field: a click selects the URL, Enter goes there (the keydown listener), and
   // leaving it puts the pane's URL back.
@@ -116,26 +113,6 @@ function rowsPointer(el, id) {
   });
 }
 
-// The shell's pane holds the History beside the shell's xterm; `drawer_view` shows one of them.
-function historyList(el) {
-  const c = document.createElement("div");
-  c.className = "history";
-  c.innerHTML = '<div class="list" tabindex="-1"></div>';
-  c.addEventListener("click", historyClick);
-  // A focused row takes `Enter` and `Space` as a click, and the keydown listener doesn't see them.
-  // A mode, such as the quit question, takes them first, from the keydown listener.
-  c.addEventListener("keydown", e => {
-    if (mode()) return;
-    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".te.hr[data-i]")) {
-      e.preventDefault();
-      e.stopPropagation();
-      historyClick(e);
-    }
-  });
-  el.append(c);
-  paintHistory(c.querySelector(".list"));
-}
-
 // A resize handle: `move(e)` while the user drags `el` with the left button, `done()` on release.
 // One helper for every resize handle.
 function dragger(el, move, done) {
@@ -160,107 +137,9 @@ function dragger(el, move, done) {
   });
 }
 
-// The drawer's heights in %: 20 or the 5 rows' minimum (`--drawer-min`, `fitShell`), to 85.
-const drawerRange = () => [
-  Math.min(85, Math.max(20, Math.ceil(parseFloat(root.style.getPropertyValue("--drawer-min")) / root.clientHeight * 100) || 0)),
-  85,
-];
-
-// The height that the user set and Laura hasn't confirmed: a layout sent before Laura took it would
-// show the old height.
-let heldDrawer = null;
-// A new connection: Laura confirms no height that the last one sent.
-export function forgetDrawer() {
-  heldDrawer = null;
-}
-
-// Save the drawer's height, or the default for `undefined`.
-export function saveDrawer(h) {
-  if (ws?.readyState !== 1) return;
-  heldDrawer = h ?? null;
-  act({ act: "drawer_height", percent: h }, () => heldDrawer === h && (heldDrawer = null));
-}
-
-// The drawer's height in % as the user sees it: the 5 rows can make the drawer taller than `--drawer`.
-const shownDrawer = () => Math.max(drawerRange()[0],
-  Math.round(parseFloat(root.style.getPropertyValue("--drawer")) || layout.drawer_height));
-
-// Tell a screen reader the height that the drawer shows, and the lowest height the window allows.
-export function ariaDrawer(g = $("p0")?.querySelector(".grip")) {
-  g?.setAttribute("aria-valuemin", drawerRange()[0]);
-  g?.setAttribute("aria-valuenow", shownDrawer());
-}
-
-// Show the drawer at `h`%, and tell a screen reader.
-const showDrawer = h => (root.style.setProperty("--drawer", h + "%"), ariaDrawer());
-
-// The drawer's height in % from the layout: over the canvas with no height from the user, the
-// start height, which holds `drawer_fit.rows` of the shell (`rowsPx`), up to `drawer_fit.max`.
-function drawerHeight(m) {
-  const f = m.drawer_fit, px = f && rowsPx(f.rows);
-  if (!px) return m.drawer_height;
-  return Math.min(f.max, Math.max(m.drawer_height, Math.ceil(px / root.clientHeight * 100)));
-}
-
-// Show the layout's drawer height, unless the user drags the grip, Laura hasn't confirmed the
-// user's height, or the socket is closed: the new connection's layout brings Laura's height.
-// `fitShell` calls this again once it measures the shell's rows.
-export function fitDrawer() {
-  if (!layout || ui.resizing || heldDrawer !== null || ws?.readyState !== 1) return ariaDrawer();
-  showDrawer(drawerHeight(layout));
-  if (layout.drawer_fit) holdCanvas();
-}
-
-// `Ctrl+Shift+↑ ↓`, or `↑ ↓` on the grip: the drawer `d`% taller, within its range. The shell's
-// `ResizeObserver` fits the shell.
-export function stepDrawer(d) {
-  const [lo, hi] = drawerRange();
-  const cur = shownDrawer();
-  const h = Math.min(hi, Math.max(lo, cur + d));
-  showDrawer(h);
-  saveDrawer(h);
-}
-
-// The drawer's grip on its top edge: a drag sets the drawer's height, which Laura saves for the
-// user; a double-click goes back to the default. A screen reader and the keyboard reach the grip as
-// a separator: `↑ ↓` step the height, and `Home` resets it. The window's keydown listener takes these
-// keystrokes, after the modes that `mode` names.
-const GRIP_TIP = "Drag to resize the drawer · double-click to reset  Ctrl+Shift+↑ ↓";
-
-function grip(el) {
-  const g = document.createElement("div");
-  g.className = "grip tip-c";
-  g.dataset.tip = GRIP_TIP;
-  g.tabIndex = 0;
-  for (const [k, v] of Object.entries({ role: "separator", "aria-orientation": "horizontal", "aria-valuemax": 85,
-    "aria-label": "Drawer height" })) g.setAttribute(k, v);
-  el.append(g);
-  ariaDrawer(g);
-  // The pane's own handlers would take the focus or the line.
-  for (const t of ["mousedown", "click"]) g.addEventListener(t, e => e.stopPropagation());
-  let h = null;
-  dragger(g, e => {
-    const r = root.getBoundingClientRect();
-    // The drawer sits 8px above the workspace's bottom (style.css).
-    const [lo, hi] = drawerRange();
-    h = Math.round(Math.min(hi, Math.max(lo, (r.bottom - 8 - e.clientY) / r.height * 100)));
-    ui.resizing = true;
-    showDrawer(h);
-    g.dataset.tip = `Drawer · ${h}% of the height`;
-  }, () => {
-    ui.resizing = false;
-    g.dataset.tip = GRIP_TIP;
-    if (h !== null) saveDrawer(h);
-    h = null;
-    fitShell();
-    fitTerms();
-  });
-  g.addEventListener("dblclick", () => saveDrawer());
-}
-
 // The line between two panes (`Tab::handles`): a drag sets the split's ratio, which Laura keeps
 // (pins); a double-click gives the size back to Laura. A drag stays in the split's `min`..`max`.
-// A screen reader and the keyboard reach the line as a separator (`splitKey`), as the drawer's grip.
+// A screen reader and the keyboard reach the line as a separator (`splitKey`).
 const splitTip = s => s.dir === "horizontal"
   ? "Drag or press ← → to resize · double-click or Home to give the size back to Laura"
   : "Drag or press ↑ ↓ to resize · double-click or Home to give the size back to Laura";
@@ -348,7 +227,7 @@ export function splitKey(e) {
     ui.resizing = true;
     clearTimeout(settle);
     settle = setTimeout(() => {
-      if (document.querySelector(".split.on, .grip.on")) return;
+      if (document.querySelector(".split.on")) return;
       ui.resizing = false;
       el.dataset.tip = splitTip(el.s);
       fitShell();
@@ -381,8 +260,6 @@ export function onLayout(m) {
   // Laura's modes: the draft's box, the help and the pane selector.
   followDraft();
   paintOverlays();
-  // A drag keeps the height under the pointer until the release.
-  fitDrawer();
   paintCanvas(m);
   paintSplits(m);
   // The list closes with its last thread, or its pane.
@@ -396,8 +273,7 @@ export function onLayout(m) {
     if (fresh) el.animate([{ opacity: 0, transform: "translateY(6px)" }, {}], { duration: 350, easing: "ease-out" });
     seen.add(el.id);
     if (p.pty && !terms.has(p.id)) makeTerm(p.id, el);
-    // CSS places the drawer.
-    Object.assign(el.style, p.drawer ? { left: "", top: "", width: "", height: "" } : {
+    Object.assign(el.style, {
       left: `calc(var(--cw) * ${p.x})`, top: `calc(var(--ch) * ${p.y})`,
       width: `calc(var(--cw) * ${p.w})`, height: `calc(var(--ch) * ${p.h})`,
     });
@@ -410,8 +286,11 @@ export function onLayout(m) {
       el.querySelector(".view").classList.remove("emu");
       el.querySelector(".dlgwrap")?.remove();
     }
-    el.className = `pane ${p.kind}${p.id === m.focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
-      + (p.drawer ? ` drawer${m.drawer_open ? " open" : ""}` : "") + (p.id === 0 && m.drawer_view === "history" ? " historyview" : "")
+    // A frame from before Laura read the lock still focuses the pane: while the lock sends the
+    // keystrokes to the collapsed shell, the shell keeps its `focused` class (`lockKey`).
+    const focus = p.id === m.focus || (p.id === 0 && p.collapsed && toShell());
+    el.className = `pane ${p.kind}${focus ? " focused" : ""}${p.frozen ? " frozen" : ""}`
+      + (p.collapsed ? " collapsed" : "")
       + (unseen.has(p.id) ? " unseen" : "") + (ui.commentMode === p.id ? " comment-mode" : "");
     paintHead(el, p);
     // The focus, the diff view and a freeze change how threads show.
@@ -439,8 +318,8 @@ export function onLayout(m) {
   if (on("selector")) paintSelector(true);
 }
 
-// The canvas while no pane but the shell is open: *Get started*, the project at a glance or the calm canvas, under the
-// drawer or right of the docked shell. Not a pane: no id, no pane header.
+// The canvas while no pane but the shell is open: *Get started*, the project at a glance or the calm canvas, right of
+// the open shell, or over the whole workspace beside a collapsed shell. Not a pane: no id, no pane header.
 function paintCanvas(m) {
   const c = $("canvas"), shell = pane(0), had = !c.hidden;
   c.hidden = !m.canvas;
@@ -449,19 +328,9 @@ function paintCanvas(m) {
     if (had) skeleton();
     return;
   }
-  const old = c.dataset.c;
   c.dataset.c = m.canvas;
-  c.classList.toggle("docked", !shell?.drawer);
-  c.style.left = shell?.drawer ? "" : `calc(var(--cw) * ${shell?.w ?? 0})`;
-  if (!had || old !== m.canvas) holdCanvas();
-}
-
-// The canvas's height: the room above the drawer when the canvas shows. The glance stands above
-// the drawer at its least height, so the drawer at its minimum shows the whole glance, and the
-// drawer floats over the cards' lower part until then. A drag of the grip doesn't move the canvas.
-function holdCanvas() {
-  const glance = $("canvas").dataset.c === "glance";
-  root.style.setProperty("--canvas-drawer", glance ? drawerRange()[0] + "%" : root.style.getPropertyValue("--drawer"));
+  c.classList.toggle("beside", !shell?.collapsed);
+  c.style.left = shell?.collapsed ? "" : `calc(var(--cw) * ${shell?.w ?? 0})`;
 }
 
 // The steps of *Get started*, which the canvas and the help show.
@@ -628,16 +497,17 @@ function pointer(el, id) {
 }
 
 // The user's focus move: Laura moves the focus, ends a wait on a move to the shell, and replies
-// with a layout frame. Every focus move the user makes calls this.
+// with a layout frame. Every focus move the user makes calls this. A move to the collapsed shell that
+// already has the focus opens the shell.
 export function focusPane(id) {
-  if (layout.focus !== id) act({ act: "focus", pane: id });
+  if (layout.focus !== id || (id === 0 && pane(0)?.collapsed)) act({ act: "focus", pane: id });
 }
 
-// DOM focus follows the workspace's focus, only when it changes, so a title or resize frame doesn't
-// take focus from anything else.
+// DOM focus follows the workspace's focus, and the shell's collapse, only when they change, so a
+// title or resize frame doesn't take focus from anything else.
 export function followFocus(force) {
   const f = focused();
-  const key = `${layout?.focus}:${f?.kind}:${on("locked")}:${!!draft()}:${layout?.drawer_view}:${layout?.drawer_open}`;
+  const key = `${layout?.focus}:${f?.kind}:${on("locked")}:${!!draft()}:${!!pane(0)?.collapsed}`;
   if (!f || (key === focusKey && !force)) return;
   focusKey = key;
   // A frame that moves the focus doesn't take the keystrokes from the pane selector.
@@ -649,8 +519,6 @@ export function followFocus(force) {
   if (document.activeElement?.closest?.(`#p${f.id} :is(.head .url, .dlg input)`)) return;
   // The Reply field keeps its focus while the say shows, which the user at the shell ends.
   if (document.activeElement?.id === "reply" && !shellSeen()) return;
-  // The History's list takes the DOM focus while the drawer shows it; the lock's keystrokes go to the shell.
-  if (f.id === 0 && layout.drawer_view === "history" && !on("locked")) return focusHistory();
   const t = toShell() ? terms.get(0) : f.kind !== "file" ? terms.get(f.id) : null;
   if (t) return t.focus();
   for (const t of terms.values()) t.blur();

@@ -9,11 +9,11 @@ The client is ES modules with no build step. `index.html` loads `main.js` as `ty
 - `state.js`: Laura's layout, the socket, `send` and `act`, the wait rule, `esc`, `ui`, and the modes with `mode()`. Every module imports `state.js`, and `state.js` imports nothing.
 - `term.js`: the shell's and each editor pane's xterm.js, `termKeys`, the shell's links (`PATH`), and the grid's cell.
 - `head.js`: the pane header.
-- `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the drawer and its grip and start height, a browser pane's pointer, `focusPane` and `followFocus`.
+- `panes.js`: each pane's element, `onLayout`, the lines between panes, the start canvas and the project at a glance, the collapsed shell, a browser pane's pointer, `focusPane` and `followFocus`.
 - `browser-pane.js`: a browser pane's screen frames, live badge and dialog, and the agent's clicks and typing.
 - `comment.js`: what a file pane's lines, an HTML page and a browser pane share: the outlines, tags and pins, the place of a page's cursor thread, comment mode, and what `c` comments on.
 - `bottom.js`: the notice, the hint line, the status bar and the shell button.
-- `history.js`: the History in the drawer, its rows' clicks (a `replay` act with the row's index `row` and time `at`), and the links and the file paths in a say.
+- `history.js`: the says from the `history` frame, whose latest the shell button shows, until #456.
 - `review.js`: threads, the comment's box, the popovers and the draft.
 - `pages.js`: a file pane's rows and pages, and what a pane scrolls to.
 - `selector.js`: the pane selector, with its panes, the folder's files and the workspaces, and the help.
@@ -25,7 +25,7 @@ Every focus move the user makes calls `focusPane` (`panes.js`), which tells Laur
 
 Laura holds the modes in `Tab` (`src/tab/mode.rs`): the help, the pane selector, the quit question, the lock and the draft. The `layout` frame lists them in `modes`, with the open draft in `draft`. Only the overlay on close, the workspace switcher's menu and comment mode live in the client. Comment mode belongs to a pane, not to `modes()`: `onLayout` ends it when the pane closes or takes no comment (`takes_comment`, from `Tab::comment_gate`). `modes()` lists every mode that is on, first to last: the client's two, then Laura's. `mode()`, its first, takes a keystroke. The keydown listener and `termKeys` ask `mode()`. `ui` holds only what the client draws of a mode, such as the pane selector's row and the draft's text.
 
-A keystroke that changes a mode sends its `act` and patches the client's copy of `layout.modes` (`act`'s `patch`), so the next keystroke goes to the new mode before Laura's reply. The lock's patch also opens the drawer (`drawer_open`) when the shell takes the lock's keystrokes, so the shell's terminal shows and takes them. The copy holds until Laura's `acted` for that act; a `layout` frame from before it keeps the patch. What a rule decides, such as the focus or the end of the draft, comes only from Laura.
+A keystroke that changes a mode sends its `act` and patches the client's copy of `layout.modes` (`act`'s `patch`), so the next keystroke goes to the new mode before Laura's reply. When the shell takes the lock's keystrokes, the lock key also marks the shell `focused`, so a collapsed shell's terminal takes them. The copy holds until Laura's `acted` for that act; a `layout` frame from before it keeps the patch. What a rule decides, such as the focus or the end of the draft, comes only from Laura.
 
 The hint line shows the first mode in `modes()` that has a hint, so under the help and the overlay the hint line shows the mode below them. A new mode is a case of `Mode` in `mode.rs`, and of `modes()` only when it lives in the client.
 
@@ -41,10 +41,10 @@ Laura sends these frames to the view:
 |---|---|---|---|
 | `strings` | The help, the hint texts and the overlay texts, once per view | `WebServer::sync`, on connect | `paintHelp`, `paintSwitcher` |
 | `workspaces` | The running workspaces, when the list changes | the thread in `WebServer::watch` | `paintSwitcher` |
-| `layout` | The panes, their rects, the focus, the `modes` on and the open `draft`, the hint line (with `hints.mode`, the first mode's), the status bar, the `canvas` while no pane but the shell is open, the drawer's height with its `drawer_fit`, the drawer's view (`drawer_view`: `history` or `shell`) and whether it is open (`drawer_open`, `Tab::drawer_open`), and the `splits` the user drags (`Tab::handles`) | `layout_json` (`frames.rs`) | `onLayout` |
+| `layout` | The panes, their rects, the focus, the `modes` on and the open `draft`, the hint line (with `hints.mode`, the first mode's), the status bar, the `canvas` while no pane but the shell is open, whether the user collapsed the shell (the shell's `collapsed`, `Tab::collapsed`), and the `splits` the user drags (`Tab::handles`) | `layout_json` (`frames.rs`) | `onLayout` |
 | `glance` | The project at a glance: the README as HTML, the git changes or latest commit, and the recent sessions, when the thread that reads it finishes, and again each time the canvas comes back. Until then the client shows skeleton cards | `send_canvas` (`mod.rs`), from `Glance` (`glance.rs`) | `paintGlance` |
 | `files` | The files in the workspace's folder, which the pane selector finds, each time the pane selector opens. Until then the pane selector lists the panes and the workspaces | `send_files` (`mod.rs`), from `FolderFiles` (`folder.rs`) | `onFiles` |
-| `history` | The History's rows (`Row::json` in `tab/history.rs`) from `from` on, after the rows the client holds; `from` 0 replaces the list. Each row's `kind`, its time `at`, a command's `verb`, `target` and `replay` (whether a click shows it again), and a say's HTML, when a row changes | `send_history` (`frames.rs`) | `onHistory` |
+| `history` | The says (`Row::json` in `tab/history.rs`) from `from` on, after the says the client holds; `from` 0 replaces the list. Each say's `kind`, its time `at` and its HTML, when a say comes or a new session drops them | `send_history` (`frames.rs`) | `onHistory` |
 | `pane` | A file pane's rows as HTML, in full | `send_panes` (`frames.rs`) | `onPane` |
 | `rows` | Only the rows of a file pane that changed | `send_panes` (`frames.rs`) | `onPane` |
 | `page` | An HTML page in a file pane | `send_panes` (`frames.rs`) | `onPage` |
@@ -105,7 +105,7 @@ A change to a keystroke, a focus move or a rule in the client adds a client test
 
 A client test that waits for the wrong state passes on a fast machine and fails at random in CI. Each of these rules comes from a test that failed that way.
 
-- **Wait for a state that only Laura's reply makes.** The client patches its copy of the modes at once (`act`'s `patch`), so `layout.modes` is true before Laura reads the act. To wait for Laura, wait also for `!acts.length`, or for what the reply does, such as the focus that `followFocus` moves (`Client::focus`, the drawer's grip test in `tests/browser.rs`).
+- **Wait for a state that only Laura's reply makes.** The client patches its copy of the modes at once (`act`'s `patch`), so `layout.modes` is true before Laura reads the act. To wait for Laura, wait also for `!acts.length`, or for what the reply does, such as the focus that `followFocus` moves (`Client::focus`).
 - **Measure only a layout at the page's size.** Laura can send the first layout before the page reports its size, and the next layout moves the panes. Before you read a rect, wait until the layout reaches the page's `--cols` (`split_center`, `editor_beside`).
 - **Change the page's size only with `Client::resize`.** It waits for Chrome's `resize` event, which Chrome fires at its next rendering step, also after the test's next check under load.
 - **Test a stale frame by replaying it.** The rig runs Laura only on `pump`, so the acts that the test sent stay unanswered until the next `until`. Send the keystrokes with no `until` between them, then replay Laura's old frame through `ws.onmessage` (`a_stale_layout_leaves_the_closed_pane_selector_closed`). Do not wait for a timing to happen.

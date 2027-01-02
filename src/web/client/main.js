@@ -3,7 +3,7 @@
 
 import { $, act, acts, draft, layout, pane, patchModes, root, setWs, terms, ui, ws } from "./state.js";
 import { fitShell, makeProbe, measure, report } from "./term.js";
-import { forgetDrawer, onLayout, paintGlance, resetFocus } from "./panes.js";
+import { onLayout, paintGlance, resetFocus } from "./panes.js";
 import { onAgent, onBrowser, onFrame, onShot } from "./browser-pane.js";
 import { onMarks } from "./comment.js";
 import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
@@ -120,7 +120,6 @@ export function connect() {
   sock.onclose = () => {
     if (ws !== sock) return;
     acts.length = 0;
-    forgetDrawer();
     if (moved) return showOverlay(strings.moved, true);
     if (ended) {
       // `replace`: Back does not return to the workspace that ended.

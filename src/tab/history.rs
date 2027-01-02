@@ -1,92 +1,24 @@
-//! The History: what passed through Laura in the current session, as the drawer shows it. The
-//! session's `ready`, one row for each `laura` command of the agent's that Laura journals, each
-//! say, each submitted inline review and each of the user's replies to a say. A click on a command's row shows the command again
-//! (`Tab::replay`), and never runs it again.
-
-use std::path::Path;
+//! The session's says, which the shell button shows, and which a reply quotes by its `at`, until
+//! #456 gives the say its own place. Sessions holds the whole record of a session (`journal.rs`).
+//! Beside them, whether the agent's message is applied, which the journal's `by` reads.
 
 use serde_json::{Value, json};
 
-use crate::browser;
-use crate::journal::{Event, file_name, is_runtime_temp, now_ms};
-use crate::protocol::{PTY_PANE, PaneId, Response};
+use crate::journal::{Event, now_ms};
 
-use super::apply::line_words;
-use super::{Error, Tab};
-
-/// A highlight, diff, comment or focus row whose file no pane shows.
-pub const NOT_OPEN: &str = "⚠ No pane shows {name}. Open it again to show this row.";
-/// An open row whose file is gone from the disk.
-pub const GONE: &str = "⚠ {path} no longer exists.";
-/// A highlight or comment row whose element is gone from the page.
-pub const NO_ELEMENT: &str = "⚠ No element matches {selector} in pane #{n}.";
-/// A highlight or comment row on a page that loads or shows a dialog.
-pub const PAGE_NOT_READY: &str =
-    "⚠ The page in pane #{n} isn't ready. Try again once it has loaded.";
-/// A highlight row of lines, or a diff row, whose file an editor pane shows.
-pub const IN_EDITOR: &str = "⚠ Pane #{n} is an editor pane, which shows no highlight or diff.";
-/// A highlight row on a frozen pane.
-pub const FROZEN: &str = "⚠ Pane #{n} is frozen. Submit or refresh its inline review first.";
-/// A highlight row whose lines now belong to no block of a markdown file.
-pub const NOTHING_SHOWN: &str = "⚠ Pane #{n} shows nothing on {lines} now.";
-
-/// One row of the History, with its time in ms since the epoch.
+/// One say, with its time in ms since the epoch.
 pub(crate) struct Row {
     at: u64,
-    entry: Entry,
-}
-
-enum Entry {
-    /// The session's `ready`, with its session label.
-    Ready { title: Option<String> },
-    /// One journaled command of the agent's. `path`: the file or URL of the pane that the event
-    /// named when Laura journaled it; the replay finds its pane by it.
-    Command { event: Event, path: Option<String> },
-    /// The agent's say, as markdown and as Laura's HTML of it.
-    Say { body: String, html: String },
-    /// The user's submitted inline review.
-    Review { path: String, comments: usize },
-    /// The user's reply to a say.
-    Reply { body: String },
+    /// The agent's markdown.
+    body: String,
+    /// Laura's HTML of `body`.
+    html: String,
 }
 
 impl Row {
-    /// The row as the `history` frame carries it, so the web app paints it as it is.
+    /// The say as the `history` frame carries it, so the web app paints it as it is.
     pub(crate) fn json(&self) -> Value {
-        let at = self.at;
-        match &self.entry {
-            Entry::Ready { title } => json!({"kind": "ready", "at": at, "title": title}),
-            Entry::Command { event, path } => json!({
-                "kind": "command", "at": at, "verb": event.verb(),
-                "target": event.target(path.as_deref()), "replay": self.replayable(),
-            }),
-            Entry::Say { html, .. } => json!({"kind": "say", "at": at, "html": html}),
-            Entry::Review { path, comments } => json!({
-                "kind": "review", "at": at, "path": file_name(path), "comments": comments,
-            }),
-            Entry::Reply { body } => json!({"kind": "reply", "at": at, "body": body}),
-        }
-    }
-
-    /// A click shows the row's command again: an open, a highlight that didn't clear, a diff
-    /// view that turned on, a comment, or a focus on a pane.
-    fn replayable(&self) -> bool {
-        let Entry::Command {
-            event,
-            path: Some(_),
-        } = &self.entry
-        else {
-            return false;
-        };
-        match event {
-            // `laura tail`'s spool: Laura deletes it with its pane.
-            Event::Open { path, .. } => !is_runtime_temp(path),
-            Event::Comment { .. } => true,
-            Event::Highlight { cleared, .. } => !cleared,
-            Event::Diff { on, .. } => *on,
-            Event::Focus { pane } => *pane != PTY_PANE,
-            _ => false,
-        }
+        json!({"kind": "say", "at": self.at, "html": self.html})
     }
 }
 
@@ -95,58 +27,27 @@ pub(super) struct History {
     rows: Vec<Row>,
     /// The says over the tab's life, so a front-end tells a new say from the last one it showed.
     says: u64,
-    /// Counts each change, so the web app sends the History only when it changed.
+    /// Counts each change, so the web app sends the says only when they changed.
     seq: u64,
-    /// The `seq` of the last change that was not an append (`ready`): until the next one, a view
-    /// that holds the rows needs only the new ones.
+    /// The `seq` of the last change that was not an append (a new session's `ready`): until the
+    /// next one, a view that holds the rows needs only the new ones.
     full: u64,
-    /// A message from the agent is being applied: only its commands get a row. The user's close,
-    /// link click or replay runs the same functions.
+    /// A message from the agent is being applied. The user's close or link click runs the same
+    /// functions, and the journal's `by` tells them apart.
     agent: bool,
 }
 
 impl History {
-    /// Add one journaled event. `path`: the file or URL of the pane that the event names.
-    pub(super) fn push(&mut self, event: &Event, path: Option<String>) {
-        let entry = match event {
-            Event::Say { body } => {
-                self.says += 1;
-                Entry::Say {
-                    body: body.clone(),
-                    html: crate::render::markdown_html(body),
-                }
-            }
-            Event::Review {
-                path,
-                comments,
-                error: None,
-                ..
-            } => Entry::Review {
-                path: path.clone(),
-                comments: *comments,
-            },
-            Event::Reply { body, error: None } => Entry::Reply { body: body.clone() },
-            Event::Open { path, .. } if self.agent => Entry::Command {
-                event: event.clone(),
-                path: Some(path.clone()),
-            },
-            Event::Close { .. }
-            | Event::Focus { .. }
-            | Event::Highlight { .. }
-            | Event::Diff { .. }
-            | Event::Comment { .. }
-                if self.agent =>
-            {
-                Entry::Command {
-                    event: event.clone(),
-                    path,
-                }
-            }
-            _ => return,
+    /// A journaled event: a say adds a row.
+    pub(super) fn push(&mut self, event: &Event) {
+        let Event::Say { body } = event else {
+            return;
         };
+        self.says += 1;
         self.rows.push(Row {
             at: now_ms(),
-            entry,
+            body: body.clone(),
+            html: crate::render::markdown_html(body),
         });
         self.seq += 1;
     }
@@ -159,67 +60,30 @@ impl History {
         self.agent
     }
 
-    /// `ready`: the ready row goes first. A new session after an earlier one starts an empty
-    /// History; the first `ready` keeps the rows before it, which belong to the same work. The same
-    /// session with a session label changes the ready row's label.
-    pub(super) fn ready(&mut self, title: Option<String>, new_session: bool) {
-        if new_session {
-            self.rows.clear();
+    /// `ready`: a new session after an earlier one drops the earlier session's says; the first
+    /// `ready` keeps the says before it, which belong to the same work.
+    pub(super) fn ready(&mut self, new_session: bool) {
+        if !new_session {
+            return;
         }
-        match self.rows.first_mut() {
-            Some(Row {
-                entry: Entry::Ready { title: label },
-                ..
-            }) => match title {
-                Some(t) => *label = Some(t),
-                None if !new_session => return,
-                None => {}
-            },
-            _ => self.rows.insert(
-                0,
-                Row {
-                    at: now_ms(),
-                    entry: Entry::Ready { title },
-                },
-            ),
-        }
+        self.rows.clear();
         self.seq += 1;
         self.full = self.seq;
     }
 
     /// The session's latest say, with its count.
     pub(super) fn latest_say(&self) -> Option<(u64, &str)> {
-        self.rows.iter().rev().find_map(|r| match &r.entry {
-            Entry::Say { body, .. } => Some((self.says, body.as_str())),
-            _ => None,
-        })
+        self.rows.last().map(|r| (self.says, r.body.as_str()))
     }
 
-    /// The say whose row has the time `at`, which the web app sends with a reply. Two says in one
+    /// The say with the time `at`, which the web app sends with a reply. Two says in one
     /// millisecond share `at`: the newest wins, as the web app's `latestSay` picks it.
     pub(super) fn say_at(&self, at: u64) -> Option<&str> {
-        self.rows.iter().rev().find_map(|r| match &r.entry {
-            Entry::Say { body, .. } if r.at == at => Some(body.as_str()),
-            _ => None,
-        })
-    }
-
-    /// Row `row`'s command and path, if a click shows it again. The rows shift only when a
-    /// `ready` adds or clears them, so the index with the row's time `at` names the row the user saw.
-    fn replayable(&self, row: usize, at: u64) -> Option<(Event, String)> {
-        match self.rows.get(row) {
-            Some(
-                r @ Row {
-                    entry:
-                        Entry::Command {
-                            event,
-                            path: Some(path),
-                        },
-                    ..
-                },
-            ) if r.at == at && r.replayable() => Some((event.clone(), path.clone())),
-            _ => None,
-        }
+        self.rows
+            .iter()
+            .rev()
+            .find(|r| r.at == at)
+            .map(|r| r.body.as_str())
     }
 
     pub(super) fn rows(&self) -> &[Row] {
@@ -232,137 +96,5 @@ impl History {
 
     pub(super) fn full(&self) -> u64 {
         self.full
-    }
-}
-
-impl Tab {
-    /// The user clicked History row `row`, with time `at`: show its command again, and focus its
-    /// pane, which closes the drawer. Laura finds the pane by the row's path, and by its pane id
-    /// only for a row of a page whose browser pane moved within the site (`same_site`). Laura
-    /// journals what changes as the user's act. A row that no click shows again, or that a new
-    /// session replaced, does nothing.
-    pub(super) fn replay(&mut self, row: usize, at: u64) -> Result<(), Error> {
-        let Some((event, path)) = self.history.replayable(row, at) else {
-            return Ok(());
-        };
-        if let Event::Open { pane, .. } = event {
-            return self.replay_open(&path, pane);
-        }
-        let pane = self
-            .showing(&path, PTY_PANE)
-            .or_else(|| event.pane().filter(|&p| self.same_site(&path, p)))
-            .ok_or_else(|| Error::Text(NOT_OPEN.replace("{name}", &file_name(&path))))?;
-        let lines_or_diff = matches!(
-            event,
-            Event::Highlight { selector: None, .. } | Event::Diff { .. }
-        );
-        if lines_or_diff && self.editors.contains_key(&pane) {
-            return Err(Error::Text(IN_EDITOR.replace("{n}", &pane.to_string())));
-        }
-        match event {
-            Event::Highlight {
-                start,
-                end,
-                selector,
-                ..
-            } => self.replay_highlight(pane, start.zip(end), selector)?,
-            Event::Diff { .. } => done(self.diff_view(Some(pane), Some(true)))?,
-            Event::Comment { line, selector, .. } => self.replay_comment(pane, line, selector)?,
-            _ => {}
-        }
-        self.focus = pane;
-        self.left_shell();
-        Ok(())
-    }
-
-    /// An open row: focus the pane that shows the file or URL, else the row's browser pane
-    /// `pane` while it shows another page of the URL's site, else open it again as a link does.
-    fn replay_open(&mut self, path: &str, pane: PaneId) -> Result<(), Error> {
-        let shown = self.showing(path, PTY_PANE).is_some();
-        if !shown && self.same_site(path, pane) {
-            self.focus = pane;
-            self.left_shell();
-            return Ok(());
-        }
-        if !shown && !browser::is_url(path) && !Path::new(path).is_file() {
-            return Err(Error::Text(GONE.replace("{path}", path)));
-        }
-        self.open_file(path.into(), false)?;
-        Ok(())
-    }
-
-    /// Browser pane `pane` shows another page of URL `path`'s site: a row of the page still
-    /// finds the pane after the user followed a link.
-    fn same_site(&self, path: &str, pane: PaneId) -> bool {
-        browser::is_url(path)
-            && self
-                .panels
-                .get(&pane)
-                .is_some_and(|p| p.browser && browser::origin(&p.path) == browser::origin(path))
-    }
-
-    /// A highlight row: its lines `range` again, or its element.
-    fn replay_highlight(
-        &mut self,
-        pane: PaneId,
-        range: Option<(u32, u32)>,
-        selector: Option<String>,
-    ) -> Result<(), Error> {
-        if let Some(sel) = selector {
-            return self.replay_element(pane, &sel);
-        }
-        if let Some(p) = self.panels.get(&pane) {
-            if p.source_changed {
-                return Err(Error::Text(FROZEN.replace("{n}", &pane.to_string())));
-            }
-            if let Some((start, end)) = range
-                && p.highlight_rows(start, end).is_err()
-            {
-                return Err(Error::Text(
-                    NOTHING_SHOWN
-                        .replace("{n}", &pane.to_string())
-                        .replace("{lines}", &line_words(start, end)),
-                ));
-            }
-        }
-        done(self.highlight_range(pane, range))
-    }
-
-    /// A comment row: the cursor on its line, or its element highlighted. No thread.
-    fn replay_comment(
-        &mut self,
-        pane: PaneId,
-        line: Option<u32>,
-        selector: Option<String>,
-    ) -> Result<(), Error> {
-        if let Some(sel) = selector {
-            return self.replay_element(pane, &sel);
-        }
-        if let (Some(l), Some(p)) = (line, self.panels.get_mut(&pane)) {
-            p.jump_to_line(l);
-        }
-        Ok(())
-    }
-
-    /// Highlight element `sel` in browser pane `pane` again, with the user's notice for each cause.
-    fn replay_element(&mut self, pane: PaneId, sel: &str) -> Result<(), Error> {
-        self.highlight_element(pane, sel).map_err(|e| match e {
-            Error::NoElement { selector, pane } => Error::Text(
-                NO_ELEMENT
-                    .replace("{selector}", &selector)
-                    .replace("{n}", &pane.to_string()),
-            ),
-            Error::PageNotReady(_) => Error::Text(PAGE_NOT_READY.replace("{n}", &pane.to_string())),
-            Error::BrowserExited => Error::Text(browser::EXITED.into()),
-            e => e,
-        })
-    }
-}
-
-/// A `Response` from the agent's helpers as the user's result: its error's text, else nothing.
-fn done(r: Response) -> Result<(), Error> {
-    match r {
-        Response::Error { message } => Err(Error::Text(message)),
-        _ => Ok(()),
     }
 }

@@ -57,7 +57,8 @@ pub enum Message {
     Open {
         /// A file path, or an `http(s)://` URL for a browser pane.
         path: String,
-        /// Pane to split; `None` splits the focused pane.
+        /// Pane to split; `None` splits the focused pane, or the first other pane while the shell
+        /// has the focus.
         #[serde(default)]
         split: Option<PaneId>,
         #[serde(default)]
@@ -166,8 +167,8 @@ pub enum Message {
         #[serde(default)]
         body: Option<String>,
     },
-    /// The agent's words to the user, in markdown. Laura journals them and shows them in the
-    /// History; the TUI shows their first line as a notice.
+    /// The agent's words to the user, in markdown. Laura journals them and shows them on the
+    /// shell button; the TUI shows their first line as a notice.
     Say { body: String },
     /// A Claude Code hook (`laura hook`): `event` is its `hook_event_name`, `session` its
     /// `session_id`, `source` a `SessionStart`'s `source`, `reason` a `SessionEnd`'s `reason`,
@@ -256,10 +257,10 @@ pub struct PaneReport {
     /// The user paused the pane, so the user doesn't see its new output (#127).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub paused: bool,
-    /// The shell floats in the web app's drawer over the other panes, so its `rect` is the whole
-    /// area (#187).
+    /// The user collapsed the shell in the web app: the user doesn't see it, the other panes fill
+    /// the workspace, and its `rect` is the whole area (#455).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub drawer: bool,
+    pub collapsed: bool,
     /// The user dragged a split that sizes this pane, and Laura keeps that size (#211).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,

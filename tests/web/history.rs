@@ -1,17 +1,15 @@
-//! The History in the drawer: one row for each `laura` command of the agent's, each say and each
-//! submitted inline review; a click that shows a command again; a drawer that keeps its view
-//! through a say and a wait; a say that minimizes the drawer while the shell has the focus; and a
-//! move into the shell under a say, which opens the drawer on the shell; and a reply to a say.
+//! The says that the shell button shows: the `history` frame carries only says, and a new session
+//! drops them; a wait after a say; a say that keeps the shell's place; and a reply to a say.
 
 use super::*;
 
 thread_local! {
-    /// The History as the test's view holds it. A view's first `history` frame is from 0, which
+    /// The says as the test's view holds them. A view's first `history` frame is from 0, which
     /// replaces what another test on the thread left.
     static ROWS: std::cell::RefCell<Vec<Value>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// The next `history` frame on `ws` after which the History, `{"rows": [...]}`, matches `want`;
+/// The next `history` frame on `ws` after which the says, `{"rows": [...]}`, match `want`;
 /// with the frame's `from` and the rows it `sent`.
 fn history_when(rig: &mut Rig, ws: &mut Ws, what: &str, want: impl Fn(&Value) -> bool) -> Value {
     let v = rig
@@ -23,7 +21,7 @@ fn history_when(rig: &mut Rig, ws: &mut Ws, what: &str, want: impl Fn(&Value) ->
     json!({"rows": ROWS.with_borrow(Clone::clone), "from": v["from"], "sent": v["rows"]})
 }
 
-/// The History after `history` frame `v`: the rows before its `from`, then its rows.
+/// The says after `history` frame `v`: the rows before its `from`, then its rows.
 fn held(v: &Value) -> Vec<Value> {
     ROWS.with_borrow_mut(|rows| {
         let from = v["from"].as_u64().unwrap_or_default() as usize;
@@ -43,106 +41,26 @@ fn waits(session: &str) -> Vec<Value> {
     events(session, "wait")
 }
 
-/// Each row's kind, or its verb for a command.
-fn verbs(h: &Value) -> Vec<String> {
-    h["rows"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|r| {
-            r["verb"]
-                .as_str()
-                .or(r["kind"].as_str())
-                .unwrap_or("")
-                .into()
-        })
-        .collect()
-}
-
-/// The number of rows in the History frame `h`.
+/// The number of says in the frame `h`.
 fn count(h: &Value) -> usize {
     h["rows"].as_array().map_or(0, Vec::len)
 }
 
-/// Click History row `row`, as the last `history_when` held it; Laura's `acted` reply.
-fn replay(rig: &mut Rig, ws: &mut Ws, row: usize) -> Value {
-    let at = ROWS.with_borrow(|rows| rows[row]["at"].clone());
-    rig.act(
-        ws,
-        json!({"act": "replay", "pane": 0, "row": row, "at": at}),
-    )
-}
-
-/// One row for each command that the agent's `laura` journals, for each say and for each submitted
-/// inline review. `layout`, `feedback` and a failed command add none. A new session starts an empty
-/// History with its ready row.
+/// The `history` frame carries only the says, as Laura's HTML: a command, a review or a reply adds
+/// no row, a new say sends only itself, and a new session drops the says.
 #[test]
-fn each_command_gets_a_row() -> Result<()> {
+fn only_a_say_gets_a_row() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-rows");
     rig.drive(&["ready", "--session", &name]);
-    let h = history_when(&mut rig, &mut ws, "the ready row", |c| {
-        c["rows"][0]["kind"] == "ready"
-    });
-    assert_ne!(h["rows"][0]["replay"], true, "{h}");
-    rig.drive(&["ready", "--session", &name, "--title", "Flat profile"]);
-    let h = history_when(&mut rig, &mut ws, "the session label", |c| {
-        c["rows"][0]["title"] == "Flat profile" && count(c) == 1
-    });
-    assert_eq!(h["from"], 0, "a new label sends the whole History: {h}");
-
     let (_a, a) = file("a.rs", &five_lines())?;
-    let (_b, b) = file("b.rs", &five_lines())?;
-    let (_c, c) = changed_file("c.txt", "keep\nold\n", "keep\nnew\n")?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    rig.drive(&["open", &b, "--no-focus", "--highlight", "2", "3"]);
-    let pane = rig.drive(&["open", &c, "--no-focus"]);
-    rig.drive(&["diff", "--pane", pane.trim()]);
-    rig.drive(&["diff", "--pane", pane.trim(), "--off"]);
-    rig.drive(&["layout"]);
-    rig.drive(&["feedback", "--positive", "fine"]);
-    assert!(
-        !rig.run(&["highlight", "2", "--pane", "99"])
-            .status
-            .success()
-    );
+    rig.drive(&["open", &a, "--no-focus", "--highlight", "2", "3"]);
     rig.drive(&["say", "Look at **this**"]);
-    let h = history_when(&mut rig, &mut ws, "the say", |c| {
-        c["rows"]
-            .as_array()
-            .and_then(|r| r.last())
-            .is_some_and(|r| r["kind"] == "say")
-    });
-    let want = [
-        "ready",
-        "open",
-        "open",
-        "highlight",
-        "open",
-        "diff",
-        "diff",
-        "say",
-    ];
-    assert_eq!(verbs(&h), want, "{h}");
-    let replay: Vec<bool> = (0..want.len())
-        .map(|i| h["rows"][i]["replay"] == true)
-        .collect();
-    assert_eq!(
-        replay,
-        [false, true, true, true, true, true, false, false],
-        "{h}"
-    );
-    assert_eq!(h["rows"][1]["target"], "a.rs", "{h}");
-    assert_eq!(h["rows"][3]["target"], "b.rs:L2–3", "{h}");
-    assert_eq!(h["rows"][5]["target"], "c.txt · on", "{h}");
-    assert_eq!(h["rows"][6]["target"], "c.txt · off", "{h}");
-    let html = h["rows"][7]["html"].as_str().unwrap_or_default();
+    let h = history_when(&mut rig, &mut ws, "the say", |c| count(c) == 1);
+    assert_eq!(h["rows"][0]["kind"], "say", "{h}");
+    let html = h["rows"][0]["html"].as_str().unwrap_or_default();
     assert!(html.contains("<strong>this</strong>"), "{h}");
-    assert!(
-        rig.tab.drawer_shows_shell(),
-        "a say keeps the drawer's view"
-    );
 
     rig.act(
         &mut ws,
@@ -150,43 +68,32 @@ fn each_command_gets_a_row() -> Result<()> {
     );
     let acted = rig.act(&mut ws, json!({"act": "submit", "pane": 1, "body": ""}));
     assert_eq!(acted["ok"], true, "{acted}");
-    let h = history_when(&mut rig, &mut ws, "the review row", |c| count(c) == 9);
-    assert_eq!(h["from"], 8, "a new row sends only the new row: {h}");
-    assert_eq!(h["sent"].as_array().map(Vec::len), Some(1), "{h}");
-    assert_eq!(h["rows"][8]["kind"], "review", "{h}");
-    assert_eq!(h["rows"][8]["path"], "a.rs", "{h}");
-    assert_eq!(h["rows"][8]["comments"], 1, "{h}");
+    rig.drive(&["say", "again"]);
+    let h = history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 2);
+    assert_eq!(h["from"], 1, "a new say sends only the new say: {h}");
 
     rig.drive(&["ready", "--session", &session("history-other")]);
-    let h = history_when(&mut rig, &mut ws, "a new session", |c| {
-        count(c) == 1 && c["rows"][0]["kind"] == "ready"
-    });
-    assert_eq!(h["from"], 0, "a new session sends the whole History: {h}");
+    let h = history_when(&mut rig, &mut ws, "a new session", |c| count(c) == 0);
+    assert_eq!(h["from"], 0, "a new session sends all the says: {h}");
     Ok(())
 }
 
-/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal and an
-/// empty History at once, with the session label, which the new chat's own `ready` keeps.
+/// After `/clear`, Laura starts the new chat's session as `ready` does: a new journal with the
+/// session label, and no says, at once. The new chat's own `ready` keeps its says.
 #[test]
-fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
+fn a_clear_starts_the_new_chats_journal() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let name = session("history-clear");
     rig.drive(&["ready", "--session", &name, "--title", "Clear label"]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
+    rig.drive(&["say", "The old chat"]);
+    history_when(&mut rig, &mut ws, "the old say", |c| count(c) == 1);
 
     let next = session("history-clear-next");
     let start = json!({"hook_event_name": "SessionStart", "session_id": next, "source": "clear"});
     let out = rig.hook(&start.to_string());
     assert!(out.status.success(), "laura hook SessionStart failed");
-    let h = history_when(&mut rig, &mut ws, "the new History", |c| count(c) == 1);
-    assert_eq!(verbs(&h), ["ready"], "{h}");
-    assert_eq!(
-        h["rows"][0]["title"], "Clear label",
-        "the ready row keeps the label: {h}"
-    );
+    history_when(&mut rig, &mut ws, "no says", |c| count(c) == 0);
     let readies = events(&next, "ready");
     assert!(
         readies.iter().any(|e| e["title"] == "Clear label"),
@@ -197,289 +104,36 @@ fn a_clear_starts_the_new_chats_history_and_journal() -> Result<()> {
         !events(&next, "say").is_empty(),
         "the say is in the new chat's journal"
     );
-    assert!(
-        events(&name, "say").is_empty(),
+    assert_eq!(
+        events(&name, "say").len(),
+        1,
         "the say is not in the old chat's journal"
     );
 
     let ready: Value = serde_json::from_str(&rig.drive(&["ready", "--session", &next]))?;
     let journal = ready["journal"].as_str().unwrap_or_default();
     assert!(journal.contains(&next), "the new chat's journal: {ready}");
-    // A re-`ready` adds no row, so a second say shows whether the History kept its rows.
     rig.drive(&["say", "Still the new chat"]);
-    let h = history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 3);
-    assert_eq!(verbs(&h), ["ready", "say", "say"], "{h}");
+    history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 2);
     Ok(())
 }
 
-/// The first `ready` goes first and keeps the rows of the commands that the agent ran before it:
-/// they belong to the same work.
-#[test]
-fn the_first_ready_keeps_the_rows_before_it() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 1);
-    rig.drive(&["ready", "--session", &session("history-first")]);
-    let h = history_when(&mut rig, &mut ws, "the ready row", |c| count(c) == 2);
-    assert_eq!(verbs(&h), ["ready", "open"], "{h}");
-    Ok(())
-}
-
-/// An open row whose pane closed opens the file again, as the user's act: Laura journals the open
-/// and adds no row. A file that is gone shows `GONE`.
-#[test]
-fn an_open_row_opens_its_file_again() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let name = session("history-open");
-    rig.drive(&["ready", "--session", &name]);
-    let (dir, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    rig.drive(&["close", "1"]);
-    history_when(&mut rig, &mut ws, "the close row", |c| count(c) == 3);
-    let acted = replay(&mut rig, &mut ws, 1);
-    assert_eq!(acted["ok"], true, "{acted}");
-    layout_when(&mut rig, &mut ws, "a.rs again, focused", |l| {
-        l["focus"] == 2
-            && l["panes"]
-                .as_array()
-                .is_some_and(|ps| ps.iter().any(|p| p["id"] == 2))
-    });
-    assert_eq!(events(&name, "open").len(), 2);
-    rig.drive(&["say", "again"]);
-    let h = history_when(&mut rig, &mut ws, "the say", |c| {
-        c["rows"]
-            .as_array()
-            .and_then(|r| r.last())
-            .is_some_and(|r| r["kind"] == "say")
-    });
-    assert_eq!(count(&h), 4, "the replay added a row: {h}");
-
-    rig.act(&mut ws, json!({"act": "close", "pane": 2}));
-    drop(dir);
-    let acted = replay(&mut rig, &mut ws, 1);
-    assert_eq!(
-        acted["text"],
-        laura::tab::GONE.replace("{path}", &a),
-        "{acted}"
-    );
-    assert!(rig.tab.panels.is_empty(), "the replay opened a pane");
-    Ok(())
-}
-
-/// A click on a row that a new session replaced does nothing: the row's time names the row the
-/// user saw.
-#[test]
-fn a_replay_of_a_replaced_row_does_nothing() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    rig.drive(&["ready", "--session", &session("history-old")]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    let (_b, b) = file("b.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    history_when(&mut rig, &mut ws, "a.rs's row", |c| count(c) == 2);
-    let old = ROWS.with_borrow(|rows| rows[1]["at"].clone());
-    rig.drive(&["ready", "--session", &session("history-new")]);
-    rig.drive(&["open", &b, "--no-focus"]);
-    history_when(&mut rig, &mut ws, "b.rs's row", |c| {
-        count(c) == 2 && c["rows"][1]["target"] == "b.rs"
-    });
-    let acted = rig.act(
-        &mut ws,
-        json!({"act": "replay", "pane": 0, "row": 1, "at": old}),
-    );
-    assert_eq!(acted["ok"], true, "{acted}");
-    assert_eq!(rig.tab.focus, 0, "the old row focused a pane");
-    assert_eq!(replay(&mut rig, &mut ws, 1)["ok"], true);
-    assert_eq!(rig.tab.focus, 2, "b.rs's row focuses b.rs");
-    Ok(())
-}
-
-/// A highlight row finds its pane by its file, never by its pane id: after `open --panel`, the row
-/// shows `NOT_OPEN` and leaves the pane as it is. On a frozen pane, the row shows `FROZEN`.
-#[test]
-fn a_highlight_row_finds_its_pane_by_file() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    rig.drive(&["ready", "--session", &session("history-highlight")]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    let (_b, b) = file("b.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus", "--highlight", "2", "3"]);
-    rig.drive(&["open", &b, "--panel", "1", "--no-focus"]);
-    history_when(&mut rig, &mut ws, "the replace", |c| count(c) == 4);
-    let before = rig.tab.panels[&1].highlight_lines();
-    let acted = replay(&mut rig, &mut ws, 2);
-    assert_eq!(
-        acted["text"],
-        laura::tab::NOT_OPEN.replace("{name}", "a.rs"),
-        "{acted}"
-    );
-    assert!(rig.tab.panels[&1].path.ends_with("b.rs"));
-    assert_eq!(rig.tab.panels[&1].highlight_lines(), before);
-
-    assert_eq!(replay(&mut rig, &mut ws, 1)["ok"], true);
-    layout_when(&mut rig, &mut ws, "a.rs in pane 2", |l| l["focus"] == 2);
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    let acted = replay(&mut rig, &mut ws, 2);
-    assert_eq!(acted["ok"], true, "{acted}");
-    assert_eq!(rig.tab.panels[&2].highlight_lines(), Some([2, 3]));
-    assert_eq!(rig.tab.focus, 2, "the replay focuses the pane");
-
-    rig.act(
-        &mut ws,
-        json!({"act": "comment", "pane": 2, "line": 1, "text": "x"}),
-    );
-    std::fs::write(&a, "changed on disk\n")?;
-    layout_when(&mut rig, &mut ws, "frozen", |l| {
-        l["panes"]
-            .as_array()
-            .is_some_and(|ps| ps.iter().any(|p| p["id"] == 2 && p["frozen"] == true))
-    });
-    let acted = replay(&mut rig, &mut ws, 2);
-    assert_eq!(
-        acted["text"],
-        laura::tab::FROZEN.replace("{n}", "2"),
-        "{acted}"
-    );
-    Ok(())
-}
-
-/// #407: a highlight row whose lines are blank lines now shows `NOTHING_SHOWN`, and the pane keeps
-/// its highlight.
-#[test]
-fn a_highlight_row_that_shows_nothing_now_shows_a_notice() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    rig.drive(&["ready", "--session", &session("history-nothing")]);
-    let (_dir, path) = file("doc.md", "one\n\ntwo\nmore\n\nend\n")?;
-    rig.drive(&["open", &path, "--no-focus", "--highlight", "3", "4"]);
-    rig.drive(&["highlight", "3", "--pane", "1"]);
-    history_when(&mut rig, &mut ws, "the highlights", |c| count(c) == 4);
-    std::fs::write(&path, "one\n\n\n\nend, now on line five\n")?;
-    rig.until(
-        &mut ws,
-        "the reload",
-        |f| matches!(f, Frame::Json(v) if v["id"] == 1 && v["reloaded"] == true),
-    );
-    rig.drive(&["highlight", "5", "--pane", "1"]);
-    history_when(&mut rig, &mut ws, "the last highlight", |c| count(c) == 5);
-    for (row, lines) in [(2, "lines 3–4"), (3, "line 3")] {
-        let acted = replay(&mut rig, &mut ws, row);
-        assert_eq!(
-            acted["text"],
-            laura::tab::NOTHING_SHOWN
-                .replace("{n}", "1")
-                .replace("{lines}", lines),
-            "{acted}"
-        );
-        assert_eq!(rig.tab.panels[&1].highlight_lines(), Some([5, 5]));
-    }
-    Ok(())
-}
-
-/// A highlight row of lines whose file an editor pane shows now shows `IN_EDITOR`.
-#[test]
-fn a_highlight_row_in_an_editor_pane_shows_a_notice() -> Result<()> {
-    let mut rig = Rig::new()?;
-    rig.tab.editor = Ok(fake_nvim());
-    let mut ws = rig.connect();
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus", "--highlight", "2", "3"]);
-    rig.drive(&["open", &a, "--panel", "1", "--edit"]);
-    history_when(&mut rig, &mut ws, "the edit row", |c| count(c) == 3);
-    assert!(rig.tab.editors.contains_key(&1), "pane 1 is an editor pane");
-    let acted = replay(&mut rig, &mut ws, 1);
-    assert_eq!(
-        acted["text"],
-        laura::tab::IN_EDITOR.replace("{n}", "1"),
-        "{acted}"
-    );
-    Ok(())
-}
-
-/// `laura tail`'s open row shows nothing again: Laura deletes the tail's file with its pane.
-#[test]
-fn a_tail_open_row_shows_nothing_again() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    assert!(rig.run(&["tail", "--title", "t"]).status.success());
-    let h = history_when(&mut rig, &mut ws, "the tail's open row", |c| {
-        verbs(c).contains(&"open".to_string())
-    });
-    let open = h["rows"]
-        .as_array()
-        .and_then(|rs| rs.iter().find(|r| r["verb"] == "open"))
-        .cloned()
-        .unwrap_or_default();
-    assert_eq!(open["replay"], false, "{h}");
-    Ok(())
-}
-
-/// A diff row that turned the diff view on turns it on again; the row that turned it off shows nothing again.
-#[test]
-fn a_diff_row_turns_the_diff_view_on_again() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    let (_c, c) = changed_file("c.txt", "keep\nold\n", "keep\nnew\n")?;
-    rig.drive(&["open", &c, "--no-focus"]);
-    rig.drive(&["diff", "--pane", "1"]);
-    rig.drive(&["diff", "--pane", "1", "--off"]);
-    history_when(&mut rig, &mut ws, "the diff rows", |c| count(c) == 3);
-    assert_eq!(replay(&mut rig, &mut ws, 2)["ok"], true);
-    assert!(
-        !rig.tab.panels[&1].diff_view,
-        "the off row turned the diff view on"
-    );
-    assert_eq!(replay(&mut rig, &mut ws, 1)["ok"], true);
-    assert!(rig.tab.panels[&1].diff_view);
-    Ok(())
-}
-
-/// A comment row moves the cursor to the comment's line and adds no thread.
-#[test]
-fn a_comment_row_moves_the_cursor() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    rig.drive(&["ready", "--session", &session("history-comment")]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    rig.drive(&["comment", "4", "look", "--pane", "1"]);
-    history_when(&mut rig, &mut ws, "the comment row", |c| count(c) == 3);
-    rig.act(&mut ws, json!({"act": "set_cursor", "pane": 1, "line": 1}));
-    assert_eq!(replay(&mut rig, &mut ws, 2)["ok"], true);
-    assert_eq!(rig.tab.panels[&1].cursor_line(), 4);
-    assert_eq!(rig.tab.panels[&1].thread_count(), 1);
-    assert_eq!(rig.tab.focus, 1);
-    Ok(())
-}
-
-/// A wait keeps the drawer's view, leaves a drawer that a say minimized minimized (#293), adds no
-/// row, and journals whether a say came since the user last sent a message.
+/// A wait adds no row, and journals whether a say came since the user last sent a message.
 #[cfg(unix)]
 #[test]
-fn a_wait_keeps_the_drawer_view() -> Result<()> {
+fn a_wait_journals_whether_a_say_came() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
     let name = session("history-bell");
     rig.drive(&["ready", "--session", &name]);
-    history_when(&mut rig, &mut ws, "the ready", |c| c["rows"][0].is_object());
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    layout_when(&mut rig, &mut ws, "the History", |l| {
-        l["drawer_view"] == "history"
-    });
     rig.drive(&["say", "hi"]);
-    history_when(&mut rig, &mut ws, "the say", |c| {
-        c["rows"][1]["kind"] == "say"
-    });
+    history_when(&mut rig, &mut ws, "the say", |c| count(c) == 1);
     // The user's keystrokes come after the say, so the bell comes with no say since.
     type_in(&mut ws, 0, b"printf '\\007'\r")?;
-    let l = layout_when(&mut rig, &mut ws, "the unsaid wait", |l| {
+    layout_when(&mut rig, &mut ws, "the unsaid wait", |l| {
         l["unsaid"] == true
     });
-    assert_eq!(l["drawer_view"], "history", "{l}");
     assert_eq!(waits(&name)[0]["said"], false, "{:?}", waits(&name));
 
     // The shell rings once the test makes `go`, after the agent's say.
@@ -494,13 +148,9 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
         l["waiting"] == false
     });
     rig.drive(&["say", "Run the tests?"]);
-    history_when(&mut rig, &mut ws, "the second say", |c| {
-        c["rows"][2]["kind"] == "say"
-    });
+    history_when(&mut rig, &mut ws, "the second say", |c| count(c) == 2);
     std::fs::write(&go, "")?;
-    let l = layout_when(&mut rig, &mut ws, "the said wait", |l| l["waiting"] == true);
-    assert_eq!(l["drawer_view"], "history", "{l}");
-    assert_eq!(l["drawer_open"], false, "{l}");
+    layout_when(&mut rig, &mut ws, "the said wait", |l| l["waiting"] == true);
     assert_eq!(waits(&name).len(), 2, "{:?}", waits(&name));
     assert_eq!(waits(&name)[1]["said"], true, "{:?}", waits(&name));
     let later = rig.idle(&mut ws, 5);
@@ -511,27 +161,33 @@ fn a_wait_keeps_the_drawer_view() -> Result<()> {
     Ok(())
 }
 
+/// Whether the user collapsed the shell, in a layout frame.
+fn collapsed(l: &Value) -> bool {
+    pane_of(l, 0)["collapsed"] == true
+}
+
 /// The layout frame's `said` holds from a say until the user sends a message, and the next say
-/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens the
-/// drawer and keeps the say (#383).
+/// sets it again: the shell button shows the say only while `said` holds. A keystroke opens a
+/// collapsed shell and keeps the say (#383).
 #[test]
 fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     let l = layout_when(&mut rig, &mut ws, "layout", |_| true);
     assert_eq!(l["said"], false, "{l}");
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["say", "hi"]);
     layout_when(&mut rig, &mut ws, "said", |l| {
-        l["said"] == true && l["drawer_open"] == false
+        l["said"] == true && collapsed(l)
     });
     type_in(&mut ws, 0, b"x")?;
-    let typed = layout_when(&mut rig, &mut ws, "typed", |l| l["drawer_open"] == true);
+    let typed = layout_when(&mut rig, &mut ws, "typed", |l| !collapsed(l));
     assert_eq!(typed["said"], true, "{typed}");
-    // `Alt+Enter` is the agent CLI's new line, not a send. The minimize after it brings a layout
+    // `Alt+Enter` is the agent CLI's new line, not a send. The collapse after it brings a layout
     // frame that Laura builds after the write.
     type_in(&mut ws, 0, b"\x1b\r")?;
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    let newline = layout_when(&mut rig, &mut ws, "new line", |l| l["drawer_open"] == false);
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    let newline = layout_when(&mut rig, &mut ws, "new line", collapsed);
     assert_eq!(newline["said"], true, "{newline}");
     type_in(&mut ws, 0, b"\r")?;
     layout_when(&mut rig, &mut ws, "sent", |l| l["said"] == false);
@@ -540,187 +196,47 @@ fn said_holds_until_the_user_sends_a_message() -> Result<()> {
     Ok(())
 }
 
-/// A paste into the shell opens the drawer and keeps the say: the agent CLI sends nothing until the
-/// user presses `Enter` (#383).
+/// A paste into a collapsed shell opens the shell and keeps the say: the agent CLI sends nothing
+/// until the user presses `Enter` (#383).
 #[test]
 fn a_paste_keeps_the_say() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
     rig.drive(&["say", "hi"]);
     layout_when(&mut rig, &mut ws, "said", |l| {
-        l["said"] == true && l["drawer_open"] == false
+        l["said"] == true && collapsed(l)
     });
     let acted = rig.act(
         &mut ws,
         json!({"act": "paste", "pane": 0, "text": "a reply"}),
     );
     assert_eq!(acted["ok"], true, "{acted}");
-    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| l["drawer_open"] == true);
+    let pasted = layout_when(&mut rig, &mut ws, "pasted", |l| !collapsed(l));
     assert_eq!(pasted["said"], true, "{pasted}");
     Ok(())
 }
 
-/// #293: a say minimizes the drawer while the shell has the focus, on the shell or the History, so
-/// the shell button shows the say, and a keystroke opens the drawer. A say with a pane focused, or
-/// the shell docked, minimizes nothing.
+/// #455: a say changes neither the shell's place nor the focus: only the user collapses the shell.
 #[test]
-fn a_say_minimizes_the_drawer_while_the_shell_has_the_focus() -> Result<()> {
+fn a_say_keeps_the_shells_place() -> Result<()> {
     let mut rig = Rig::new()?;
     let mut ws = rig.connect();
     layout_when(&mut rig, &mut ws, "layout", |_| true);
     let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    layout_when(&mut rig, &mut ws, "the pane", |l| {
-        l["canvas"].is_null() && l["drawer_open"] == true
-    });
+    rig.drive(&["open", &a]);
     rig.drive(&["say", "Run the tests?"]);
-    let min = layout_when(&mut rig, &mut ws, "minimized", |l| {
-        l["said"] == true && l["drawer_open"] == false
-    });
-    assert_eq!(min["focus"], 0, "{min}");
-    assert!(!pairs(&min["hints"]["pane"]).contains("Ctrl+."), "{min}");
+    let open = layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
+    assert!(!collapsed(&open), "{open}");
+    assert_eq!(open["focus"], 0, "{open}");
 
-    type_in(&mut ws, 0, b"\r")?;
-    layout_when(&mut rig, &mut ws, "sent", |l| {
-        l["drawer_open"] == true && l["said"] == false
-    });
-
-    // With a pane focused, a say leaves the drawer to open on the move back into the shell.
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
+    rig.act(&mut ws, json!({"act": "toggle_shell"}));
+    layout_when(&mut rig, &mut ws, "collapsed", collapsed);
+    // `drive` returns once Laura applied the say.
     rig.drive(&["say", "Look at a.rs"]);
-    layout_when(&mut rig, &mut ws, "said beside the pane", |l| {
-        l["said"] == true && l["focus"] == 1
-    });
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    let back = layout_when(&mut rig, &mut ws, "back in the shell", |l| {
-        l["focus"] == 0 && l["drawer_open"] == true
-    });
-    assert_eq!(back["drawer_view"], "shell", "{back}");
-
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    rig.drive(&["say", "On the History"]);
-    layout_when(&mut rig, &mut ws, "minimized on the History", |l| {
-        l["drawer_view"] == "history" && l["drawer_open"] == false
-    });
-
-    type_in(&mut ws, 0, b"x")?;
-    layout_when(&mut rig, &mut ws, "typed again", |l| {
-        l["drawer_open"] == true
-    });
-    rig.act(&mut ws, json!({"act": "dock"}));
-    rig.drive(&["say", "Docked"]);
-    layout_when(&mut rig, &mut ws, "said docked", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "drawer"}));
-    layout_when(&mut rig, &mut ws, "undocked open", |l| {
-        l["drawer_open"] == true
-    });
-    Ok(())
-}
-
-/// While the shell button shows a say, a move into the shell from a pane opens the drawer on the
-/// shell, where the user answers: by `focus` and by `flip_drawer`. With no say, the drawer keeps
-/// the History.
-#[test]
-fn a_move_into_the_shell_opens_the_drawer_on_the_shell_while_a_say_shows() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    layout_when(&mut rig, &mut ws, "layout", |_| true);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    let to_history = |rig: &mut Rig, ws: &mut Ws| {
-        rig.act(ws, json!({"act": "flip_drawer"}));
-        assert!(!rig.tab.drawer_shows_shell(), "the History");
-    };
-    to_history(&mut rig, &mut ws);
-    rig.drive(&["say", "Run the tests?"]);
-    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    assert!(
-        !rig.tab.drawer_shows_shell(),
-        "a move into a pane keeps the view"
-    );
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    assert!(rig.tab.drawer_shows_shell(), "focus 0 under a say");
-
-    to_history(&mut rig, &mut ws);
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    assert_eq!(rig.tab.focus, 0);
-    assert!(
-        rig.tab.drawer_shows_shell(),
-        "Ctrl+. from a pane under a say"
-    );
-
-    to_history(&mut rig, &mut ws);
-    type_in(&mut ws, 0, b"\r")?;
-    layout_when(&mut rig, &mut ws, "answered", |l| l["said"] == false);
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    assert!(
-        !rig.tab.drawer_shows_shell(),
-        "no say: the drawer keeps the History"
-    );
-
-    // A docked shell has no drawer: the pane keeps the view the user left it on.
-    rig.act(&mut ws, json!({"act": "dock"}));
-    assert!(!rig.tab.drawer_shows_shell(), "the docked History");
-    rig.drive(&["say", "Ship it?"]);
-    layout_when(&mut rig, &mut ws, "said again", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    assert!(
-        !rig.tab.drawer_shows_shell(),
-        "a docked shell keeps the History under a say"
-    );
-    Ok(())
-}
-
-/// #325: `Ctrl+``, the shell button, `Ctrl+.` and `Enter` in the Reply field from a pane show the
-/// docked shell, not the History, while the shell button shows a say, so the user can answer. Without
-/// a say, the pane keeps its view.
-#[test]
-fn the_shell_button_shows_the_docked_shell_while_a_say_shows() -> Result<()> {
-    let mut rig = Rig::new()?;
-    let mut ws = rig.connect();
-    layout_when(&mut rig, &mut ws, "layout", |_| true);
-    rig.drive(&["ready", "--session", &session("history-docked-say")]);
-    let (_a, a) = file("a.rs", &five_lines())?;
-    rig.drive(&["open", &a, "--no-focus"]);
-    rig.act(&mut ws, json!({"act": "dock"}));
-    rig.act(&mut ws, json!({"act": "focus", "pane": 0}));
-    let to_history = |rig: &mut Rig, ws: &mut Ws| {
-        rig.act(ws, json!({"act": "flip_drawer"}));
-        assert!(!rig.tab.drawer_shows_shell(), "the docked History");
-        rig.act(ws, json!({"act": "focus", "pane": 1}));
-    };
-    to_history(&mut rig, &mut ws);
-    rig.drive(&["say", "Run the tests?"]);
-    layout_when(&mut rig, &mut ws, "said", |l| l["said"] == true);
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    assert_eq!(rig.tab.focus, 0);
-    assert!(rig.tab.drawer_shows_shell(), "the shell button under a say");
-
-    to_history(&mut rig, &mut ws);
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    assert_eq!(rig.tab.focus, 0);
-    assert!(rig.tab.drawer_shows_shell(), "Ctrl+. under a say");
-
-    to_history(&mut rig, &mut ws);
-    let at = say(&mut rig, &mut ws, "Ship it?");
-    let acted = rig.act(&mut ws, json!({"act": "reply", "text": "yes", "at": at}));
-    assert_eq!(acted["ok"], true, "{acted}");
-    assert_eq!(rig.tab.focus, 0);
-    assert!(rig.tab.drawer_shows_shell(), "Enter in the Reply field");
-
-    // The reply answered the say.
-    to_history(&mut rig, &mut ws);
-    rig.act(&mut ws, json!({"act": "toggle_drawer"}));
-    assert_eq!(rig.tab.focus, 0);
-    assert!(
-        !rig.tab.drawer_shows_shell(),
-        "no say: the docked shell keeps the History"
-    );
+    assert!(rig.tab.collapsed(), "the say opened the shell");
+    assert_eq!(rig.tab.focus, 1, "the say moved the focus");
     Ok(())
 }
 
@@ -818,15 +334,15 @@ fn a_reply_quotes_its_say_in_short() -> Result<()> {
     let screen = reply_to("```sh\ncargo test\n```", "answer f", |at| at)?;
     assert!(screen.contains("[laura reply]"), "{screen}");
     assert!(!screen.contains("re: "), "{screen}");
-    // With no say at `at`, as after a `ready` that cleared the History, the block names none.
+    // With no say at `at`, as after a `ready` that dropped the says, the block names none.
     let screen = reply_to("Run the tests?", "answer c", |at| at + 1)?;
     assert!(screen.contains("[laura reply]"), "{screen}");
     assert!(!screen.contains("re: "), "{screen}");
     Ok(())
 }
 
-/// The Reply field under a say: Laura writes the reply into the shell, journals it, adds a `reply`
-/// row, and opens the drawer on the shell, where the agent answers. An empty reply writes nothing.
+/// The Reply field under a say: Laura writes the reply into the shell, journals it, and moves the
+/// focus to the shell, where the agent answers. An empty reply writes nothing.
 #[test]
 fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     let mut rig = Rig::cat("cat")?;
@@ -835,11 +351,7 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     rig.drive(&["ready", "--session", &name]);
     let (_a, a) = file("a.rs", &five_lines())?;
     rig.drive(&["open", &a]);
-    // The drawer on the History, the focus on the pane.
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
-    rig.act(&mut ws, json!({"act": "flip_drawer"}));
     rig.act(&mut ws, json!({"act": "focus", "pane": 1}));
-    assert!(!rig.tab.drawer_shows_shell());
     let at = say(&mut rig, &mut ws, "Run the tests?");
     assert_eq!(rig.tab.focus, 1);
 
@@ -855,29 +367,9 @@ fn a_reply_to_a_say_goes_into_the_shell() -> Result<()> {
     assert_eq!(acted["ok"], true, "{acted}");
     rig.shell_shows("[laura reply · re: \"Run the tests?\"]");
     rig.shell_shows("yes, run them");
-    // A new view gets the whole History and the layout, in either order.
-    let mut ws = rig.connect();
-    let (row, layout) = (std::cell::RefCell::new(None), std::cell::RefCell::new(None));
-    rig.until(&mut ws, "the reply's row and a layout", |f| {
-        if let Frame::Json(v) = f {
-            match v["t"].as_str() {
-                Some("history") => {
-                    let last = v["rows"].as_array().and_then(|r| r.last()).cloned();
-                    *row.borrow_mut() = last.filter(|r| r["kind"] == "reply");
-                }
-                Some("layout") => *layout.borrow_mut() = Some(v.clone()),
-                _ => {}
-            }
-        }
-        row.borrow().is_some() && layout.borrow().is_some()
-    });
-    let row = row.take().unwrap_or_default();
-    assert_eq!(row["body"], "yes, run them", "{row}");
-    let l = layout.take().unwrap_or_default();
+    let l = layout_when(&mut rig, &mut ws, "the reply", |l| l["said"] == false);
     assert_eq!(l["focus"], 0, "{l}");
-    assert_eq!(l["drawer_open"], true, "{l}");
-    assert_eq!(l["drawer_view"], "shell", "{l}");
-    assert_eq!(l["said"], false, "{l}");
+    assert!(!collapsed(&l), "{l}");
     let replies = events(&name, "reply");
     assert_eq!(replies.len(), 1, "{replies:?}");
     assert_eq!(replies[0]["body"], "yes, run them");
