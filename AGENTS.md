@@ -182,7 +182,7 @@ The following glossary defines the vocabulary for Laura's components and interac
 | **pane selector** | `Ctrl+P` in the web app, which finds a pane by file name or pane id, a file in the workspace's folder, or a workspace by session label or folder. | popup, palette |
 | **shell** | A terminal running the shell or agent CLI, pane `0`. | PTY, PTY pane, shell pane |
 | **collapse** (v.) | An action the user takes to hide the shell at the left of the web app, so the panes fill the workspace (``Ctrl+` ``). | minimize, drawer, dock |
-| **start canvas** | The page the web app shows beside the shell while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
+| **start canvas** | The page the web app shows beside the open shell, or over the whole workspace while the shell is collapsed, while no other pane is open: the first steps until the user's first submitted inline review, then the project at a glance, or a short prompt. | welcome screen, empty state, canvas (alone) |
 | **shell button** | The button in the middle of the web app's bottom line that goes to the shell, or collapses the shell while the user sees it, and shows the agent's latest say. | chip, pill |
 | **journal** | The record that Laura keeps of a session, under the agent's session id: the panes the agent opens, the lines it highlights, each say, each reply, each submitted inline review, and each prompt and response in the chat. `laura journal` prints the journal. | log, transcript |
 | **chat** | The agent's conversation, in the shell. | — |

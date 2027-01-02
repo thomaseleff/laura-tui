@@ -578,7 +578,7 @@ impl Tab {
     }
 
     /// Highlight the element `sel` in browser pane `target`.
-    pub(super) fn highlight_element(&mut self, target: PaneId, sel: &str) -> Result<(), Error> {
+    fn highlight_element(&mut self, target: PaneId, sel: &str) -> Result<(), Error> {
         let (s, q, u) = self.element(target, sel)?;
         if let Some(p) = self.panels.get_mut(&target) {
             // Not `set_highlight`: the cursor stays where the user left it.
@@ -597,11 +597,7 @@ impl Tab {
     }
 
     /// Highlight lines `range` of pane `target`, or clear its highlight with `None`.
-    pub(super) fn highlight_range(
-        &mut self,
-        target: PaneId,
-        range: Option<(u32, u32)>,
-    ) -> Response {
+    fn highlight_range(&mut self, target: PaneId, range: Option<(u32, u32)>) -> Response {
         let Some(panel) = self.panels.get_mut(&target) else {
             return Response::Error {
                 message: format!("no pane #{target}"),
@@ -914,7 +910,7 @@ fn shows_nothing(pane: PaneId, start: u32, end: u32) -> String {
 }
 
 /// `line 12`, or `lines 12–13` for a range, which the agent can give in either order.
-pub(super) fn line_words(start: u32, end: u32) -> String {
+fn line_words(start: u32, end: u32) -> String {
     let (lo, hi) = (start.min(end), start.max(end));
     if lo == hi {
         format!("line {lo}")
