@@ -117,6 +117,8 @@ async def scene(user, agent, camera, other):
     await camera.shot("10-plan-response")
     # `n` finds the thread, and `c` answers it while the pointer stays still.
     await user.focus(doc)
+    # Collapse the shell, so that the bubble shows the agent's work and the first line of its response.
+    await user.press("Control+Backquote")
     await user.press("n")
     await camera.pause(600)
     await user.press("c")

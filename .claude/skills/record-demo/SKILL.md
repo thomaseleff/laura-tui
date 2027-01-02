@@ -91,6 +91,7 @@ Obey these rules when you change the scene:
 
 - Do each action from the keyboard, so that the keystroke box shows it. Use `user.click` or `user.drag` only for an action with no keystroke, such as a click on a page or in the side nav.
 - The user answers each `agent.respond` in the chat: the scene's `reply` moves the focus to the shell, types the text and `Enter`, then moves the focus back to the pane.
+- In beat [1 / 3], the user collapses the shell with ``Ctrl+` `` before the inline review, so that the bubble shows the agent's work and the first line of its response. The next `reply` opens the shell again.
 - The user submits each inline review with `Ctrl+Enter`, which keeps the focus on the pane. The scene never runs `laura close --all` before the last beat: `close --all` moves the focus to the shell. Open the next pane, then close the last pane by its id.
 - Each pane is `#p<id>`. To wait for a change in the web app, wait for a selector, for example `user.page.locator(f"#p{doc} .head .reloaded").wait_for(state="visible")`. Do not use `page.wait_for_function`, because the CSP of the web app blocks it.
 - In the editor view, the web app sends all keystrokes to Neovim, except `Ctrl+P` and `Ctrl+L`. Neovim draws on a canvas. To examine an edit, read the file from `agent.repo` after `:w`. Use `camera.pause` to wait for Neovim.
