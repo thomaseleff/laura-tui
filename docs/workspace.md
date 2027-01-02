@@ -233,7 +233,7 @@ Select the magnifying glass on the rail to show **Sessions**: the sessions that 
 The side nav of Sessions shows beside the page, also while the side nav of the workspaces is condensed. The side nav lists the sessions by folder, the session with the newest record first. Each row shows the session label and the time of the session's last record. A session from an older Laura that recorded no folder shows under **No folder**.
 
 - Type in **Search sessions** to keep only the sessions whose session label, folder or records hold the text. Each row then shows the text around the first match in a record. The search ignores the case of the letters A to Z.
-- Select the filter button beside **Sessions** to choose a folder, and keep only the sessions of that folder. The list shows each folder's name, the folder that holds it and the count of its sessions, the folder with the newest session first. Type in **Search folders** to find a folder, and press `Enter` or click the folder to choose it.
+- Select the filter button beside **Sessions** to choose a folder, and keep only the sessions of that folder. The list shows each folder's name, the folder that holds it and the count of its sessions, the folder with the newest session first. Type in **Search folders** to find a folder, and click the folder to choose it. See [the keystrokes](navigation.md#switch-workspaces).
 - The chosen folder stays while you search, and when you open Sessions again. The filter button shows in the accent color while a folder is chosen. Choose **All folders** to show every session again.
 - Click a row to show its session.
 

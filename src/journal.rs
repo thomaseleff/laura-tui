@@ -552,8 +552,9 @@ impl Kind {
 }
 
 impl Record {
-    /// The text that a search finds, as the page shows it: a paste's mark lines are Claude Code's,
-    /// not the user's.
+    /// The text that a search finds: a command's verb and target, a review's file name, review body
+    /// and threads, and a text's markdown source without a paste's mark lines, which are Claude
+    /// Code's.
     fn text(&self) -> String {
         match &self.kind {
             Kind::Command { verb, target } => format!("{verb} {target}"),
