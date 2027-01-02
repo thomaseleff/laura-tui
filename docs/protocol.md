@@ -34,7 +34,7 @@ Split a pane and render a file in the new pane, or show a page from a URL in a b
 <dl>
 <dt><code>path</code> · string · <strong>required</strong></dt>
 <dd>File to render, or an <code>http://</code> or <code>https://</code> URL for a <a href="workspace.md#show-a-web-app-in-a-browser-pane">browser pane</a>. With a URL, Laura returns <code>error</code> with <code>highlight</code>, <code>diff</code> or <code>edit</code>, and ignores <code>follow</code>. With <code>panel</code> on a browser pane, Laura loads the URL in the same pane.</dd>
-<dt><code>split</code> · integer · <em>default: focused pane</em></dt>
+<dt><code>split</code> · integer · <em>default: focused pane, or the first other pane while the shell has the focus</em></dt>
 <dd>Pane to split.</dd>
 <dt><code>dir</code> · string · <em>optional — absent → inferred</em></dt>
 <dd><code>horizontal</code> or <code>vertical</code>.</dd>
@@ -106,6 +106,8 @@ With `dry_run`, Laura returns a `report` instead of `opened`.
 - In a side-by-side split, the new pane gets 50%.
 - In a stacked split, the new pane gets the rows of its file, up to 50%.
 - With `follow`, `edit` or `diff`, or for an HTML page or a markdown file in the web app, the new pane gets 50%.
+
+When the newest pane has no room, Laura splits the focused pane in half, or the first other pane while the shell has the focus, so that the shell keeps its width.
 
 Setting any one of those fields turns inference off. When a split would shrink a pane below the minimum size Laura can render, Laura returns `error`.
 

@@ -65,7 +65,8 @@ laura open <path>       Split a pane and render <path> in the new pane. Prints t
                         when the file can't be read (`cannot read <path>: …`) or the pane doesn't
                         fit (`overflows:` / `too small`) — so `laura layout` isn't required just to
                         check fit, but still run it first to see what's open (see Rules).
-      --split <id>      pane to split (default: the focused pane).
+      --split <id>      pane to split (default: the focused pane, or the first other pane
+                        while the shell has the focus).
       --dir <h|v>       Split orientation: h side-by-side, v stacked (inferred).
       --ratio <1..99>   Percent of the split given to the new pane (inferred).
       --side <first|second>  Which side the new pane lands on (inferred).

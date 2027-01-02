@@ -57,7 +57,8 @@ pub enum Message {
     Open {
         /// A file path, or an `http(s)://` URL for a browser pane.
         path: String,
-        /// Pane to split; `None` splits the focused pane.
+        /// Pane to split; `None` splits the focused pane, or the first other pane while the shell
+        /// has the focus.
         #[serde(default)]
         split: Option<PaneId>,
         #[serde(default)]

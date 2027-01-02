@@ -275,6 +275,42 @@ fn three_panes_in_a_narrow_window_open_beside_the_shell() -> Result<()> {
     Ok(())
 }
 
+/// #455: an open without `--split` splits another pane, or returns the error, and never splits
+/// the open shell.
+#[test]
+fn a_bare_open_with_no_room_keeps_the_shells_width() -> Result<()> {
+    let mut rig = Rig::new()?;
+    let mut ws = rig.connect();
+    send(&mut ws, json!({"view": {"cols": 60, "rows": 24}}));
+    layout_when(&mut rig, &mut ws, "resized", |v| v["cols"] == 60);
+    let (_a, a) = file("a.rs", &"a long line of code\n".repeat(40))?;
+    let shell = |rig: &mut Rig| -> Result<Value> {
+        assert_eq!(rig.tab.focus, 0, "the open shell keeps the focus");
+        let report: Value = serde_json::from_str(&rig.drive(&["layout"]))?;
+        Ok(report["panes"][0]["rect"].clone())
+    };
+    let docked = json!({"x": 0, "y": 0, "width": 24, "height": 24});
+    rig.drive(&["open", &a]);
+    for flags in [["--dir", "v"], ["--side", "first"]] {
+        rig.drive(&["open", &a, flags[0], flags[1]]);
+        assert_eq!(shell(&mut rig)?, docked, "after {flags:?}");
+    }
+    let mut stderr = String::new();
+    for _ in 0..20 {
+        let out = rig.run(&["open", &a]);
+        if !out.status.success() {
+            stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+            break;
+        }
+        assert_eq!(shell(&mut rig)?, docked);
+    }
+    assert!(
+        stderr.contains("split would shrink a pane below"),
+        "{stderr}"
+    );
+    Ok(())
+}
+
 /// #455: a submit focuses the shell, where the agent answers, and leaves a collapsed shell
 /// collapsed until the user's next keystroke.
 #[test]

@@ -75,7 +75,8 @@ enum Cmd {
     Open {
         /// A file, or an `http://` / `https://` URL (browser pane).
         path: String,
-        /// Pane to split (default: the focused pane).
+        /// Pane to split (default: the focused pane, or the first other pane while the shell has
+        /// the focus).
         #[arg(long)]
         split: Option<PaneId>,
         /// Split orientation: `h` side-by-side, `v` stacked (default: inferred).
@@ -211,7 +212,8 @@ enum Cmd {
         /// Autoscroll to the newest line as output arrives.
         #[arg(long)]
         follow: bool,
-        /// Pane to split (default: the focused pane).
+        /// Pane to split (default: the focused pane, or the first other pane while the shell has
+        /// the focus).
         #[arg(long)]
         split: Option<PaneId>,
         /// Split orientation: `h` side-by-side, `v` stacked.

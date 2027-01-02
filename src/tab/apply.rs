@@ -396,7 +396,11 @@ impl Tab {
         let (target, dir, ratio, side) = match inferred {
             Some(t) => t,
             None => (
-                split.unwrap_or(self.focus),
+                // Only an open that names the shell splits it, so the open shell keeps its width.
+                split.unwrap_or(match self.focus {
+                    PTY_PANE => self.first_pane().unwrap_or(PTY_PANE),
+                    focus => focus,
+                }),
                 dir.unwrap_or_default(),
                 ratio.unwrap_or(50),
                 side.unwrap_or_default(),
