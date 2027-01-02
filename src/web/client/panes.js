@@ -494,9 +494,10 @@ function pointer(el, id) {
 }
 
 // The user's focus move: Laura moves the focus, ends a wait on a move to the shell, and replies
-// with a layout frame. Every focus move the user makes calls this.
+// with a layout frame. Every focus move the user makes calls this. A move to the collapsed shell that
+// already has the focus opens the shell.
 export function focusPane(id) {
-  if (layout.focus !== id) act({ act: "focus", pane: id });
+  if (layout.focus !== id || (id === 0 && pane(0)?.collapsed)) act({ act: "focus", pane: id });
 }
 
 // DOM focus follows the workspace's focus, and the shell's collapse, only when they change, so a

@@ -434,7 +434,8 @@ fn ctrl_backquote_collapses_and_opens_the_shell() -> Result<()> {
 }
 
 /// #455: the collapse button in the shell's pane header collapses the shell, and the shell button,
-/// `Esc` in a pane and `Ctrl+P 0` open it, each with the focus on the shell.
+/// `Esc` in a pane and `Ctrl+P 0` open it, each with the focus on the shell, also while the
+/// collapsed shell has the focus.
 #[test]
 fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Result<()> {
     let Some((path, _one)) = chrome() else {
@@ -462,6 +463,15 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
     collapse(&mut r, "collapsed once more");
     c.focus(&mut r, 0);
     c.until(&mut r, "opened by Ctrl+P 0", open);
+    r.drive(&["close", "--all"]);
+    c.press(CTRL_BACKQUOTE);
+    c.until(
+        &mut r,
+        "collapsed with the focus",
+        &format!("{COLLAPSED} && layout.focus === 0 && !acts.length"),
+    );
+    c.focus(&mut r, 0);
+    c.until(&mut r, "opened by Ctrl+P 0 from the collapsed shell", open);
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }
