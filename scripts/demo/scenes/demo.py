@@ -142,7 +142,7 @@ async def scene(user, agent, camera, other):
     # [2 / 3] Tutorial - Review with your agent
     await agent.write("app.py", APP_GET)
     diff = await agent.laura("open", "app.py", "--diff", "--no-focus")
-    # Close the last pane by its id: the focus moves to the diff. `close --all` would move it to the shell.
+    # Close the last pane by its id. The close moves the focus to the open shell, so the user focuses the diff.
     await agent.laura("close", doc)
     await agent.respond(
         "**[2 / 3] Tutorial - Review with your agent**\n\nI implemented the code changes and "
@@ -152,6 +152,7 @@ async def scene(user, agent, camera, other):
     )
     await camera.shot("20-diff")
     await camera.pause(800)
+    await user.focus(diff)
     await user.press("d")
     await camera.pause(1500)
     await camera.shot("21-tinted")
@@ -176,9 +177,8 @@ async def scene(user, agent, camera, other):
                 await asyncio.sleep(0.2)
         pb = await agent.laura("open", "http://127.0.0.1:8000/hello.html", "--split", log, "--side", "first",
                                "--dir", "v", "--ratio", "65", "--no-focus")
-        # The page takes the diff's place, wide enough for its header to show the live badge.
+        # The page takes the diff's place.
         await agent.laura("close", diff)
-        await user.page.locator(f"#p{pb} .head .live").wait_for(state="visible", timeout=20000)
         for _ in range(20):
             try:
                 await agent.laura("highlight", "#hello", "--pane", pb)
@@ -193,6 +193,9 @@ async def scene(user, agent, camera, other):
             "workspace, comment on an element to provide feedback."
         )
         await camera.shot("30-app")
+        # Collapse the shell, so that the page is wide enough for its header to show the live badge.
+        await user.press("Control+Backquote")
+        await user.page.locator(f"#p{pb} .head .live").wait_for(state="visible", timeout=20000)
         box = await user.page.locator(f"#p{pb} .mk.hl").bounding_box()
         bx, by = box["x"] + min(box["width"] / 2, 40), box["y"] + box["height"] / 2
         await user._move(bx, by)
