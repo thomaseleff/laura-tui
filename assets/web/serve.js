@@ -510,7 +510,7 @@ function card(r) {
   c.append(hd);
   if (r.html) {
     const body = el("div", "md sbody");
-    // Laura's HTML, as the History paints a say.
+    // Laura's HTML, which escapes the journal's text (`journal.rs`).
     body.innerHTML = r.html;
     c.append(body);
   }

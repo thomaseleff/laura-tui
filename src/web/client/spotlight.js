@@ -1,9 +1,49 @@
-// The spotlight below the panes: the search field (the pane selector's input, `selector.js`) and one
-// tile per pane type, with a tile menu on a tile of two panes or more.
+// The spotlight below the panes: the bubble while the shell is collapsed, the search field (the pane
+// selector's input, `selector.js`), and one tile per pane type, with a tile menu on a tile of two
+// panes or more.
 
-import { $, draft, esc, layout } from "./state.js";
+import { $, draft, esc, layout, pane } from "./state.js";
 import { TYPES, ic } from "./head.js";
 import { focusPane, followFocus } from "./panes.js";
+import { toggleShell } from "./bottom.js";
+
+const bubble = $("bubble");
+
+// The response line that the screen reader last heard; `undefined` before the first frame, whose
+// line is old.
+let heard;
+
+// The bubble, while the shell is collapsed: the agent's name and one line of Laura's `bubble`
+// (`Turn::bubble`): "Waiting for you", the tool at work or `Working…`, the response's first line,
+// or only the name. CSS cuts the line with "…". A screen reader reads each new response line.
+function paintBubble() {
+  const s = pane(0), { state, text } = layout.bubble;
+  const line = state === "waiting" ? "Waiting for you" : state === "name" ? "" : text ?? "";
+  const said = state === "response" ? text : null;
+  if (heard !== undefined && said && said !== heard) $("saylive").textContent = said;
+  heard = said;
+  bubble.hidden = !s?.collapsed;
+  if (bubble.hidden) return;
+  bubble.dataset.state = state;
+  bubble.querySelector("b").textContent = s.name;
+  bubble.querySelector(".wk").hidden = !(state === "working" && !text);
+  bubble.querySelector(".ln").textContent = line;
+  const t = `Open the shell  Ctrl+\``, read = line || (state === "working" ? "Working" : "");
+  bubble.dataset.tip = t;
+  bubble.setAttribute("aria-label", read ? `${t} · ${read}` : t);
+}
+
+bubble.addEventListener("mousedown", e => e.preventDefault());
+
+bubble.addEventListener("click", () => (draft() ? followFocus(true) : toggleShell()));
+
+// The dot pulses for a second after each of the shell's frames, while no hook tells the agent's turn.
+export function shellBusy() {
+  if (layout && layout.turn !== "unknown") return;
+  bubble.classList.add("busy");
+  clearTimeout(bubble.busyTimer);
+  bubble.busyTimer = setTimeout(() => bubble.classList.remove("busy"), 1000);
+}
 
 const tiles = $("tiles");
 
@@ -15,6 +55,7 @@ let open = null;
 // and menu row show `.on`. The same tiles aren't drawn again, so a menu under the pointer stays open
 // through the layout frames.
 export function paintSpotlight() {
+  paintBubble();
   const by = new Map();
   for (const p of layout.panes) if (p.type) by.set(p.type, [...(by.get(p.type) ?? []), p]);
   if (open && !by.get(open)?.[1]) open = null;

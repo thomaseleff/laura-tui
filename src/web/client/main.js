@@ -6,11 +6,11 @@ import { fitShell, makeProbe, measure, report } from "./term.js";
 import { onLayout, paintGlance, resetFocus } from "./panes.js";
 import { onAgent, onBrowser, onFrame, onShot } from "./browser-pane.js";
 import { onMarks } from "./comment.js";
-import { paintHint, shellBusy, showNotice, visit } from "./bottom.js";
+import { paintHint, showNotice, visit } from "./bottom.js";
+import { shellBusy } from "./spotlight.js";
 import { onPage, onPane } from "./pages.js";
 import { onFiles, paintHelp } from "./selector.js";
 import { framed, go, paintSwitcher, showOverlay } from "./workspaces.js";
-import { onHistory } from "./history.js";
 // The keydown listener and the window's other listeners.
 import "./keys.js";
 
@@ -69,9 +69,6 @@ export function connect() {
         break;
       case "files":
         onFiles(m.files);
-        break;
-      case "history":
-        onHistory(m);
         break;
       case "pane":
       case "rows":

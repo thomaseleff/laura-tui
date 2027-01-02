@@ -26,7 +26,7 @@ This table shows what is the same in both, then what is different.
 | HTML files | The rendered page, and you can comment on an element | The source, and you can comment on a line |
 | Markdown files | Rendered, with images | Formatted text, without images |
 | Submit one thread at once | Yes, with `Ctrl+Enter` | No, you submit the whole inline review |
-| Your agent's say | On the shell button, with a Reply field | The first line, as a notice for 10 seconds |
+| [The spotlight](navigation.md#the-spotlight), with the bubble, the search field and the tiles | Yes | No. The shell is always a pane, and the agent's words stay in the shell |
 | [Collapse the shell](navigation.md#collapse-the-shell) and the start canvas | Yes | No, the shell is always a pane |
 | Open a file yourself | From the pane selector, or a path in the shell | With `laura open <path>` in the shell |
 | See when your agent [waits for you](workspace.md#know-when-the-agent-waits) | Yes | No |
@@ -69,7 +69,6 @@ The TUI shows these notices in place of the browser's banner and buttons:
 
 - A frozen pane shows `⚠ <file> changed on disk — Shift+S submit · Ctrl+R refresh (discards unsubmitted inline review)`, shortened to `⚠ Shift+S submit · Ctrl+R discards inline review` in a narrow pane.
 - A failed submit shows `⚠ inline review submission failed — Enter to retry · Esc to cancel`. `Enter` retries, and `Esc` closes the review body and keeps the threads. Laura records the cause in the journal's `review` event.
-- When the agent runs [`laura say`](cli.md#commands), the TUI shows the first line of the agent's text as a notice for 10 seconds. The TUI has no shell button: the agent's other words, and your answers, stay in the shell.
 
 ## In an editor pane
 

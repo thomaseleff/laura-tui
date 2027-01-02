@@ -75,7 +75,6 @@ pub(super) fn layout_json(
         "browser_url": view::hint(tab, view::Hint::BrowserUrl),
         "browser_dialog": view::hint(tab, view::Hint::BrowserDialog),
         "browser_leave": view::hint(tab, view::Hint::BrowserLeave),
-        "reply": view::hint(tab, view::Hint::Reply),
     });
     let (rows, cols) = tab.pty_size();
     let splits: Vec<Value> = tab.handles(area).iter().map(split_json).collect();
@@ -83,7 +82,7 @@ pub(super) fn layout_json(
            "modes": tab.modes(), "draft": draft_json(tab),
            // The saved screen's grid, so a new view's xterm parses the replay at its own size.
            "shell": {"cols": cols, "rows": rows},
-           "said": tab.said(), "unsaid": tab.unsaid(), "turn": tab.turn(), "tool": tab.turn().tool(),
+           "turn": tab.turn(), "bubble": tab.bubble(),
            // `Ctrl+Enter` keeps the focus on the panes (`Tab::can_stay`).
            "stay": tab.can_stay(),
            "agent": tab.agent, "status": tab.status(), "waiting": tab.waiting(), "wait": tab.wait_id(), "hints": hints, "panes": panes, "splits": splits})
@@ -177,21 +176,6 @@ fn pane_json(tab: &Tab, id: PaneId, r: Rect) -> Value {
            "paused": p.filter(|p| p.pausable()).map(|p| p.paused),
            "threads": p.map_or(0, Panel::thread_count),
            "unsaved": editor.is_some_and(|e| e.modified())})
-}
-
-/// Send the says when they changed since the view last saw them: only the new ones, from `from`,
-/// when the says only grew since; else all of them, from 0. A say's `html` is Laura's, as a `pane`
-/// frame's rows.
-pub(super) fn send_history(v: &mut View, tab: &Tab) {
-    let (rows, seq, full) = tab.history();
-    let from = match v.history {
-        Some((s, _)) if s == seq => return,
-        Some((s, sent)) if full <= s && sent <= rows.len() => sent,
-        _ => 0,
-    };
-    v.history = Some((seq, rows.len()));
-    let rows: Vec<Value> = rows[from..].iter().map(|r| r.json()).collect();
-    v.text(json!({"t": "history", "from": from, "rows": rows}));
 }
 
 /// Send each browser pane's URL, title, whether its page is live (Laura's browser runs it), and

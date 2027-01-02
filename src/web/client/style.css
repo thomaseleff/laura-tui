@@ -766,115 +766,44 @@ kbd {
 .tmi .nm { flex: 1; }
 .tmi .pid { font: 11px var(--mono); color: var(--mute); }
 
-/* The bottom row, at the body's bottom edge: the hint line on the left, the status bar on the right,
-   and the shell button in the middle. */
-/* Above the panes, so a hovered pane (`.pane:hover`) never covers the say's card. */
+/* The bottom row, at the body's bottom edge: the hint line on the left, the status bar on the right. */
 #status {
   position: absolute; z-index: 5; bottom: 0; left: 0; right: 0; height: 28px; box-sizing: border-box;
   display: flex; align-items: center; gap: 16px; padding: 0 calc(var(--side, 0px) + 5px); font-size: 12px; color: var(--mute);
 }
-/* A say's card in full grows over the spotlight. */
-#status:has(.sbtn.long) { z-index: 42; }
-/* One row of the bottom row's height, so a long say's card grows upward out of it. */
-#status:has(#sbtn:not([hidden])) { display: grid; grid-template-columns: 1fr auto 1fr; grid-template-rows: 100%; }
-#status:has(#sbtn:not([hidden])) #sbar { justify-self: end; max-width: 100%; }
-/* The shell button: the shell's handle. The dot pulses while the agent works, or, with no hooks,
-   while the shell prints. */
-.sbtn {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 30px; box-sizing: border-box; padding: 2px 10px 2px 16px; cursor: pointer;
-  font: 12.5px var(--sans); color: var(--fg); background: #fff; border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow);
+/* The bubble, at the spotlight's left while the shell is collapsed: the shell's name and one line,
+   cut with "…", then `Ctrl+``. The dot pulses while the agent works, or, with no hooks, while the
+   shell prints; it turns amber while the agent waits for the user. */
+#bubble {
+  display: flex; align-items: center; gap: 8px; width: 300px; height: 30px; flex: none; box-sizing: border-box;
+  padding: 0 8px 0 12px; cursor: pointer; font: 13px var(--sans); color: var(--fg); text-align: left;
+  background: #fff; border: 1px solid var(--line); border-radius: 8px;
 }
-.sbtn[hidden], .sbtn kbd[hidden] { display: none; }
-/* Without its `Ctrl+`` key (`paintShellButton`), the name gets the dot's room on the right. */
-.sbtn:not(:has(kbd:not([hidden]))) { padding-right: 16px; }
-.sbtn b { font-weight: 600; }
-.sbtn .dot { background: var(--faint); }
-.sbtn:is(.busy, .working) .dot { background: var(--acc); animation: pulse 1.2s infinite; }
-.sbtn.open { border-color: var(--acc-line); background: var(--acc-soft); }
-.sbtn.wait { border-color: var(--warn-line); background: var(--warn-soft); }
-.sbtn.wait .dot { background: var(--warn); }
-.sbtn .say { color: var(--warn); }
-.sbtn .who { display: inline-flex; align-items: baseline; gap: 8px; min-width: 0; }
-.sbtn .go { display: inline-flex; align-items: center; gap: 6px; }
-/* While the agent works: a wave runs through the letters' color, 110ms from one letter to the next,
-   then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
-.sbtn .wk { color: var(--mute); }
-.sbtn .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
+#bubble[hidden], #bubble[hidden] + .bsep { display: none; }
+#bubble:hover { background: #fafafb; border-color: var(--acc-line); }
+#bubble[data-state=waiting] { border-color: var(--warn-line); }
+#bubble[data-state=waiting] .ln { color: var(--warn); }
+#bubble b { font-weight: 600; flex: none; }
+#bubble .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
+#bubble kbd { flex: none; }
+#bubble .dot { display: block; background: var(--faint); }
+#bubble:is(.busy, [data-state=working]) .dot { background: var(--acc); animation: pulse 1.2s infinite; }
+#bubble[data-state=waiting] .dot { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+#bubble .wk[hidden] { display: none; }
+/* While the agent works with no tool: a wave runs through the letters' color, 110ms from one letter
+   to the next, then a short pause. Each letter's cycle is the same, so the wave keeps its shape. */
+#bubble .wk i { font-style: normal; animation: wkwave 2.6s ease-in-out calc(var(--i) * 110ms) infinite; }
 @keyframes wkwave { 0%, 36%, 100% { color: var(--mute); } 18% { color: var(--fg); } }
-/* The tool at work, in the wave's place: one line, cut with "…". */
-.sbtn .tl { max-width: 36ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--mute); }
-/* While the user doesn't see the shell, the agent's latest say. A short one stays on the bottom line. */
-.sbtn .said { max-width: min(46vw, 620px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
-.sbtn .said > * { margin: 0; font: inherit; }
-/* Folded, every block joins the one line, a space apart: a list's items, a table's cells, a code
-   block's lines and a callout's title, with no margin and a heading at the say's size. A hard break
-   and a rule show nothing. */
-.sbtn:not(.long) .said * { display: inline; margin: 0; white-space: inherit; }
-.sbtn:not(.long) .said :is(h1, h2, h3, h4, h5, h6) { font: inherit; }
-.sbtn:not(.long) .said :is(ul, ol) { padding: 0; }
-.sbtn:not(.long) .said :is(br, hr) { display: none; }
-.sbtn:not(.long) .said :is(p, li, dt, dd, th, td, pre, blockquote, h1, h2, h3, h4, h5, h6)::before { content: " "; }
-.sbtn .said code { font: 12px var(--mono); }
-.sbtn.says .dot { background: var(--acc); }
-/* A say that stays while the agent asks in the shell: the top line says so in the waiting color,
-   and names where the user answers. Folded, the button keeps only the keystroke. */
-.sbtn.ask .dot { background: var(--warn); }
-.sbtn .wt, .sbtn .go .gt { color: var(--warn); font-weight: 500; white-space: nowrap; }
-.sbtn:not(.long) .gt { display: none; }
-.sayc:has(> .sbtn.long.ask) { border-color: var(--warn-line); }
-/* The say's card: the shell button alone on the bottom line, a frame around it while a long say
-   shows. A wrapper, not the button, so the card can hold more than a button may. 252px: the
-   narrowest card whose Reply row holds `Enter Send and show the shell` whole. */
-.sayc { display: contents; }
-.sayc:has(> .sbtn.long) {
-  display: flex; flex-direction: column; align-self: end; width: min(max(56vw, 252px), 640px); margin-bottom: 2px; box-sizing: border-box;
-  background: #fff; border: 1px solid var(--acc-line); border-radius: 14px; box-shadow: var(--shadow);
-}
-/* A long say grows upward from the bottom line as a card: the name and the keystroke on top, the
-   say below, one block to a paragraph. */
-.sbtn.long {
-  display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "dot who kbd" "said said said";
-  align-items: center; gap: 6px 8px; width: 100%;
-  padding: 9px 10px 12px 14px; border: 0; border-radius: 14px; background: none; box-shadow: none; text-align: left;
-}
-.sbtn.long .dot { grid-area: dot; }
-.sbtn.long .who { grid-area: who; }
-.sbtn.long .go { grid-area: kbd; }
-.sbtn.long .said {
-  grid-area: said; max-width: none; max-height: 40vh; overflow: auto; padding-left: 14px; white-space: normal;
-  display: grid; gap: 6px; font-size: 13px; line-height: 1.5;
-}
-.sbtn.long .said > * { display: block; }
-/* The open say's Reply field, under the say, and its keystrokes under the field's border, as the
-   comment box's row: on one line with a bar, or one under the other in a narrow card. */
-.sayc .reply { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: -4px 10px 12px 28px; }
-.sayc .reply[hidden] { display: none; }
-/* `Shift+Enter` adds a line: the field grows with its text, up to 8 lines (plus padding and border). */
-.sayc .reply textarea {
-  flex: none; box-sizing: border-box; min-width: 0; max-height: calc(12em + 12px); padding: 5px 10px;
-  border: 1px solid var(--line); border-radius: 8px; outline: none; resize: none; overflow: auto;
-  font: 13px/1.5 var(--sans); color: var(--fg); background: #fff;
-}
-.sayc .reply textarea:focus { border-color: var(--acc-line); box-shadow: 0 0 0 3px var(--acc-soft); }
-.sayc .reply .keys { color: var(--mute); font-size: 12px; container-type: inline-size; }
-/* `:not([hidden])`: `bottom.js` hides `.stay` with the attribute, which `display` would override. */
-.sayc .reply .stay:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; }
-.sayc .reply .stay > span { white-space: nowrap; }
-/* 344px: the Reply row's width in Inter, which Laura serves, so the width is the same on each OS. */
-@container (width < 344px) {
-  .sayc .reply .stay:not([hidden]) { flex-direction: column; align-items: flex-start; }
-  .sayc .reply .stay .sep { display: none; }
-}
-.sbtn.long .said pre { white-space: pre-wrap; font: 12px/1.5 var(--mono); }
-/* Read by a screen reader only: each new say. */
+.bsep { flex: none; width: 1px; height: 20px; background: var(--line); }
+/* Read by a screen reader only: each new response line. */
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @keyframes pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .sbtn:is(.busy, .working) .dot, .sbtn .wk i { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #bubble:is(.busy, [data-state=working]) .dot, #bubble .wk i { animation: none; } }
 /* The bottom row's height, not its keystrokes': `paintHint`, which its `ResizeObserver` calls,
    must not change the size that observer watches. */
 #hint { flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
 #hint > * { flex: none; }
-/* A bar between two keystroke hints side by side: the hint line, the Reply field, the comment box. */
+/* A bar between two keystroke hints side by side: the hint line and the comment box. */
 .sep { display: inline-block; flex: none; vertical-align: middle; width: 1px; height: 12px; background: var(--line); margin: 0 6px; }
 #hint .off { display: flex; align-items: center; gap: 6px; opacity: .45; }
 /* A dimmed keystroke's reason, above the bottom row, in the look of `[data-tip]`. */

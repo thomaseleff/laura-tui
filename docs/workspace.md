@@ -38,7 +38,7 @@ Laura shows the shell at the left of the workspace. Before the agent opens a pan
 
 When the agent waits for you, for example at a permission prompt or after you interrupt its turn, Laura marks the workspace as waiting:
 
-- The shell button turns amber and shows `Waiting for you` when the agent said nothing since you last sent a message. See [The shell button](navigation.md#the-shell-button).
+- While the shell is collapsed, the bubble reads `Waiting for you` in amber, unless the agent's turn ended with a response. See [The bubble](navigation.md#the-bubble).
 - The browser tab's icon shows an amber dot.
 - The other workspaces show an amber dot in the workspace switcher and `Waiting for you` on this workspace's row. See [Switch workspaces](navigation.md#switch-workspaces).
 - The Laura server's page shows `Waiting for you` on this workspace's row, and an amber dot in the side nav, or on the rail's **Workspaces** tab while the side nav is condensed or while the page shows Sessions. See [Open a running workspace](#open-a-running-workspace).
@@ -237,7 +237,7 @@ The side nav of Sessions shows beside the page, also while the side nav of the w
 - The chosen folder stays while you search, and when you open Sessions again. The filter button shows in the accent color while a folder is chosen. Choose **All folders** to show every session again.
 - Click a row to show its session.
 
-The page shows the session label, then the folder, the agent, the start, the length and the number of records. Below, the page shows each record of the session as a card, with its time: each `laura` command of the agent's, each say, each prompt of yours and each response of the agent's in the chat, each reply of yours to a say, and each inline review that you submitted. Each run of records by one actor shows under one avatar: **Y** for you, and the first letter of the agent's name for the agent. Laura shows a text that you pasted into a prompt as you pasted it, in a quote.
+The page shows the session label, then the folder, the agent, the start, the length and the number of records. Below, the page shows each record of the session as a card, with its time: each `laura` command of the agent's, each prompt of yours and each response of the agent's in the chat, and each inline review that you submitted. A session from an earlier Laura can also show the agent's says and your replies to them. Each run of records by one actor shows under one avatar: **Y** for you, and the first letter of the agent's name for the agent. Laura shows a text that you pasted into a prompt as you pasted it, in a quote.
 
 A link to a web page in a record opens the page in a new browser tab. Laura shows the session as it was when you clicked its row: click the row again to see the records that the agent added since.
 

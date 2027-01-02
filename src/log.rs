@@ -150,7 +150,7 @@ fn start(dir: &Path) -> Result<()> {
         .with(layer)
         .try_init()
         .map_err(|e| anyhow!(e))?;
-    // Only the verb or flag: the other arguments can hold a say's text or a file's path.
+    // Only the verb or flag: the other arguments can hold a comment's text or a file's path.
     let verb = std::env::args().nth(1).unwrap_or_default();
     tracing::info!(version = env!("CARGO_PKG_VERSION"), ?verb, "Laura started");
     prune(dir);

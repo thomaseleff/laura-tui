@@ -812,7 +812,7 @@ fn code_html(
     out
 }
 
-/// Markdown text that isn't a file, such as the agent's say, as the web app's HTML. Raw HTML
+/// Markdown text that isn't a file, such as the agent's response, as the web app's HTML. Raw HTML
 /// blocks drop out, as on the start canvas; a render that failed shows the text as is.
 pub(crate) fn markdown_html(md: &str) -> String {
     blocks_html(md, |_| None)
@@ -834,7 +834,7 @@ fn blocks_html(md: &str, raw: impl Fn(&Block) -> Option<String>) -> String {
         .blocks
         .iter()
         .flatten()
-        // A relative image's route: a say has no file, so the image stays a broken link.
+        // A relative image's route: a response has no file, so the image stays a broken link.
         .filter_map(|b| match b.is_html() {
             true => raw(b),
             false => Some(b.html().replace('\0', "")),
@@ -848,9 +848,9 @@ fn blocks_html(md: &str, raw: impl Fn(&Block) -> Option<String>) -> String {
     html
 }
 
-/// A say's markdown as plain text, one line for each block, for a quote: a code block and raw HTML
-/// drop out, and a link keeps only its text. `pub`: the TUI's say toast shows its first line.
-pub fn markdown_text(md: &str) -> String {
+/// The agent's markdown as plain text, one line for each block, for a quote: a code block and raw
+/// HTML drop out, and a link keeps only its text.
+pub(crate) fn markdown_text(md: &str) -> String {
     let mut out = String::new();
     let mut skip = 0;
     for ev in Parser::new_ext(md, md_opts()) {

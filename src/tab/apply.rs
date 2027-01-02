@@ -15,9 +15,6 @@ use super::report::{build_report, fit_rows, overflow_warning};
 use super::turn::Turn;
 use super::{DOCK, Error, Tab, normalized, remove_if_temp};
 
-/// `laura say` with no text.
-const SAY_NEEDS_BODY: &str = "laura say needs a body";
-
 impl Tab {
     /// Build a panel for `path` (follow → highlight → diff, order preserved), insert it at `id`,
     /// and collect the standard open warnings (ready / read-error / git / diff-refusal / overflow).
@@ -424,9 +421,9 @@ impl Tab {
 
     /// Apply one request to layout/panel state and produce its response.
     pub(super) fn apply(&mut self, msg: Message, area: Rect) -> Response {
-        self.history.set_agent(true);
+        self.by_agent = true;
         let resp = self.agent_message(msg, area);
-        self.history.set_agent(false);
+        self.by_agent = false;
         resp
     }
 
@@ -460,7 +457,6 @@ impl Tab {
                 title,
             } => self.ready(session, agent, title, area),
             Message::Feedback { sentiment, body } => self.feedback(sentiment, body),
-            Message::Say { body } => self.say(body),
             Message::Hook {
                 event,
                 session: Some(session),
@@ -770,18 +766,6 @@ impl Tab {
         Response::Ok
     }
 
-    /// `say`: journal the agent's words to the user, which the shell button shows.
-    fn say(&mut self, body: String) -> Response {
-        if body.trim().is_empty() {
-            return Response::Error {
-                message: SAY_NEEDS_BODY.into(),
-            };
-        }
-        self.wait.say();
-        self.log_event(Event::Say { body });
-        Response::Ok
-    }
-
     /// `ready`: the agent names its session, so the journal opens and the session label may change.
     /// A context clear's hook also starts the new chat's session here (`Tab::clear`).
     pub(super) fn ready(
@@ -805,13 +789,12 @@ impl Tab {
                 .and_then(Journal::agent)
         });
         let journal = Journal::open(&session, agent);
-        // A new session, also the chat after a context clear, starts a new journal and drops the
-        // says; the first `ready` and a re-`ready` of the same session keep them.
+        // A new session, also the chat after a context clear, starts a new journal and a new turn;
+        // the first `ready` and a re-`ready` of the same session keep them.
         let new_session = self
             .journal
             .as_ref()
             .is_some_and(|j| j.path() != journal.path());
-        self.history.ready(new_session);
         if new_session {
             self.turn = Turn::default();
             self.wait.unsay();

@@ -30,19 +30,16 @@ serve({"/": get_greeting})
 
 
 async def reply(user, text="Next"):
-    # A click or keystroke in a pane folds the say; the pointer on the shell button opens it again.
-    await user.page.locator("#sbtn").hover()
-    await user.page.wait_for_timeout(700)
-    # Ctrl+Enter sends the reply and keeps the drawer closed, so the demo never goes back to the shell.
-    await user.click("#reply")
+    # The user answers in the chat, then goes back to the pane that had the focus.
+    back = (await user.page.locator(".pane.focused").get_attribute("id"))[1:]
+    await user.focus(0)
     await user.type(text)
-    await user.press("Control+Enter")
-    # The pointer on the shell button shows its tooltip.
-    await user._move(1000, 430)
+    await user.press("Enter")
+    await user.focus(back)
 
 
 async def review(agent):
-    # A reply is a paste too; wait for the inline review itself.
+    # Wait for the inline review itself, not another paste.
     while not (await agent.wait_for_review()).startswith("[laura review"):
         pass
 
@@ -128,7 +125,7 @@ async def scene(user, agent, camera, other):
     await camera.pause(800)
     await camera.shot("11-plan-thread")
     await user.press("Shift+S")
-    # Ctrl+Enter submits and keeps the focus on the plan, so the drawer stays closed.
+    # Ctrl+Enter submits and keeps the focus on the plan.
     await user.press("Control+Enter")
     await review(agent)
     await agent.write("plan.md", PLAN_REVISED)

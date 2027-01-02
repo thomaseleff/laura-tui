@@ -112,12 +112,6 @@ laura feedback          Append a feedback signal (layout/render quality, a missi
       --positive        Positive signal.        (one of --positive/--negative is required)
       --negative        Negative signal.
       [<body>]          Optional free-text body.
-laura say [<body>]      Say something to the user. Laura journals the text, and the web app
-                        shows the text in the shell button. The TUI shows the text's first
-                        line as a notice. The text is markdown. Without <body>, `laura say`
-                        reads the text from piped stdin:
-                        `git log -3 --oneline | laura say`.
-                        A blank text returns the error `laura say needs a body` (exit 1).
 laura journal [FIELD=VALUE…]
                         Print journaled events across every session (NDJSON, oldest first).
                         Works outside a workspace. Matching rules under Journal below.
@@ -254,7 +248,7 @@ An earlier Laura saved the theme in `~/.laura/editor-theme`. Laura moves the ans
 
 ## Journal
 
-When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` or `reply` event includes `error` when Laura couldn't write the inline review or the reply into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits). From the `laura` plugin's hooks, Laura adds a `prompt` event for each prompt of the user's in the agent's chat, and a `response` event for each response of the agent's (see [`hook`](protocol.md#hook)). On macOS and Linux, only the user can open the journal folder and read the journal files.
+When the agent runs `laura ready`, Laura starts a journal for the session at `~/.laura/sessions/<session>.ndjson` and prints its path as `journal`. Laura adds one NDJSON line to the journal for each event in the table below. Each line includes `ts` (unix ms), `session`, `agent` (when set), and `version` (Laura's version, plus `+<commit>` when Laura was built from a git checkout). A `review` event includes `error` when Laura couldn't write the inline review into the chat. Laura adds a `browser` event when Laura's browser doesn't start, and a `wait` event when the shell rings the bell or sends a notification, and the agent [waits for the user](workspace.md#know-when-the-agent-waits). From the `laura` plugin's hooks, Laura adds a `prompt` event for each prompt of the user's in the agent's chat, and a `response` event for each response of the agent's (see [`hook`](protocol.md#hook)). On macOS and Linux, only the user can open the journal folder and read the journal files.
 
 The Laura server's page shows the journals as [Sessions](workspace.md#read-past-sessions), one session at a time.
 
@@ -284,13 +278,13 @@ Each event's fields:
 | `highlight` | `pane`, `path`, `start`, `end`, or `selector`, or `cleared` |
 | `diff` | `pane`, `path`, `on` |
 | `comment` | `pane`, `path`, `line` or `selector`, `body` (the comment's text) |
-| `say` | `body` |
+| `say` | `body` (the agent's `laura say`). Laura no longer writes this event, but an older journal can hold it. |
 | `prompt` | `body` (the user's prompt in the agent's chat) |
 | `response` | `body` (the agent's response at the end of its turn) |
 | `message` | `body` (the text that the user sent from the chat's message box). Laura no longer writes this event, but an older journal can hold it. |
-| `wait` | `said` (`true` when the agent ran `laura say` in this session and the user has not sent a message since; see [the shell button](navigation.md#the-shell-button)) |
+| `wait` | `said` (`true` when the agent's turn ended with a response in this session and the user has not sent a message since; see [the bubble](navigation.md#the-bubble)) |
 | `review` | `pane`, `path`, `comments` (thread count), `body` (the review body), `block` (the whole inline review that Laura wrote into the chat, with each comment), `error` |
-| `reply` | `body` (the text that the user sent from the Reply field under a say), `error` |
+| `reply` | `body` (the text that the user sent from the Reply field under a say), `error`. Laura no longer writes this event, but an older journal can hold it. |
 | `feedback` | `sentiment` (`+` / `-`), `body`, `pane` |
 | `browser` | `error` (why Laura's browser didn't start), `output` (the last 10 lines of Chrome's output) |
 

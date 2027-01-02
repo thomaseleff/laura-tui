@@ -1,6 +1,6 @@
-//! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, says,
-//! replies and inline reviews, and the chat's prompts and responses, so the user can read a session
-//! after it ends. `read_events` reads them back for `laura journal`, and `sessions` and `session`
+//! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, the
+//! inline reviews, and the chat's prompts and responses, so the user can read a session after it
+//! ends. A past session's journal can also hold says and replies. `read_events` reads them back for `laura journal`, and `sessions` and `session`
 //! for the Laura server's Sessions page, with each record's name and HTML.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::browser;
-use crate::panel::{REPLY_HEAD, REVIEW_HEAD};
+use crate::panel::REVIEW_HEAD;
 use crate::platform::{data_dir, private_file, runtime_dir, strip_verbatim};
 use crate::protocol::{PTY_PANE, PaneId};
 use crate::render::{escape, markdown_html, user_markdown_html};
@@ -110,12 +110,8 @@ pub(crate) enum Event {
         #[serde(skip_serializing_if = "Option::is_none")]
         body: Option<String>,
     },
-    /// The agent's words to the user (`laura say`).
-    Say {
-        body: String,
-    },
-    /// The shell began a wait: it rang the bell or sent a notification. `said`: a say came since
-    /// the user last sent a message.
+    /// The shell began a wait: it rang the bell or sent a notification. `said`: a response came
+    /// since the user last sent a message.
     Wait {
         said: bool,
     },
@@ -133,12 +129,6 @@ pub(crate) enum Event {
         comments: usize,
         body: String,
         block: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        error: Option<String>,
-    },
-    /// The user's reply to a say, from the shell button; `error` when it didn't reach the shell.
-    Reply {
-        body: String,
         #[serde(skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
@@ -208,10 +198,10 @@ impl Event {
     }
 }
 
-/// A prompt that Laura journals as its own event, or none: an inline review's or a reply's block,
-/// which Laura wrote into the chat, or Claude Code's notice that a background task ended.
+/// A prompt that Laura journals as its own event, or none: an inline review's block, which Laura
+/// wrote into the chat, or Claude Code's notice that a background task ended.
 pub(crate) fn own_record(prompt: &str) -> bool {
-    const OWN: [&str; 3] = [REVIEW_HEAD, REPLY_HEAD, "<task-notification>"];
+    const OWN: [&str; 2] = [REVIEW_HEAD, "<task-notification>"];
     let prompt = prompt.trim_start();
     OWN.iter().any(|o| prompt.starts_with(o))
 }
@@ -499,7 +489,7 @@ struct Record {
 enum Kind {
     /// A `laura` command: its name and what it acted on.
     Command { verb: String, target: String },
-    /// A prompt, response, say or reply, as markdown.
+    /// A prompt or a response, or a past session's say or reply, as markdown.
     Text { text: Text, body: String },
     /// `threads`: the review's block after its head line and its review body.
     Review {
@@ -522,6 +512,7 @@ pub(crate) enum Actor {
 enum Text {
     Prompt,
     Response,
+    /// A past session's `laura say` and its reply, which Laura no longer writes.
     Say,
     Reply,
 }

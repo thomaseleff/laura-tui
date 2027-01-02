@@ -1,6 +1,5 @@
-//! `laura say` journals the agent's words, from an argument or piped stdin, and the workspace holds
-//! the latest say, which the TUI shows as a notice. `laura comment` journals its body. A body that
-//! starts with `-` is the body, not a flag.
+//! `laura comment` and `laura feedback` journal their bodies. A body that starts with `-` is the
+//! body, not a flag.
 //! Drives the real seam (binary → socket → `Tab::drain`) with `HOME` pointed at a tempdir.
 
 mod common;
@@ -58,7 +57,7 @@ fn events(home: &std::path::Path, session: &str, kind: &str) -> Vec<Value> {
 }
 
 #[test]
-fn say_journals_the_agents_words() -> Result<()> {
+fn comment_journals_its_body() -> Result<()> {
     let dir = tempfile::tempdir()?;
     // SAFETY: single test in this binary; nothing else reads the env concurrently.
     unsafe {
@@ -71,35 +70,17 @@ fn say_journals_the_agents_words() -> Result<()> {
     let cmd = portable_pty::CommandBuilder::new(if cfg!(windows) { "cmd.exe" } else { "/bin/sh" });
     let mut tab = Tab::spawn(cmd, 24, 80)?;
 
-    assert!(drive(&mut tab, &["ready", "--session", "say-test"], "").0);
-    assert!(drive(&mut tab, &["say", "hello"], "").0);
-    assert!(drive(&mut tab, &["say"], "piped\nlines\n").0);
-    let says: Vec<Value> = events(dir.path(), "say-test", "say")
-        .into_iter()
-        .map(|e| e["body"].clone())
-        .collect();
-    assert_eq!(says, ["hello", "piped\nlines"], "the says' bodies");
-    assert_eq!(
-        tab.latest_say(),
-        Some((2, "piped\nlines")),
-        "the latest say"
-    );
-
-    let (ok, err) = drive(&mut tab, &["say", "  "], "");
-    assert!(!ok && err.contains("laura say needs a body"), "{err}");
-
+    assert!(drive(&mut tab, &["ready", "--session", "body-test"], "").0);
     assert!(drive(&mut tab, &["open", path], "").0);
     assert!(drive(&mut tab, &["comment", "2", "look here", "--pane", "1"], "").0);
-    let comment = &events(dir.path(), "say-test", "comment")[0];
+    let comment = &events(dir.path(), "body-test", "comment")[0];
     assert_eq!(comment["body"], "look here", "{comment}");
     assert_eq!(comment["line"], 2, "{comment}");
 
     // A body that starts with `-`, such as a markdown list, is the body, and a flag still parses.
-    assert!(drive(&mut tab, &["say", "- one"], "").0);
-    assert_eq!(events(dir.path(), "say-test", "say")[2]["body"], "- one");
     assert!(drive(&mut tab, &["comment", "2", "- two", "--pane", "1"], "").0);
     assert!(drive(&mut tab, &["comment", "--pane", "1", "2", "- three"], "").0);
-    let bodies: Vec<Value> = events(dir.path(), "say-test", "comment")
+    let bodies: Vec<Value> = events(dir.path(), "body-test", "comment")
         .into_iter()
         .map(|e| e["body"].clone())
         .collect();
@@ -109,22 +90,8 @@ fn say_journals_the_agents_words() -> Result<()> {
         "the comments' bodies"
     );
     assert!(drive(&mut tab, &["feedback", "--positive", "- four"], "").0);
-    let feedback = &events(dir.path(), "say-test", "feedback")[0];
+    let feedback = &events(dir.path(), "body-test", "feedback")[0];
     assert_eq!(feedback["body"], "- four", "{feedback}");
     assert_eq!(feedback["sentiment"], "+", "{feedback}");
-    assert!(drive(&mut tab, &["say", "--help"], "").0);
-
-    // A new session starts an empty chat; a re-`ready` of the same one keeps it.
-    assert!(
-        drive(
-            &mut tab,
-            &["ready", "--session", "say-test", "--title", "Say test"],
-            ""
-        )
-        .0
-    );
-    assert!(tab.latest_say().is_some(), "the same session kept its say");
-    assert!(drive(&mut tab, &["ready", "--session", "other"], "").0);
-    assert_eq!(tab.latest_say(), None, "a new session's chat is empty");
     Ok(())
 }

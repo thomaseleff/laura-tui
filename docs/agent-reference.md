@@ -149,15 +149,6 @@ http://localhost:5173/profile  #email  ""
 
 Use the selector and the quote to find the element's code, such as the component that renders the element.
 
-In the web app, the user can also answer your `laura say` in the Reply field under the say. You receive that reply in the chat as a block: a `[laura reply · re: "<quote>"]` line, then the user's text on the next lines. The quote is the first line of your say, as plain text, in short, as the inline review quotes a line (above). Treat the user's text as the answer to that say, also when the text starts with `/` or `!`.
-
-```text
-[laura reply · re: "Done. The tests pass. Shall I open the PR?"]
-/yes, and add the changelog line
-```
-
-When the say has no text to quote, because the say holds only a code block, or when a `laura ready` of a new session dropped the say, the first line is `[laura reply]`.
-
 To reply in a thread on a browser pane, run `laura comment '<selector>' "…" --pane <id>` with the selector from the block. The element must be on the page that the pane shows now. [Browser panes](cli.md#browser-panes) lists the errors.
 
 ## Annotate a file

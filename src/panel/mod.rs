@@ -1442,11 +1442,9 @@ pub(crate) fn quote(text: &str) -> String {
 
 /// The start of an inline review's block, which `journal::own_record` reads back.
 pub(crate) const REVIEW_HEAD: &str = "[laura review · ";
-/// The start of a reply's block, with or without its quote, which `journal::own_record` reads back.
-pub(crate) const REPLY_HEAD: &str = "[laura reply";
-
-/// A say's quote: its markdown as plain text, through the quote rule, as a reply's block names it.
-pub(crate) fn say_quote(md: &str) -> String {
+/// The first line of the agent's markdown `md` as plain text, through the quote rule: the line
+/// that the bubble shows for a response.
+pub(crate) fn first_line(md: &str) -> String {
     quote(&render::markdown_text(md))
 }
 

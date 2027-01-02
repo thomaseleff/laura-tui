@@ -302,8 +302,6 @@ pub enum Hint {
     BrowserDialog,
     /// A browser pane's page asks to leave: Chrome's `beforeunload` dialog.
     BrowserLeave,
-    /// The web app's Reply field under the shell button's say has the keystrokes.
-    Reply,
 }
 
 /// The hint of the first mode on that has one (`Tab::modes`); `None`: the focused pane's. The
@@ -448,19 +446,6 @@ pub fn hint(tab: &Tab, mode: Hint) -> Pairs {
         Hint::BrowserUrl => vec![("", "Type a URL"), ("Enter", "go"), ("Esc", "cancel")],
         Hint::BrowserDialog => vec![("", "The page asks"), ("Enter", "OK"), ("Esc", "cancel")],
         Hint::BrowserLeave => vec![("", "The page asks"), ("Enter", "leave"), ("Esc", "stay")],
-        // Beside the say's card the hint line keeps the first pairs that fit, and the field's
-        // label already names the send keys.
-        Hint::Reply if tab.can_stay() => vec![
-            ("Ctrl+Enter", "quiet send"),
-            ("Esc", "fold the say"),
-            ("Enter", "send and show the shell"),
-            (newline, "new line"),
-        ],
-        Hint::Reply => vec![
-            ("Enter", "send"),
-            ("Esc", "fold the say"),
-            (newline, "new line"),
-        ],
         Hint::Pane if !pty => [
             // The web app's arrows scroll; the TUI's move the cursor.
             vec![("↑ ↓", if tab.web { "scroll" } else { "move" })],
@@ -656,18 +641,6 @@ pub fn help(web: bool) -> Vec<(&'static str, Vec<(&'static str, &'static str)>)>
                 "On a focused line: move the line 5%, or give the size back to Laura",
             ),
         );
-        groups.push((
-            "In the Reply field under a say",
-            vec![
-                (
-                    "Ctrl+Enter",
-                    "Send and stay on the pane, with the laura plugin's hooks",
-                ),
-                ("Enter", "Send and show the shell"),
-                ("Shift+Enter", "New line"),
-                ("Esc", "Fold the say"),
-            ],
-        ));
         // The web app's file pane scrolls, and `c` comments under the pointer, as on a page.
         let file = &mut groups[1].1;
         file[0] = ("↑ ↓", "Scroll the pane");

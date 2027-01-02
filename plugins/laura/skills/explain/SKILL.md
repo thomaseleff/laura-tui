@@ -8,7 +8,7 @@ argument-hint: [target]
 
 # laura explain
 
-Run a guided walkthrough: open the relevant files in panes, step through them one range at a time, highlight the lines you're describing with `laura highlight`, and explain them with `laura say`.
+Run a guided walkthrough: open the relevant files in panes, step through them one range at a time, highlight the lines you're describing with `laura highlight`, and explain them in the chat.
 
 In a walkthrough, you **drive**. You open files, highlight lines and explain, while your partner navigates, reviewing and reacting as you go.
 
@@ -38,7 +38,7 @@ Compose the walkthrough from these commands, in whatever order the explanation c
 - `laura highlight <a> <b> --pane <id>` highlights lines `a`–`b` in an open pane.
 - `<some-cmd> | laura tail --follow --split <id> --dir v --ratio 30` opens a tail pane below pane `<id>`, when the explanation needs live output next to the code.
 
-A step may highlight one range, move across several ranges of the same file, jump between files, or open a pane with nothing highlighted. For each step, run the commands that set up what your partner should see, then explain the step with `laura say`.
+A step may highlight one range, move across several ranges of the same file, jump between files, or open a pane with nothing highlighted. For each step, run the commands that set up what your partner should see, then explain the step in the chat, as your turn's last message.
 
 Annotate with `laura comment` only when you need your partner's answer in a thread, for example "which of these two approaches do you prefer?". Until your partner submits or refreshes, you can't close the pane.
 
