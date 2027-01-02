@@ -91,8 +91,8 @@ tiles.addEventListener("click", e => {
   if (b) focusPane(+b.dataset.id);
 });
 
-// A press outside the open tile menu and the tiles closes the menu. A tile's own click sets the menu,
-// so the tile isn't drawn again before the click reaches it.
+// A press outside the tiles and their menus closes the open tile menu. A tile's own click sets the
+// menu, so the tile isn't drawn again before the click reaches it. `.tw` holds the pointer's way up.
 addEventListener("pointerdown", e => {
-  if (open && !e.target.closest?.(".tw.open, #tiles .tile")) (open = null), paintSpotlight();
+  if (open && !e.target.closest?.(".tw, #tiles .tile")) (open = null), paintSpotlight();
 }, true);

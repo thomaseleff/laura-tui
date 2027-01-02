@@ -131,7 +131,7 @@ Laura shows one tile for each pane type, in the order of the first pane of each 
 | Browser | A browser pane |
 
 - Point at a tile of one pane to see the pane's name and id. Click the tile to focus the pane.
-- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu above the tiles, with the name and the id of each pane. Click a row to focus that pane.
+- A tile of two panes or more shows the number of its panes. Point at the tile, or click the tile, to show its tile menu above the tiles, with the name and the id of each pane. A long tile menu scrolls. Click a row to focus that pane.
 - A short blue line under a tile marks the tile of the focused pane.
 
 The pane header and the pane selector show the same icon as the pane's tile.

@@ -481,6 +481,14 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
 const ON_FIELD: &str = "(b => !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#spot'))\
     (document.querySelector('#spot .find').getBoundingClientRect())";
 
+/// The first element that `sel` finds shows, inside the window.
+fn inside(sel: &str) -> String {
+    format!(
+        "(b => b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= document.body.clientWidth \
+         && b.bottom <= document.body.clientHeight)(document.querySelector({sel:?}).getBoundingClientRect())"
+    )
+}
+
 /// The center of the first element that `sel` finds, as the pointer clicks it.
 #[track_caller]
 fn center(c: &Client, sel: &str) -> (f64, f64) {
@@ -530,12 +538,6 @@ fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
             && s.left >= 0 && s.right <= document.body.clientWidth
             && (!collapsed || document.querySelector('#bubble .tx').getBoundingClientRect().width > 0);
     })()";
-    let inside = |sel: &str| {
-        format!(
-            "(b => b.width > 0 && b.left >= 0 && b.top >= 0 && b.right <= document.body.clientWidth \
-             && b.bottom <= document.body.clientHeight)(document.querySelector({sel:?}).getBoundingClientRect())"
-        )
-    };
     for collapsed in [false, true] {
         if collapsed {
             c.press(CTRL_BACKQUOTE);
@@ -591,6 +593,70 @@ fn the_spotlight_sits_6px_below_the_last_row() -> Result<()> {
             );
         }
     }
+    assert_eq!(c.errors(), json!([]));
+    Ok(())
+}
+
+/// #456: in a window 300px tall, the tile menu of 8 markdown files stays inside the window and
+/// scrolls. The pointer goes up from the tile to the menu with the menu open, and a click on a row
+/// focuses its pane.
+#[test]
+fn a_long_tile_menu_scrolls_inside_a_short_window() -> Result<()> {
+    let Some((path, _one)) = chrome() else {
+        return Ok(());
+    };
+    let mut r = bare()?;
+    let c = Client::open(&mut r, &path);
+    let dir = tempfile::tempdir()?;
+    for n in 1..=8 {
+        let p = dir.path().join(format!("{n}.md"));
+        std::fs::write(&p, format!("# {n}\n"))?;
+        r.drive(&["open", &p.to_string_lossy()]);
+    }
+    c.resize(900, 300);
+    c.until(
+        &mut r,
+        "a doc tile of 8",
+        "document.querySelector('[data-type=doc] .n')?.textContent === '8'",
+    );
+    assert_ne!(r.tab.focus, 1, "the focus before the click on a row");
+    let tile = center(&c, "[data-type=doc] .tile");
+    c.click(tile.0, tile.1);
+    c.until(
+        &mut r,
+        "the doc tile's menu inside the window, with a scroll bar",
+        &format!(
+            "(m => document.querySelector('.tw.open') && m.scrollHeight > m.clientHeight)\
+             (document.querySelector('[data-type=doc] .tmenu')) && {}",
+            inside("[data-type=doc] .tmenu")
+        ),
+    );
+    c.click(tile.0, tile.1);
+    c.until(
+        &mut r,
+        "the closed menu",
+        "!document.querySelector('.tw.open')",
+    );
+    let top = c
+        .eval("document.getElementById('spot').getBoundingClientRect().top")
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    c.hover(tile.0, top - 3.0);
+    c.until(
+        &mut r,
+        "the menu over the pointer's way up",
+        "getComputedStyle(document.querySelector('[data-type=doc] .tmenu')).display === 'block'",
+    );
+    let row = center(&c, "[data-type=doc] .tmi[data-id='1']");
+    c.hover(row.0, row.1);
+    c.click(row.0, row.1);
+    c.until(
+        &mut r,
+        "pane 1 focused from the menu",
+        "layout.focus === 1 && !acts.length",
+    );
+    assert_eq!(r.tab.focus, 1, "Laura's focus");
     assert_eq!(c.errors(), json!([]));
     Ok(())
 }

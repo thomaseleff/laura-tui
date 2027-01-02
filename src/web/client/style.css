@@ -754,13 +754,15 @@ body:has(#popup:not([hidden])) #spot { z-index: 41; }
   position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box;
   border-radius: 8px; background: var(--fg); color: #fff; font: 600 10px/16px var(--sans); text-align: center;
 }
+/* A long tile menu scrolls: its top stays 6px below the window's top edge. */
 .tmenu {
   display: none; position: absolute; right: 6px; bottom: calc(100% + 7px); min-width: 200px; max-width: calc(100vw - 12px);
-  box-sizing: border-box; padding: 4px;
+  max-height: calc(var(--ch) * var(--rows) + 37px); overflow-y: auto; box-sizing: border-box; padding: 4px;
   background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 2px 4px rgb(16 24 40 / .06), 0 12px 32px rgb(16 24 40 / .14);
 }
-/* The pointer's way up from the tile to its menu. */
-.tmenu::after { content: ""; position: absolute; left: 0; right: 0; top: 100%; height: 14px; }
+/* The pointer's way up from the tile to its menu, on `.tw`, as the menu's `overflow` clips its own
+   `::after`. `#spot` holds it, from the tiles' top edge to 2px inside the menu. */
+.tw:hover::after { content: ""; position: absolute; right: 6px; bottom: calc(100% - 5px); width: 200px; height: 14px; }
 .tw:is(:hover, .open) .tmenu { display: block; }
 .tmi {
   display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 8px; border: 0; border-radius: 7px;
