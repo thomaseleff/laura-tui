@@ -477,6 +477,10 @@ fn the_collapse_button_collapses_the_shell_and_each_way_back_opens_it() -> Resul
     Ok(())
 }
 
+/// The element at the search field's center is inside the spotlight: a click there reaches the field.
+const ON_FIELD: &str = "(b => !!document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.closest('#spot'))\
+    (document.querySelector('#spot .find').getBoundingClientRect())";
+
 /// The center of the first element that `sel` finds, as the pointer clicks it.
 #[track_caller]
 fn center(c: &Client, sel: &str) -> (f64, f64) {
@@ -684,6 +688,8 @@ fn the_search_field_lists_the_matches_above_the_spotlight() -> Result<()> {
         );
         c.type_text("five");
         c.until(&mut r, "the rows above the spotlight", listed);
+        // The spotlight stays over the list's clear veil, so the field keeps its clicks.
+        assert_eq!(c.eval(ON_FIELD), Ok(json!(true)));
         c.press(ESCAPE);
         c.until(
             &mut r,
@@ -1754,6 +1760,8 @@ fn ctrl_h_under_the_pane_selector_shows_the_help() -> Result<()> {
         "the help in place of the pane selector",
         "!document.getElementById('help').hidden && document.getElementById('popup').hidden",
     );
+    // The help sheet's veil covers the spotlight, so the search field takes no click (#456).
+    assert_eq!(c.eval(&format!("!{ON_FIELD}")), Ok(json!(true)));
     let t0 = std::time::Instant::now();
     while r.tab.modes() != [Mode::Help] {
         assert!(t0.elapsed().as_secs() < 10, "Laura holds the help");

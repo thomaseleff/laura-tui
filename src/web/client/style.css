@@ -708,13 +708,15 @@ kbd {
 .err { margin-bottom: 10px; padding: 6px 10px; border-radius: 7px; background: var(--bad-soft); color: var(--bad); font-size: 12.5px; }
 
 /* The spotlight: a white container 6px below the grid's last row, centered, with the search field and
-   one tile per pane type. Over the veil, so the field keeps its clicks while the pane selector's list
-   shows. In a narrow window, the bubble and the field shrink, so the spotlight keeps 6px to each edge. */
+   one tile per pane type. Over the veil only while the pane selector's list shows, so the field keeps
+   its clicks; the help sheet's veil covers it. In a narrow window, the bubble and the field shrink, so
+   the spotlight keeps 6px to each edge. */
 #spot {
-  position: absolute; z-index: 41; top: calc(44px + var(--ch) * var(--rows) + 6px); left: 50%; translate: -50%;
+  position: absolute; z-index: 39; top: calc(44px + var(--ch) * var(--rows) + 6px); left: 50%; translate: -50%;
   max-width: calc(100% - 12px); height: 40px; box-sizing: border-box; display: flex; align-items: center; gap: 6px; padding: 4px 6px;
   background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
 }
+body:has(#popup:not([hidden])) #spot { z-index: 41; }
 #tiles { display: flex; align-items: center; gap: 6px; flex: none; }
 /* A narrow window keeps the bubble's line and the field's input: the keystroke hints go. */
 @media (width < 600px) { #spot kbd { display: none; } }
