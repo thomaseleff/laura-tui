@@ -93,28 +93,28 @@ async def scene(user, agent, camera, other):
     await user.type("/laura:demo")
     await user.press("Enter")
     await agent.laura("ready", "--session", "demo", "--agent", "claude", "--title", "Laura demo")
-    await agent.say(
+    await agent.respond(
         "**Laura** is a runtime for pair-programming with your coding agent. You run your agent and your local "
         "apps inside Laura, and you work together in a shared workspace. Your agent can open code, diffs and "
         "running apps in panes, and you can comment on any of them within the workspace.\n\nThe open workspace contains a brief `Hello World` Python "
         "tutorial that I will walk you through to showcase how to work with your agent with **Laura**. Send "
         "**Next** to get started."
     )
-    await camera.shot("02-intro-say")
+    await camera.shot("02-intro-response")
     await reply(user)
     await camera.shot("03-working")
 
     # [1 / 3] Tutorial - Plan with your agent
     doc = await agent.laura("open", "plan.md")
     await agent.laura("comment", "11", "Should the message say Hello World, or Hello, World! with a comma?", "--pane", doc)
-    await agent.say(
+    await agent.respond(
         "**[1 / 3] Tutorial - Plan with your agent**\n\nI just drafted a plan and brought it up as "
         "a pane in the workspace. The task is to implement the API route for the `Hello World` tutorial app."
         "\n\nI left you a question on the plan. Focus the pane and press **n** to jump to my question, then press "
         "**c** to reply. Press "
         "**Shift+S** and **Ctrl+Enter** to submit your reply as an inline review."
     )
-    await camera.shot("10-plan-say")
+    await camera.shot("10-plan-response")
     # `n` finds the thread, and `c` answers it while the pointer stays still.
     await user.focus(doc)
     await user.press("n")
@@ -130,7 +130,7 @@ async def scene(user, agent, camera, other):
     await review(agent)
     await agent.write("plan.md", PLAN_REVISED)
     await user.page.locator(f"#p{doc} .head .reloaded").wait_for(state="visible")
-    await agent.say(
+    await agent.respond(
         "I updated the plan and the plan is reloaded in the pane.\n\nNext, I'll "
         "draft up the code for us to review. Send **Next** to continue."
     )
@@ -142,7 +142,7 @@ async def scene(user, agent, camera, other):
     diff = await agent.laura("open", "app.py", "--diff", "--no-focus")
     # Close the last pane by its id: the focus moves to the diff. `close --all` would move it to the shell.
     await agent.laura("close", doc)
-    await agent.say(
+    await agent.respond(
         "**[2 / 3] Tutorial - Review with your agent**\n\nI implemented the code changes and "
         "brought up the diff for you to review. Focus the pane and press **d** to close the diff view and see "
         "the whole file, with its changed lines tinted.\n\nNext, I'll start the Python API and open the `Hello World` "
@@ -185,7 +185,7 @@ async def scene(user, agent, camera, other):
                 if "is still loading" not in str(e):
                     raise
                 await asyncio.sleep(1)
-        await agent.say(
+        await agent.respond(
             "**[3 / 3] Tutorial - View the app live with your agent**\n\nI started the app and "
             "pulled up the logs in a pane. Click **Say hello** to show the greeting.\n\nJust like any pane in the "
             "workspace, comment on an element to provide feedback."
@@ -208,7 +208,7 @@ async def scene(user, agent, camera, other):
         await review(agent)
         await agent.edit("hello.html", '<pre id="message">No message yet.</pre>', '<h2 id="message">No message yet.</h2>')
         await agent.edit("hello.html", "await r.text();", "(await r.json()).message;")
-        await agent.say(
+        await agent.respond(
             "Done! The page now shows the message content, in big letters. Press **Ctrl+R** in the "
             "pane to reload the page, then click **Say hello** to try it out.\n\nSend **Next** to wrap up with "
             "a walkthrough on navigating multiple workspaces."
@@ -231,7 +231,7 @@ async def scene(user, agent, camera, other):
     # Navigate workspaces
     await other.ask("I added tests for the page, and they pass. Can I commit them? (y/n)")
     await top.locator("#navp .wdot.w").wait_for()
-    await agent.say(
+    await agent.respond(
         "**Navigate workspaces**\n\nEach workspace contains a separate agent session. The **side "
         "nav** on the left lists your running workspaces and shows an amber dot when an agent is waiting for "
         "you. Click on a workspace in the **side nav** to show it."

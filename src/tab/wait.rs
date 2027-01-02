@@ -59,7 +59,7 @@ impl Wait {
 
     /// A new session of the agent: it has no response yet, so the wait stays and the response
     /// ends.
-    pub(super) fn unsay(&mut self) {
+    pub(super) fn forget_response(&mut self) {
         self.said = false;
     }
 

@@ -797,7 +797,7 @@ impl Tab {
             .is_some_and(|j| j.path() != journal.path());
         if new_session {
             self.turn = Turn::default();
-            self.wait.unsay();
+            self.wait.forget_response();
         }
         let path = journal.path().to_string_lossy().into_owned();
         let root = crate::platform::folder()

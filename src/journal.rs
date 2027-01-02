@@ -1,7 +1,8 @@
 //! The journal: one append-only NDJSON file per session, with the agent's `laura` commands, the
 //! inline reviews, and the chat's prompts and responses, so the user can read a session after it
-//! ends. A past session's journal can also hold says and replies. `read_events` reads them back for `laura journal`, and `sessions` and `session`
-//! for the Laura server's Sessions page, with each record's name and HTML.
+//! ends. A past session's journal can also hold says and replies. `read_events` reads them back
+//! for `laura journal`, and `sessions` and `session` for the Laura server's Sessions page, with
+//! each record's name and HTML.
 //!
 //! Files live at `~/.laura/sessions/<session>.ndjson`.
 

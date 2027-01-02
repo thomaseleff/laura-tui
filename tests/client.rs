@@ -2781,7 +2781,7 @@ fn the_bubble_shows_the_agents_turn() -> Result<()> {
         "the response's first line",
         "document.getElementById('bubble').dataset.state === 'response' \
          && document.querySelector('#bubble .ln').textContent === 'Done…' \
-         && document.getElementById('saylive').textContent === 'Done…'",
+         && document.getElementById('bubblelive').textContent === 'Done…'",
     );
     assert_eq!(c.errors(), json!([]));
     Ok(())

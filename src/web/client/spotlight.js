@@ -19,9 +19,9 @@ let heard;
 function paintBubble() {
   const s = pane(0), { state, text } = layout.bubble;
   const line = state === "waiting" ? "Waiting for you" : state === "name" ? "" : text ?? "";
-  const said = state === "response" ? text : null;
-  if (heard !== undefined && said && said !== heard) $("saylive").textContent = said;
-  heard = said;
+  const response = state === "response" ? text : null;
+  if (heard !== undefined && response && response !== heard) $("bubblelive").textContent = response;
+  heard = response;
   bubble.hidden = !s?.collapsed;
   if (bubble.hidden) return;
   bubble.dataset.state = state;
