@@ -1189,8 +1189,9 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     let home = home.strip_prefix(r"\\?\").unwrap_or(&home);
     let dir = s.home.path().join(".laura").join("sessions");
     std::fs::create_dir_all(&dir)?;
-    // A folder name and a review's URL too long for the window's width.
+    // A folder name, a title and a review's URL too long for the window's width.
     let alpha = format!("alpha-{}", "a".repeat(70));
+    let old_title = format!("Old task {}", "g".repeat(60));
     let url = format!("http://127.0.0.1:41000/?t={}", "0123456789abcdef".repeat(4));
     let write = |id: &str, events: &[Value]| -> Result<()> {
         let text: String = events.iter().map(|e| format!("{e}\n")).collect();
@@ -1199,7 +1200,7 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     write(
         "old",
         &[
-            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": "Old task", "root": format!("{home}/{alpha}")}),
+            json!({"type": "ready", "ts": 1_000, "pid": 1, "title": old_title, "root": format!("{home}/{alpha}/{alpha}")}),
             json!({"type": "say", "ts": 2_000, "body": "The giraffe is done."}),
         ],
     )?;
@@ -1208,6 +1209,7 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         &[
             json!({"type": "prompt", "ts": 3_000, "body": "Find the zebra."}),
             json!({"type": "ready", "ts": 4_000, "pid": 1, "title": "New task", "root": format!("{home}/beta")}),
+            json!({"type": "open", "ts": 4_500, "pane": 1, "path": url}),
             json!({"type": "response", "ts": 5_000, "body": "Found it.", "agent": "claude"}),
             json!({"type": "review", "ts": 6_000, "path": url, "comments": 2,
                 "block": format!("[laura review · pane #1 · {url}]\nL1 \"a\"\n> [user] The first thread.\n\nL2 \"b\"\n> [user] The second thread.")}),
@@ -1219,11 +1221,11 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
     let shown = format!("(() => {{ const rows = [...document.querySelectorAll('#slist .srow')].map(b => b.dataset.key);
         const gs = [...document.querySelectorAll('#slist .gh')].map(g => g.textContent);
         return document.getElementById('snav').checkVisibility() && document.getElementById('signed').hidden
-            && rows.join() === 'new,old' && gs.join() === '~/beta,~/{alpha}'
+            && rows.join() === 'new,old' && gs.join() === '~/beta,~/{alpha}/{alpha}'
             && document.querySelector('#sessions h1')?.textContent === 'New task'
             && document.querySelectorAll('#sessions .sgrp').length === 3
             && document.querySelectorAll('#sessions .av').length === 3
-            && document.querySelectorAll('#sessions .scard').length === 4; }})()");
+            && document.querySelectorAll('#sessions .scard').length === 5; }})()");
     c.wait("the newest session", &shown, || {});
     // The review's threads show in full, and the agent's avatar keeps Sessions' size and color:
     // the web app's `.threads` and `.av` rules share `style.css`.
@@ -1234,30 +1236,33 @@ fn the_magnifying_glass_shows_past_sessions() -> Result<()> {
         return [getComputedStyle(a).backgroundColor, a.getBoundingClientRect().width]; })()";
     assert_eq!(c.eval(agent), Ok(json!(["rgb(79, 91, 213)", 24])));
 
-    // In a narrow window, a long URL and a long folder stay inside their card and page.
+    // In a narrow window, no Sessions text is cut or overflows its box: a long URL, title or
+    // folder wraps. Only a box that scrolls (`.md pre`, the popover's list) may be wider inside.
+    const CUT: &str = "[...document.querySelectorAll('#snav *, #sessions *, #sfpop *')]
+        .filter(e => e.scrollWidth > e.clientWidth + 1 && !['auto', 'scroll'].includes(getComputedStyle(e).overflowX))
+        .map(e => e.className || e.tagName)";
     c.resize(760, 900);
-    let inside = "(() => { const card = [...document.querySelectorAll('#sessions .scard')].at(-1);
-        return card.querySelector('.at').getBoundingClientRect().right <= card.getBoundingClientRect().right; })()";
-    assert_eq!(c.eval(inside), Ok(json!(true)), "the review card's time");
+    assert_eq!(c.eval(CUT), Ok(json!([])), "the newest session");
 
     click_on(&c, "#slist .srow[data-key='old']")?;
-    let marked = "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'old' \
-        && document.querySelector('#sessions h1')?.textContent === 'Old task'";
-    c.wait("the mark on the chosen row alone", marked, || {});
-    let meta = "(() => { const m = document.querySelector('#sessions .smeta');
-        return m.scrollWidth <= m.clientWidth; })()";
-    assert_eq!(c.eval(meta), Ok(json!(true)), "the session's folder");
+    let marked = format!(
+        "[...document.querySelectorAll('#slist [aria-current]')].map(b => b.dataset.key).join() === 'old' \
+        && document.querySelector('#sessions h1')?.textContent === '{old_title}'"
+    );
+    c.wait("the mark on the chosen row alone", &marked, || {});
+    assert_eq!(c.eval(CUT), Ok(json!([])), "a long title and folder");
 
     // The filter button opens the folders: name, parent and count, newest first.
     click_on(&c, "#sfbtn")?;
     let open = "document.getElementById('sfpop').matches(':popover-open') \
         && document.activeElement?.id === 'sfq'";
     c.wait("the folder popover", open, || {});
+    assert_eq!(c.eval(CUT), Ok(json!([])), "the folder popover");
     let options = "[...document.querySelectorAll('#sfolders li')] \
         .map(li => [...li.children].map(e => e.textContent).join(' ')).join()";
     assert_eq!(
         c.eval(options),
-        Ok(json!(format!("All folders 2,beta ~ 1,{alpha} ~ 1")))
+        Ok(json!(format!("All folders 2,beta ~ 1,{alpha} ~/{alpha} 1")))
     );
     let chosen = "[...document.querySelectorAll('#sfolders [aria-selected]')].map(li => li.textContent).join()";
     assert_eq!(c.eval(chosen), Ok(json!("All folders2")));

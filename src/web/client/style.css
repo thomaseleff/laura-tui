@@ -1153,8 +1153,8 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
 }
 #sfolders li:is(:hover, .sel) { background: var(--acc-soft); }
 #sfolders li.none { cursor: default; background: none; color: var(--mute); }
-#sfolders .t { grid-area: t; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#sfolders .p { grid-area: p; font: 11.5px var(--mono); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sfolders .t { grid-area: t; overflow-wrap: anywhere; }
+#sfolders .p { grid-area: p; font: 11.5px var(--mono); color: var(--mute); overflow-wrap: anywhere; }
 #sfolders .n { grid-area: n; font-size: 12px; color: var(--mute); }
 #sfolders li::after { grid-area: k; content: ""; color: var(--acc); }
 #sfolders li[aria-selected=true]::after { content: "✓" / ""; }
@@ -1164,11 +1164,11 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
 }
 .srow:hover { background: #eef0f4; }
 .srow.cur { background: var(--acc-soft); }
-.srow .t { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srow .t { display: block; overflow-wrap: anywhere; }
 .srow :is(.m, .s) { display: block; font-size: 12px; line-height: 17px; color: var(--mute); }
 .srow .s { margin-top: 2px; color: var(--fg); opacity: .85; overflow-wrap: anywhere; }
 .sv main#sessions { max-width: 900px; padding: 14px 28px 40px; }
-#sessions h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+#sessions h1 { font-size: 22px; font-weight: 600; margin: 0; letter-spacing: -.01em; overflow-wrap: anywhere; }
 .smeta { color: var(--mute); font-size: 13px; margin-bottom: 20px; overflow-wrap: anywhere; }
 /* A run of one actor's records: the avatar, a thin line down to the next avatar, one card per record. */
 .sgrp { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 14px; margin-bottom: 18px; }
@@ -1182,12 +1182,13 @@ body.sv.sessions #navp:not([hidden]) { display: none; }
 }
 .sgrp .av.agent { background: var(--acc); }
 .scard { background: var(--pane); border: 1px solid var(--line); border-radius: var(--r); padding: 9px 14px; margin-bottom: 8px; }
-.scard .hd { display: flex; align-items: center; gap: 8px; min-width: 0; line-height: 22px; }
-.scard .hd .s { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No Sessions text is cut: a long URL wraps, and the count and the time stay beside its first line. */
+.scard .hd { display: flex; align-items: baseline; gap: 8px; min-width: 0; line-height: 22px; }
+.scard .hd .s { font-weight: 500; min-width: 0; overflow-wrap: anywhere; }
 .scard .hd .f { color: var(--mute); font-size: 13px; white-space: nowrap; }
 .scard .hd .grow { flex: 1; }
 .scard .at { font-size: 12px; color: var(--faint); white-space: nowrap; }
-.sc { font: 12.5px var(--mono); color: var(--mute); background: #f0f1f4; padding: 1px 6px; border-radius: 5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc { font: 12.5px var(--mono); color: var(--mute); background: #f0f1f4; padding: 1px 6px; border-radius: 5px; min-width: 0; overflow-wrap: anywhere; }
 .sc b { color: var(--fg); font-weight: 600; }
 .sbody { margin-top: 6px; font: 13.5px/1.5 var(--sans); overflow-wrap: anywhere; }
 .sbody > * { margin: 0; }
